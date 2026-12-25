@@ -306,18 +306,20 @@ export function useCrosshair(
   const clampsToLatestPoint =
     shouldClampToLatestPoint && !isCandleMode && !hasScrubAction;
   // The pointer alone decides X unless it is latched to a time or clamped to the
-  // newest point. Then follow the whole engine: an in-place `data.modify` doesn't
-  // notify `engine.data`, whose reference stays the same.
-  const scrubEngine = engineWhen(latch || clampsToLatestPoint, engine);
+  // newest point.
+  const { data, canvasWidth, displayWindow, timestamp } = engineWhen(
+    latch || clampsToLatestPoint,
+    engine,
+  );
   const scrubX = useDerivedValue(() => {
     if (latch && !scrubGestureActive.get()) {
       const held = latchedTime.get();
       if (held < 0) return -1;
-      const windowSecs = scrubEngine.displayWindow.get();
+      const windowSecs = displayWindow.get();
       const chartWidth =
-        scrubEngine.canvasWidth.get() - padding.left - padding.right;
+        canvasWidth.get() - padding.left - padding.right;
       if (windowSecs <= 0 || chartWidth <= 0) return -1;
-      const startTime = scrubEngine.timestamp.get() - windowSecs;
+      const startTime = timestamp.get() - windowSecs;
       const heldX =
         padding.left + ((held - startTime) / windowSecs) * chartWidth;
       // Scrolled out of view: hide the crosshair but keep the latch, so panning
@@ -330,15 +332,15 @@ export function useCrosshair(
     if (!clampsToLatestPoint || x < 0) {
       return x;
     }
-    const points = scrubEngine.data.get();
+    const points = data.get();
     const last = points[points.length - 1];
-    const windowSecs = scrubEngine.displayWindow.get();
+    const windowSecs = displayWindow.get();
     const chartWidth =
-      scrubEngine.canvasWidth.get() - padding.left - padding.right;
+      canvasWidth.get() - padding.left - padding.right;
     if (!last || windowSecs <= 0 || chartWidth <= 0) {
       return -1;
     }
-    const startTime = scrubEngine.timestamp.get() - windowSecs;
+    const startTime = timestamp.get() - windowSecs;
     // There is no recorded price to select in an entirely future window.
     if (last.time < startTime) return -1;
     const latestX = padding.left + ((last.time - startTime) / windowSecs) * chartWidth;

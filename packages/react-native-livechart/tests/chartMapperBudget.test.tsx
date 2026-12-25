@@ -87,8 +87,7 @@ it("connects a threshold that is turned on later", async () => {
   expect(runsPerPublish().value).toBe(off);
 });
 
-it("sees history trimmed in place on the next value step, with the clock held", async () => {
-  // `data.modify` keeps the array, so the engine's own `data` notifies nobody.
+it("sees history trimmed in place at once, with nothing else moving", async () => {
   const history = makeMutable(points.slice());
   await mount({ data: history });
   expect(mockScrollMinTime.get()).toBe(950);
@@ -97,6 +96,5 @@ it("sees history trimmed in place on the next value step, with the clock held", 
     current.splice(0, 10);
     return current;
   });
-  mockEngine.displayValue.set(11);
   expect(mockScrollMinTime.get()).toBe(960);
 });

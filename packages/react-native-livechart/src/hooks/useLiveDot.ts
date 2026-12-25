@@ -36,8 +36,8 @@ export function useLiveDot(
   const { canvasWidth, canvasHeight, displayMin, displayMax, displayValue } =
     engine;
   // By default the dot sits at the right edge at the eased live value. Only a
-  // recorded or parked tip needs its position in the window, and then the whole
-  // engine: `engine.data` doesn't notify when `data.modify` edits it in place.
+  // recorded or parked tip needs its position in the window, so only then connect
+  // to the data, the clock and the window.
   const tipEngine = engineWhen(shouldOmitTipBeyondData, engine);
   const visibleRecordedTip = useDerivedValue(() => {
     if (!shouldOmitTipBeyondData) {
