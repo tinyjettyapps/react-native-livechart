@@ -1,11 +1,11 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useDerivedValue, useSharedValue } from "react-native-reanimated";
 
 import type { SkFont } from "@shopify/react-native-skia";
 import { MS_PER_FRAME_60FPS } from "../constants";
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import type { ChartPadding } from "../draw/line";
-import { measureFontTextWidth } from "../lib/measureFontTextWidth";
+import { makeLabelWidthCache, measureLabelWidth } from "../lib/measureFontTextWidth";
 import { niceTimeInterval } from "../math/intervals";
 import { lerp } from "../math/lerp";
 
@@ -88,6 +88,7 @@ export function useXAxis(
     labelAlphas.set(reformatXAxisLabels(labelAlphas.get(), formatTime));
   }, [formatTime, labelAlphas]);
 
+  const widthCache = useRef(makeLabelWidthCache());
   const xAxisEntries = useDerivedValue(() => {
     const w = canvasWidth.get();
     const h = canvasHeight.get();
@@ -228,11 +229,11 @@ export function useXAxis(
     const drawn: XAxisEntry[] = [];
     for (let i = 0; i < raw.length; i++) {
       const entry = raw[i];
-      const textW = measureFontTextWidth(font, entry.label);
+      const textW = measureLabelWidth(font, entry.label, widthCache.current);
       const left = entry.x - textW / 2;
       if (drawn.length > 0) {
         const prev = drawn[drawn.length - 1];
-        const prevW = measureFontTextWidth(font, prev.label);
+        const prevW = measureLabelWidth(font, prev.label, widthCache.current);
         const prevRight = prev.x + prevW / 2;
         if (left < prevRight + 8) {
           if (entry.alpha > prev.alpha) {

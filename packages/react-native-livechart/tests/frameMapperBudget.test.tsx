@@ -238,3 +238,24 @@ describe("live dot", () => {
     expect(dot.dotX.get()).toBeLessThan(x);
   });
 });
+
+it("measures an axis label once, however often the axis moves", async () => {
+  const measureText = jest.fn((s: string) => ({ x: 0, y: 0, width: s.length * 7, height: 12 }));
+  const countingFont = {
+    getSize: () => 12,
+    measureText,
+    getMetrics: () => ({ ascent: -9.6, descent: 2.4, leading: 0 }),
+  } as never;
+  const entries = makeMutable([{ y: 50, label: "1.00", alpha: 1 }]);
+  await render(
+    <YAxisOverlay
+      entries={entries} engine={makeEngine()} padding={DEFAULT_PADDING}
+      palette={palette} font={countingFont}
+    />,
+  );
+  measureText.mockClear();
+  for (let y = 0; y < 20; y++) entries.set([{ y, label: "1.00", alpha: 1 }]);
+  expect(measureText).not.toHaveBeenCalled();
+  entries.set([{ y: 50, label: "100.00", alpha: 1 }]);
+  expect(measureText).toHaveBeenCalledTimes(1);
+});

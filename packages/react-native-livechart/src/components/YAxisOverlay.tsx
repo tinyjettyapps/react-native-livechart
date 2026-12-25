@@ -4,7 +4,7 @@ import {
   Path,
   type SkFont,
 } from "@shopify/react-native-skia";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   useAnimatedReaction,
   useDerivedValue,
@@ -26,7 +26,7 @@ import {
 } from "../draw/line";
 import { useLabelSlots } from "../hooks/useLabelSlots";
 import { usePathBuilder } from "../hooks/usePathBuilder";
-import { measureFontTextWidth } from "../lib/measureFontTextWidth";
+import { makeLabelWidthCache, measureLabelWidth } from "../lib/measureFontTextWidth";
 import type { BadgeMetrics, LiveChartPalette } from "../types";
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import { AnimatedLabel } from "./AnimatedLabel";
@@ -150,6 +150,7 @@ export function YAxisOverlay({
   const leftInset =
     badgeMetrics.dotGap + badgeTailAndCap(font.getSize(), badgeTail, badgeMetrics);
 
+  const widthCache = useRef(makeLabelWidthCache());
   const labelEntries = useDerivedValue(() => {
     if (variant === "grid") return [];
     const items = entries.get();
@@ -169,7 +170,7 @@ export function YAxisOverlay({
     const result: { x: number; y: number; label: string; alpha: number }[] = [];
     for (let i = 0; i < items.length; i++) {
       const e = items[i];
-      const textW = measureFontTextWidth(font, e.label);
+      const textW = measureLabelWidth(font, e.label, widthCache.current);
       const x =
         side === "left"
           ? (padding.left - textW) / 2

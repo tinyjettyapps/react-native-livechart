@@ -5,6 +5,7 @@ import {
   type SkFont,
   type SkPath,
 } from "@shopify/react-native-skia";
+import { useRef } from "react";
 import { useDerivedValue, type SharedValue } from "react-native-reanimated";
 import { X_AXIS_LABEL_OFFSET_Y } from "../constants";
 import type { ResolvedGridStyleConfig } from "../core/resolveConfig";
@@ -13,7 +14,7 @@ import type { ChartPadding } from "../draw/line";
 import { useLabelSlots } from "../hooks/useLabelSlots";
 import type { XAxisEntry } from "../hooks/useXAxis";
 import { usePathBuilder } from "../hooks/usePathBuilder";
-import { measureFontTextWidth } from "../lib/measureFontTextWidth";
+import { makeLabelWidthCache, measureLabelWidth } from "../lib/measureFontTextWidth";
 import type { LiveChartPalette } from "../types";
 import { AnimatedLabel } from "./AnimatedLabel";
 
@@ -66,6 +67,7 @@ export function XAxisOverlay({
   });
 
   // Transform XAxisEntry[] into { x, y, label, alpha } for AnimatedLabel
+  const widthCache = useRef(makeLabelWidthCache());
   const labelEntries = useDerivedValue(() => {
     "worklet";
     const items = entries.get();
@@ -76,7 +78,7 @@ export function XAxisOverlay({
     for (let i = 0; i < n; i++) {
       const e = items[i];
       out.push({
-        x: e.x - measureFontTextWidth(font, e.label) / 2,
+        x: e.x - measureLabelWidth(font, e.label, widthCache.current) / 2,
         y,
         label: e.label,
         alpha: e.alpha,
