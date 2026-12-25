@@ -17,6 +17,7 @@ import * as chartOverlayHooks from "../src/hooks/useChartOverlayContext";
 import * as crosshairHooks from "../src/hooks/useCrosshair";
 import * as degenHooks from "../src/hooks/useDegen";
 import * as panHooks from "../src/hooks/usePanScroll";
+import * as resetButtonHooks from "../src/hooks/useResetButton";
 import * as tradeStreamHooks from "../src/hooks/useTradeStream";
 import * as xAxisHooks from "../src/hooks/useXAxis";
 import * as yAxisHooks from "../src/hooks/useYAxis";
@@ -1967,6 +1968,34 @@ describe("price scroll and reset view", () => {
       pan.mockRestore();
       crosshair.mockRestore();
     }
+  });
+
+  it("keeps a latched crosshair when a scroll, zoom or axis drag starts", async () => {
+    const pan = jest.spyOn(panHooks, "usePanScroll");
+    const actual = crosshairHooks.useCrosshair;
+    const set = jest.fn();
+    let finger = false;
+    jest.spyOn(crosshairHooks, "useCrosshair").mockImplementation((...args) => ({
+      ...actual(...args),
+      scrubActive: { value: true, get: () => true, set } as never,
+      scrubGestureActive: { get: () => finger } as never,
+    }));
+    await render(<Harness timeScroll scrub={{ latch: true }} />);
+    const clear = pan.mock.calls.at(-1)![0].onScrollStart!;
+    clear();
+    expect(set).not.toHaveBeenCalled();
+    // A live scrub is still cleared when another gesture takes the chart over.
+    finger = true;
+    clear();
+    expect(set).toHaveBeenCalledWith(false);
+  });
+
+  it("offers the reset button while a crosshair is latched", async () => {
+    const reset = jest.spyOn(resetButtonHooks, "useResetButton");
+    const crosshair = jest.spyOn(crosshairHooks, "useCrosshair");
+    await render(<Harness timeScroll resetButton scrub={{ latch: true }} />);
+    const state = crosshair.mock.results.at(-1)!.value;
+    expect(reset.mock.calls.at(-1)![0].scrubActive).toBe(state.scrubGestureActive);
   });
 
   it("renders the built-in reset button, or a custom one through renderResetButton", async () => {

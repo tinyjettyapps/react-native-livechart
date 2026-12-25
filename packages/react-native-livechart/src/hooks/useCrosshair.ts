@@ -7,7 +7,7 @@ import {
   useSharedValue,
   type SharedValue,
 } from "react-native-reanimated";
-import { scheduleOnRN } from "react-native-worklets";
+import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 import { BADGE_METRICS_DEFAULTS, X_AXIS_LABEL_OFFSET_Y } from "../constants";
 import type { ResolvedScrubActionConfig } from "../core/resolveConfig";
 import type { SingleEngineState } from "../core/useLiveChartEngine";
@@ -989,10 +989,18 @@ export function useCrosshair(
           // crosshair, its free-crosshair Y and the selection on screen. The
           // held time is what persists, so the crosshair stays with its candle
           // while the chart scrolls on. A tap clears it (`handleLatchTap`).
-          if (latch && scrubGestureActive.get()) {
+          // A lift with no selection on screen has nothing to hold, so it ends
+          // like an ordinary scrub. Past the plot edge the edge is held: a time
+          // beyond the window would hide now and surface later on its own.
+          if (latch && scrubGestureActive.get() && scrubActive.get()) {
             const held = computeScrubTime(
               true,
-              scrubX.get(),
+              clampPlotX(
+                scrubX.get(),
+                padding.left,
+                canvasWidthSV.get(),
+                padding.right,
+              ),
               padding,
               canvasWidthSV.get(),
               timestampSV.get(),
@@ -1008,6 +1016,8 @@ export function useCrosshair(
               return;
             }
           }
+          // Nothing was held, so an earlier latch must not come back either.
+          if (scrubGestureActive.get()) latchedTime.set(-1);
           // A lock-adjust drag leaves the reticle in place. End the gesture even
           // when its visible selection is hidden outside the recorded window.
           scrubPointerY.set(-1);
@@ -1204,10 +1214,21 @@ export function useCrosshair(
   ]);
 
   // Turning scrub off (or latching off) must not leave a crosshair no gesture
-  // can reach any more.
+  // can reach any more, nor a consumer showing a reading that is gone.
+  const releaseLatch = useCallback(() => {
+    "worklet";
+    if (latchedTime.get() < 0) return;
+    latchedTime.set(-1);
+    scrubPointerX.set(-1);
+    scrubPointerY.set(-1);
+    if (hasOnScrub) scheduleOnRN(handleScrubEnd);
+  }, [handleScrubEnd, hasOnScrub, latchedTime, scrubPointerX, scrubPointerY]);
+  const canLatch = enabled && latch;
+  const couldLatch = useRef(canLatch);
   useEffect(() => {
-    if (!enabled || !latch) latchedTime.set(-1);
-  }, [enabled, latch, latchedTime]);
+    if (couldLatch.current && !canLatch) scheduleOnUI(releaseLatch);
+    couldLatch.current = canLatch;
+  }, [canLatch, releaseLatch]);
 
   return {
     scrubMarkers,

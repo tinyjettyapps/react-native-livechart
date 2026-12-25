@@ -84,8 +84,12 @@ the scrub ended and clear it with a tap:
   with its candle.
 - While the held time is outside the visible window the crosshair hides itself and the latch
   stays: pan or zoom back and the same reading returns.
-- `onScrub` keeps reporting the held point, and receives `null` on the tap that clears it.
-  `onGestureEnd` still fires when the finger lifts.
+- `onScrub` keeps reporting the held point, and receives `null` on the tap that clears it or
+  when you turn `latch` or `scrub` off. `onGestureEnd` still fires when the finger lifts.
+- Lifting past the edge of the plot holds the reading at that edge. If no reading is on screen
+  at the lift, nothing is held.
+- With `freeCrosshair`, the horizontal guide keeps its height on screen, so its price pill
+  follows the axis when the price range rescales.
 - Pair it with `panGestureDelay` (or `timeScroll`, which already holds to scrub) so a tap
   dismisses the crosshair rather than placing a new one.
 - A `renderTooltip` tooltip, the trailing dim and `hideOverlaysOnScrub` all stay up with the

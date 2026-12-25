@@ -2273,8 +2273,11 @@ function useLiveChartController({
   });
   const clearCrosshair = useCallback(() => {
     "worklet";
+    // Only a live scrub gives way to another gesture. A latched crosshair stays
+    // until a tap clears it (`scrub.latch`).
+    if (crosshairScrubGestureActive?.get() === false) return;
     crosshairScrubActive.set(false);
-  }, [crosshairScrubActive]);
+  }, [crosshairScrubActive, crosshairScrubGestureActive]);
   const panScrollGesture = usePanScroll({
     engine,
     padding: effectivePadding,
@@ -2320,7 +2323,8 @@ function useLiveChartController({
     engine,
     padding: effectivePadding,
     yRangeScale: effectiveYRangeScale,
-    scrubActive: crosshairScrubActive,
+    // A latched crosshair has no finger on it, so the button stays available.
+    scrubActive: crosshairScrubGestureActive ?? crosshairScrubActive,
     returnToLiveMs,
     onResetView,
   });

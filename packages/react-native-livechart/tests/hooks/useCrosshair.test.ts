@@ -28,6 +28,10 @@ import {
   useCrosshair,
 } from "../../src/hooks/useCrosshair";
 
+const workletThreads = jest.requireActual<typeof import("react-native-worklets")>(
+  "react-native-worklets/lib/module/threads.native",
+);
+
 // Keep gesture state mutable when driving callbacks directly in Jest. The
 // native Worklets shim freezes the normal SharedValue doubles on serialization.
 jest.mock("react-native-reanimated", () => {
@@ -1493,7 +1497,7 @@ describe("buffered line scrub", () => {
 });
 
 describe("latched scrub (scrub.latch)", () => {
-  async function setup(latch = true) {
+  async function setup(latch = true, clampToLatest = false) {
     jest.mocked(useAnimatedReaction).mockClear();
     const engine = makeEngine({
       data: { value: [
@@ -1503,12 +1507,12 @@ describe("latched scrub (scrub.latch)", () => {
     });
     const onScrub = jest.fn();
     const onGestureEnd = jest.fn();
-    const { result } = await renderHook(() => useCrosshair(
+    const { result, rerender } = await renderHook(({ latch }: { latch: boolean }) => useCrosshair(
       engine, padding, palette, formatValue, formatTime, font, true,
       onScrub, undefined, 0, undefined, onGestureEnd, undefined, undefined,
       undefined, undefined, "side", true, true, 8, 0, undefined, false, false,
-      undefined, undefined, undefined, false, latch,
-    ));
+      undefined, undefined, undefined, clampToLatest, latch,
+    ), { initialProps: { latch } });
     const calls = jest.mocked(useAnimatedReaction).mock.calls;
     const [prepareSnapshot, publishSnapshot] = calls[0];
     const [prepareCallback, publishCallback] = calls[calls.length - 2];
@@ -1541,7 +1545,8 @@ describe("latched scrub (scrub.latch)", () => {
       await act(async () => { onEnd({ x: 200, y: 120 }, true); });
       await step();
     };
-    return { crosshair, engine, onScrub, onGestureEnd, step, scrubAt, lift, tap };
+    const setLatch = (next: boolean) => rerender({ latch: next });
+    return { crosshair, engine, onScrub, onGestureEnd, step, scrubAt, lift, tap, setLatch };
   }
 
   it("keeps the crosshair and its selection after the finger lifts", async () => {
@@ -1596,6 +1601,48 @@ describe("latched scrub (scrub.latch)", () => {
     expect(view.crosshair.scrubActive.get()).toBe(false);
     expect(view.crosshair.scrubTime.get()).toBe(-1);
     expect(view.onScrub).toHaveBeenLastCalledWith(null);
+  });
+
+  it("holds the plot edge when the finger lifts outside the plot", async () => {
+    const view = await setup();
+    await view.scrubAt(160);
+    // The finger slides into the right gutter; without clampToPlot X is raw.
+    await view.scrubAt(395);
+    await view.lift();
+    expect(view.crosshair.scrubActive.get()).toBe(true);
+    expect(view.crosshair.scrubX.get()).toBeCloseTo(400 - padding.right);
+    expect(view.onScrub).not.toHaveBeenCalledWith(null);
+  });
+
+  it("holds nothing when the finger lifts with no selection available", async () => {
+    const view = await setup(true, true);
+    await view.scrubAt(160);
+    // The window moves entirely past the recorded data while the finger is down.
+    view.engine.timestamp.set(1_700_000_100);
+    await view.step();
+    expect(view.crosshair.scrubActive.get()).toBe(false);
+    await view.lift();
+    // Scrolling back must not conjure a crosshair at a time nobody selected.
+    view.engine.timestamp.set(1_700_000_075);
+    await view.step();
+    expect(view.crosshair.scrubX.get()).toBe(-1);
+    expect(view.crosshair.scrubActive.get()).toBe(false);
+    expect(view.onGestureEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports the held reading ended when latching is turned off", async () => {
+    const view = await setup();
+    await view.scrubAt(160);
+    await view.lift();
+    view.onScrub.mockClear();
+    // Jest has no UI runtime: run the scheduled worklet in place.
+    const scheduleOnUI = jest
+      .spyOn(workletThreads, "scheduleOnUI")
+      .mockImplementation(((worklet: () => void) => worklet()) as never);
+    await view.setLatch(false);
+    scheduleOnUI.mockRestore();
+    expect(view.crosshair.scrubActive.get()).toBe(false);
+    expect(view.onScrub.mock.calls).toEqual([[null]]);
   });
 
   it("ends the scrub on lift and builds no tap gesture when latching is off", async () => {
