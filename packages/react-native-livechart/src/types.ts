@@ -1278,6 +1278,17 @@ export interface ScrubConfig {
    */
   latch?: boolean;
   /**
+   * How a drag moves the crosshair. `"absolute"` keeps it under the finger.
+   * `"relative"` shows it where the scrub activates, then moves it by the
+   * finger's delta, so it can be read without the finger on top of it. With
+   * {@link latch}, a new drag while a crosshair is held moves the held one
+   * instead of jumping it to the finger. A relative crosshair always stays in
+   * the plot, and overshooting an edge costs nothing on the way back.
+   * Single-series `LiveChart` only; ignored with `scrubAction`. Default
+   * `"absolute"`.
+   */
+  tracking?: "absolute" | "relative";
+  /**
    * Free X/Y crosshair. While scrubbing, a horizontal line follows the
    * finger's Y with a price pill in the price-axis gutter (the price at that
    * Y, not the line value), and a time pill marks the crosshair X on the time

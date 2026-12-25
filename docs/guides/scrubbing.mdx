@@ -99,6 +99,35 @@ the scrub ended and clear it with a tap:
 
 The example app's **Scrubbing** screen includes a **Latch (tap to clear)** switch.
 
+## Move the crosshair without covering it (`tracking`)
+
+The crosshair normally sits under your finger, which covers the very point you are reading.
+With `tracking: "relative"` the crosshair still appears where the scrub activates, but later
+movement shifts it by the distance your finger travels, not to where your finger is. Combine
+it with `latch`: hold anywhere and drag, and the held crosshair moves from where it is, so you
+can fine-tune it from the other side of the chart.
+
+```tsx
+<LiveChart
+  data={data}
+  value={value}
+  scrub={{ latch: true, tracking: "relative", panGestureDelay: 250 }}
+/>
+```
+
+- A held crosshair stays put when the new drag activates. If none is on screen (nothing latched,
+  or its time has scrolled out of view), it appears under the finger.
+- The crosshair always stays inside the plot, with or without `clampToPlot`. Drag past an edge
+  and it moves again as soon as you turn back.
+- With `freeCrosshair`, the horizontal guide moves by the vertical delta too.
+- With `snapToCandles`, small movements add up, then the crosshair jumps to the next candle.
+- Without `latch` every scrub starts under the finger, so the difference only shows once the
+  finger has overshot an edge.
+- Single-series `LiveChart` only. Ignored on a chart with `scrubAction`. Defaults to
+  `"absolute"`.
+
+The example app's **Scrubbing** screen includes a **Relative drag** switch.
+
 ## Snap to candle centers (`snapToCandles`)
 
 In candle mode the crosshair glides continuously under the finger by default. Set

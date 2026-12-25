@@ -375,6 +375,26 @@ export function snapPriceOutward(
 }
 
 /**
+ * X of the newest point, or -1 when the window holds no recorded price or the
+ * plot is not laid out.
+ */
+export function computeLatestPointX(
+  points: { time: number }[],
+  padding: ChartPadding,
+  canvasWidth: number,
+  timestamp: number,
+  windowSecs: number,
+): number {
+  "worklet";
+  const last = points[points.length - 1];
+  const chartW = canvasWidth - padding.left - padding.right;
+  if (!last || windowSecs <= 0 || chartW <= 0) return -1;
+  const winStart = timestamp - windowSecs;
+  if (last.time < winStart) return -1;
+  return padding.left + ((last.time - winStart) / windowSecs) * chartW;
+}
+
+/**
  * Maps a scrub X position to a window timestamp.
  * Returns -1 when inactive or when the canvas is not yet laid out.
  */

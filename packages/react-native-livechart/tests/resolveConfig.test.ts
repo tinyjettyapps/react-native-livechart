@@ -787,6 +787,7 @@ describe("resolveScrub", () => {
     clampToPlot: false,
     snapToCandles: false,
     latch: false,
+    tracking: "absolute",
     freeCrosshair: null,
   };
 
@@ -917,6 +918,12 @@ describe("resolveScrub", () => {
     expect(resolveScrub(true)?.snapToCandles).toBe(false);
     expect(resolveScrub({})?.snapToCandles).toBe(false);
     expect(resolveScrub({ snapToCandles: true })?.snapToCandles).toBe(true);
+  });
+
+  it("defaults tracking to absolute and carries relative", () => {
+    expect(resolveScrub(true)?.tracking).toBe("absolute");
+    expect(resolveScrub({})?.tracking).toBe("absolute");
+    expect(resolveScrub({ tracking: "relative" })?.tracking).toBe("relative");
   });
 
   it("defaults latch to false and carries it when set", () => {

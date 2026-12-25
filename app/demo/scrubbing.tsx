@@ -273,6 +273,8 @@ type CrosshairControlsProps = {
   setHoldToScrub: Dispatch<SetStateAction<boolean>>;
   latch: boolean;
   setLatch: Dispatch<SetStateAction<boolean>>;
+  relativeDrag: boolean;
+  setRelativeDrag: Dispatch<SetStateAction<boolean>>;
   clampToPlot: boolean;
   setClampToPlot: Dispatch<SetStateAction<boolean>>;
   hideOverlays: boolean;
@@ -333,6 +335,11 @@ function CrosshairControls(props: CrosshairControlsProps) {
           onChange={props.setLatch}
         />
         <ToggleChip
+          label="Relative drag"
+          value={props.relativeDrag}
+          onChange={props.setRelativeDrag}
+        />
+        <ToggleChip
           label="Clamp to plot"
           value={props.clampToPlot}
           onChange={props.setClampToPlot}
@@ -369,6 +376,7 @@ type ScrubSettings = {
   styledTooltip: boolean;
   freeCrosshair: boolean;
   latch: boolean;
+  relativeDrag: boolean;
 };
 
 function resolveScrub(settings: ScrubSettings): ScrubConfig | boolean {
@@ -380,6 +388,7 @@ function resolveScrub(settings: ScrubSettings): ScrubConfig | boolean {
     panGestureDelay: settings.panGestureDelay,
     clampToPlot: settings.clampToPlot,
     latch: settings.latch,
+    tracking: settings.relativeDrag ? "relative" : "absolute",
     hideOverlaysOnScrub: settings.hideOverlays,
     tooltipPlacement: settings.tooltipPlacement,
     tooltipMargin: settings.tooltipMargin,
@@ -443,6 +452,9 @@ export default function ScrubbingScreen() {
   // Hold the crosshair at its time after the finger lifts; a tap clears it
   // (scrub.latch). Pairs with hold-to-scrub so a tap only dismisses.
   const [latch, setLatch] = useState(false);
+  // Move the crosshair by the finger's delta (scrub.tracking). With latch, a
+  // second drag adjusts the held reading without covering it.
+  const [relativeDrag, setRelativeDrag] = useState(false);
   const [clampToPlot, setClampToPlot] = useState(true);
   // Fade markers + reference lines out while scrubbing (scrub.hideOverlaysOnScrub).
   const [hideOverlays, setHideOverlays] = useState(true);
@@ -530,6 +542,7 @@ export default function ScrubbingScreen() {
     styledTooltip,
     freeCrosshair,
     latch,
+    relativeDrag,
   });
 
   // The `boolean | SelectionDotConfig` idiom: `true` = built-in dot, `false` =
@@ -639,6 +652,8 @@ export default function ScrubbingScreen() {
         setHoldToScrub={setHoldToScrub}
         latch={latch}
         setLatch={setLatch}
+        relativeDrag={relativeDrag}
+        setRelativeDrag={setRelativeDrag}
         clampToPlot={clampToPlot}
         setClampToPlot={setClampToPlot}
         hideOverlays={hideOverlays}

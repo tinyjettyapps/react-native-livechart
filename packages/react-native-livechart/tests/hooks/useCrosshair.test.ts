@@ -5,7 +5,7 @@ import { useAnimatedReaction } from "react-native-reanimated";
 import { interpolateAtTime } from "../../src/math/interpolate";
 import { resolveTheme } from "../../src/theme";
 import type { SingleEngineState } from "../../src/core/useLiveChartEngine";
-import type { Marker } from "../../src/types";
+import type { CandlePoint, Marker } from "../../src/types";
 import type { SharedValue } from "react-native-reanimated";
 import { withSharedValueAccessors } from "../support/sharedValueMock";
 import { resolveScrubAction } from "../../src/core/resolveConfig";
@@ -45,11 +45,17 @@ jest.mock("react-native-reanimated", () => {
     }).current,
     // Re-run the updater on read so gesture writes to scrubPointerX show through
     // the derived scrubX. Keep a writable `.set` for tests that poke the value.
+    // Like the real hook, the value keeps its identity across renders.
     useDerivedValue: <T,>(updater: () => T) => {
+      const latest = React.useRef(updater);
+      latest.current = updater;
+      const stable = React.useRef<object | null>(null);
       const sv = {
         _override: undefined as T | undefined,
         get() {
-          return this._override !== undefined ? this._override : updater();
+          return this._override !== undefined
+            ? this._override
+            : latest.current();
         },
         set(next: T) {
           this._override = next;
@@ -61,7 +67,8 @@ jest.mock("react-native-reanimated", () => {
           this.set(next);
         },
       };
-      return sv;
+      stable.current ??= sv;
+      return stable.current as typeof sv;
     },
     useAnimatedReaction: jest.fn(),
   };
@@ -2096,5 +2103,147 @@ describe("computeLineGapTooltipLayout", () => {
         font,
       ),
     ).toBe(HIDDEN_TOOLTIP);
+  });
+});
+
+describe('scrub.tracking: "relative"', () => {
+  // Plot spans x 12..320 and y 12..272.
+  type Handler = (event?: { x: number; y: number }) => void;
+
+  async function setup({
+    relative = true,
+    latch = true,
+    freeCrosshair = false,
+    snapToCandles = false,
+    clampToLatest = false,
+    lastPointTime = 0,
+  } = {}) {
+    const engine = makeEngine(
+      lastPointTime
+        ? { data: { value: [{ time: lastPointTime, value: 50 }] } }
+        : {},
+    );
+    const opts = {
+      freeCrosshair,
+      mode: snapToCandles ? ("candle" as const) : ("line" as const),
+      candles: snapToCandles
+        ? (withSharedValueAccessors({
+            candles: {
+              value: [0, 10, 20].map((offset) => ({
+                time: 1_700_000_000 + offset,
+                open: 1,
+                high: 2,
+                low: 0,
+                close: 1,
+              })),
+            },
+          }).candles as unknown as SharedValue<CandlePoint[]>)
+        : undefined,
+      candleWidthSecs: 10,
+    };
+    const { result } = await renderHook(() =>
+      useCrosshair(
+        engine, padding, palette, formatValue, formatTime, font, true,
+        undefined, opts, 0, undefined, undefined, undefined, undefined,
+        undefined, undefined, "side", true, true, 8, 0, undefined, false,
+        snapToCandles, undefined, undefined, undefined, clampToLatest,
+        latch, relative,
+      ),
+    );
+    const handlers = getGestureConfig(result.current.gesture);
+    const call = (name: string, x: number, y: number) =>
+      (handlers[name][0] as Handler)({ x, y });
+    return {
+      start: (x: number, y = 80) => call("onStart", x, y),
+      move: (x: number, y = 80) => call("onUpdate", x, y),
+      lift: () => (handlers.onFinalize[0] as Handler)(),
+      x: () => result.current.scrubX.get(),
+      y: () => result.current.freeY?.get(),
+    };
+  }
+
+  it("moves a held crosshair by the finger's delta, without jumping to it", async () => {
+    const t = await setup();
+    t.start(160);
+    expect(t.x()).toBe(160);
+    t.lift();
+    t.start(50);
+    expect(t.x()).toBeCloseTo(160);
+    t.move(80);
+    expect(t.x()).toBeCloseTo(190);
+    t.lift();
+    expect(t.x()).toBeCloseTo(190);
+  });
+
+  it("jumps to the finger by default", async () => {
+    const t = await setup({ relative: false });
+    t.start(160);
+    t.lift();
+    t.start(50);
+    expect(t.x()).toBe(50);
+  });
+
+  it.each([true, false])(
+    "owes nothing for overshooting an edge (latch: %s)",
+    async (latch) => {
+      const t = await setup({ latch });
+      t.start(160);
+      t.move(600);
+      expect(t.x()).toBe(320);
+      t.move(590);
+      expect(t.x()).toBe(310);
+      t.move(-50);
+      expect(t.x()).toBe(12);
+      t.move(-40);
+      expect(t.x()).toBe(22);
+    },
+  );
+
+  it("appears inside the plot when the finger activates in the gutter", async () => {
+    const t = await setup();
+    t.start(380);
+    expect(t.x()).toBe(320);
+    t.move(370);
+    expect(t.x()).toBe(310);
+  });
+
+  it("appears under the finger once no crosshair is held", async () => {
+    const t = await setup({ latch: false });
+    t.start(160);
+    t.lift();
+    t.start(50);
+    expect(t.x()).toBe(50);
+  });
+
+  it("moves the free crosshair's horizontal line by the delta too", async () => {
+    const t = await setup({ freeCrosshair: true });
+    t.start(160, 80);
+    t.lift();
+    t.start(50, 200);
+    expect(t.y()).toBe(80);
+    t.move(50, 230);
+    expect(t.y()).toBe(110);
+    t.move(50, 900);
+    expect(t.y()).toBe(272);
+    t.move(50, 890);
+    expect(t.y()).toBe(262);
+  });
+
+  it("accumulates small steps across candle snapping", async () => {
+    const t = await setup({ snapToCandles: true });
+    t.start(60);
+    const first = t.x();
+    for (let x = 80; x <= 160; x += 20) t.move(x);
+    expect(t.x()).toBeCloseTo(first + 308 / 3);
+  });
+
+  it("leaves the newest point at once after dragging past it", async () => {
+    // The newest point sits half way across the plot.
+    const t = await setup({ clampToLatest: true, lastPointTime: 1_700_000_015 });
+    t.start(100);
+    t.move(300);
+    expect(t.x()).toBe(166);
+    t.move(290);
+    expect(t.x()).toBe(156);
   });
 });

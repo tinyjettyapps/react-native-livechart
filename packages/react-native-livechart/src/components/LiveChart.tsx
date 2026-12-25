@@ -1210,6 +1210,8 @@ function resolveCrosshairControllerSettings({
     // Scrub-action's own reticle owns the tap, so the two latches can't share
     // a chart. Scrub-action wins where both are asked for.
     latch: (scrubCfg?.latch ?? false) && scrubActionCfg === null,
+    relativeTracking:
+      scrubCfg?.tracking === "relative" && scrubActionCfg === null,
   };
 }
 
@@ -2274,6 +2276,7 @@ function useLiveChartController({
     axisScaleActive,
     shouldOmitTipBeyondData,
     crosshairSettings.latch,
+    crosshairSettings.relativeTracking,
   );
 
   // The locked badge may overlap both the Y-axis gutter and the time ruler.

@@ -569,6 +569,12 @@ interface ScrubConfig {
   // sends null on the dismissing tap. Pair with panGestureDelay so a tap only dismisses.
   // Single-series LiveChart only; ignored alongside scrubAction. Default false.
   latch?: boolean;
+  // "absolute" keeps the crosshair under the finger. "relative" shows it where the scrub
+  // activates, then moves it by the finger's delta; with latch, a new drag moves the held
+  // crosshair instead of jumping it to the finger. A relative crosshair stays in the plot
+  // and overshooting an edge costs nothing on the way back.
+  // Single-series LiveChart only; ignored alongside scrubAction. Default "absolute".
+  tracking?: "absolute" | "relative";
   // Free X/Y crosshair: a horizontal line follows the finger Y with a price pill
   // in the price-axis gutter (the price at that Y, not the series value) and a
   // time pill on the time axis. Pills use tooltipBackground/tooltipColor; the

@@ -34,6 +34,7 @@ import {
   computeActionBadgeLayout,
   computeCandleTooltipLayout,
   computeCrosshairOpacity,
+  computeLatestPointX,
   computeLineGapTooltipLayout,
   computeScrubDotY,
   computeScrubTime,
@@ -229,6 +230,11 @@ export function useCrosshair(
    * clears it (`scrub.latch`). Plain scrub only; scrub-action owns the tap.
    */
   latch = false,
+  /**
+   * Move the crosshair by the finger's delta instead of placing it under the
+   * finger (`scrub.tracking: "relative"`). Plain scrub only.
+   */
+  relativeTracking = false,
 ): CrosshairState & { hitTestActionBadge: (x: number, y: number) => boolean } {
   // Config objects may be recreated without changing the plot geometry. Keep
   // worklet closures and gestures stable until an actual inset changes.
@@ -243,6 +249,11 @@ export function useCrosshair(
   // -1 when nothing is held. Time, not pixels — the held reading belongs to its
   // candle, which keeps moving left as the chart scrolls.
   const latchedTime = useSharedValue(-1);
+  // Relative tracking: the crosshair's X before candle snapping (snapping it
+  // would swallow small steps) and where the finger was at the last event.
+  const trackedX = useSharedValue(-1);
+  const lastTouchX = useSharedValue(0);
+  const lastTouchY = useSharedValue(0);
   const hasFreeCrosshair = chartOpts?.freeCrosshair ?? false;
   const scrubGestureActive = useSharedValue(false);
   // Tracks whether the active scrub phase actually began, so a tap that never
@@ -332,19 +343,14 @@ export function useCrosshair(
     if (!clampsToLatestPoint || x < 0) {
       return x;
     }
-    const points = data.get();
-    const last = points[points.length - 1];
-    const windowSecs = displayWindow.get();
-    const chartWidth =
-      canvasWidth.get() - padding.left - padding.right;
-    if (!last || windowSecs <= 0 || chartWidth <= 0) {
-      return -1;
-    }
-    const startTime = timestamp.get() - windowSecs;
-    // There is no recorded price to select in an entirely future window.
-    if (last.time < startTime) return -1;
-    const latestX = padding.left + ((last.time - startTime) / windowSecs) * chartWidth;
-    return Math.min(x, latestX);
+    const latestX = computeLatestPointX(
+      data.get(),
+      padding,
+      canvasWidth.get(),
+      timestamp.get(),
+      displayWindow.get(),
+    );
+    return latestX < 0 ? -1 : Math.min(x, latestX);
   });
   // Preserve the gesture while hiding an unavailable selection. It can become
   // visible again without another touch when data or the viewport moves back.
@@ -803,6 +809,7 @@ export function useCrosshair(
     isLog,
     timestamp: timestampSV,
     displayWindow: displayWindowSV,
+    data: dataSV,
   } = engine;
   const { gesture, tapGesture } = useMemo(() => {
     // `scrub.snapToCandles`: quantize the scrub X to the hovered candle's center
@@ -824,6 +831,69 @@ export function useCrosshair(
         displayWindowSV.get(),
         chartGaps,
       );
+    };
+
+    // A relative crosshair is detached from the finger, so it stays in the plot
+    // even without `clampToPlot`.
+    const clampScrubX = clampPlainScrubToPlot || relativeTracking;
+
+    // Relative tracking: a crosshair already held stays where it is; otherwise
+    // it appears under the finger.
+    /* istanbul ignore next -- worklet, called only from UI-thread gesture handlers */
+    const startTracking = (e: { x: number; y: number }): number => {
+      "worklet";
+      const heldX = latch && latchedTime.get() >= 0 ? scrubX.get() : -1;
+      const x =
+        heldX >= 0
+          ? heldX
+          : clampPlotX(e.x, padding.left, canvasWidthSV.get(), padding.right);
+      trackedX.set(x);
+      lastTouchX.set(e.x);
+      lastTouchY.set(e.y);
+      if (hasFreeCrosshair && (heldX < 0 || scrubPointerY.get() < 0)) {
+        scrubPointerY.set(
+          clampPlotY(e.y, padding.top, canvasHeightSV.get(), padding.bottom),
+        );
+      }
+      return x;
+    };
+
+    // Step the crosshair by the finger's movement since the last event. Steps
+    // add to the clamped position, so overshooting an edge leaves no debt.
+    /* istanbul ignore next -- worklet, called only from UI-thread gesture handlers */
+    const stepTracking = (e: { x: number; y: number }): number => {
+      "worklet";
+      let from = trackedX.get();
+      if (clampsToLatestPoint) {
+        const latestX = computeLatestPointX(
+          dataSV.get(),
+          padding,
+          canvasWidthSV.get(),
+          timestampSV.get(),
+          displayWindowSV.get(),
+        );
+        if (latestX >= 0) from = Math.min(from, latestX);
+      }
+      const x = clampPlotX(
+        from + e.x - lastTouchX.get(),
+        padding.left,
+        canvasWidthSV.get(),
+        padding.right,
+      );
+      trackedX.set(x);
+      if (hasFreeCrosshair) {
+        scrubPointerY.set(
+          clampPlotY(
+            scrubPointerY.get() + e.y - lastTouchY.get(),
+            padding.top,
+            canvasHeightSV.get(),
+            padding.bottom,
+          ),
+        );
+      }
+      lastTouchX.set(e.x);
+      lastTouchY.set(e.y);
+      return x;
     };
 
     let gesture = Gesture.Pan()
@@ -937,16 +1007,19 @@ export function useCrosshair(
             deferTapHit(downX.get(), downY.get())
           )
             return;
-          if (hasFreeCrosshair) {
+          let x = e.x;
+          if (relativeTracking) {
+            x = startTracking(e);
+          } else if (hasFreeCrosshair) {
             scrubPointerY.set(
               clampPlotY(e.y, padding.top, canvasHeightSV.get(), padding.bottom),
             );
           }
           startPlainScrub(
-            snapCandleX(e.x),
+            snapCandleX(x),
             padding,
             canvasWidthSV.get(),
-            clampPlainScrubToPlot,
+            clampScrubX,
             scrubPointerX,
             scrubGestureActive,
             gestureStarted,
@@ -984,16 +1057,21 @@ export function useCrosshair(
             }
             return;
           }
-          if (hasFreeCrosshair && scrubGestureActive.get()) {
+          let x = e.x;
+          if (relativeTracking) {
+            // `onStart` bailed, so there is nothing to step.
+            if (!scrubGestureActive.get()) return;
+            x = stepTracking(e);
+          } else if (hasFreeCrosshair && scrubGestureActive.get()) {
             scrubPointerY.set(
               clampPlotY(e.y, padding.top, canvasHeightSV.get(), padding.bottom),
             );
           }
           updatePlainScrub(
-            snapCandleX(e.x),
+            snapCandleX(x),
             padding,
             canvasWidthSV.get(),
-            clampPlainScrubToPlot,
+            clampScrubX,
             scrubPointerX,
             scrubGestureActive,
           );
@@ -1185,6 +1263,8 @@ export function useCrosshair(
     canvasWidthSV,
     chartGaps,
     clampPlainScrubToPlot,
+    clampsToLatestPoint,
+    dataSV,
     deferTapHit,
     dismissOnAction,
     dismissOnTapOutside,
@@ -1211,6 +1291,8 @@ export function useCrosshair(
     hitTestActionBadge,
     holdBroken,
     isCandleMode,
+    lastTouchX,
+    lastTouchY,
     latch,
     latchedTime,
     liveCandleSV,
@@ -1224,13 +1306,16 @@ export function useCrosshair(
     longPressMs,
     padding,
     panActivated,
+    relativeTracking,
     scrollActiveSV,
     scrubGestureActive,
     scrubBottomExclude,
     scrubPointerX,
     scrubPointerY,
+    scrubX,
     snapToCandles,
     timestampSV,
+    trackedX,
   ]);
 
   // Turning scrub off (or latching off) must not leave a crosshair no gesture

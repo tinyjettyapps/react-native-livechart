@@ -256,6 +256,8 @@ export interface ResolvedScrubConfig {
   snapToCandles: boolean;
   /** Hold the crosshair at its scrubbed time after the finger lifts. */
   latch: boolean;
+  /** Place the crosshair under the finger, or move it by the finger's delta. */
+  tracking: "absolute" | "relative";
   /** Free X/Y crosshair; null keeps the vertical-only crosshair. */
   freeCrosshair: { formatTime: ((time: number) => string) | undefined } | null;
 }
@@ -1114,6 +1116,7 @@ const SCRUB_DEFAULTS: ResolvedScrubConfig = {
   clampToPlot: false,
   snapToCandles: false,
   latch: false,
+  tracking: "absolute",
   freeCrosshair: null,
 };
 

@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   turned off. A lift past the plot edge holds the edge. Scrolling, zooming and the
   reset button stay available while the crosshair is held. Single-series
   `LiveChart` only, default `false`, so existing charts are unchanged.
+- `scrub.tracking: "relative"` moves the crosshair by the finger's delta instead
+  of keeping it under the finger. It appears where the scrub activates, and with
+  `scrub.latch` a new drag moves the held crosshair from where it is, so the
+  finger never has to cover the point being read. A relative crosshair stays in
+  the plot, and overshooting an edge costs nothing on the way back.
+  Single-series `LiveChart` only, default `"absolute"`.
 
 ### Fixed
 
