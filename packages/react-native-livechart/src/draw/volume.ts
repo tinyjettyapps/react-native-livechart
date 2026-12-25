@@ -43,6 +43,21 @@ function candleVisible(
   return c.time + candleWidthSecs >= winStart && c.time <= winEnd;
 }
 
+/** The tallest visible volume: the finished candles' maximum, or the live one's. */
+export function maxWithLiveVolume(
+  max: number,
+  liveCandle: CandlePoint | null,
+  winStart: number,
+  winEnd: number,
+  candleWidthSecs: number,
+): number {
+  "worklet";
+  if (!liveCandle || !candleVisible(liveCandle, winStart, winEnd, candleWidthSecs)) {
+    return max;
+  }
+  return Math.max(max, liveCandle.volume ?? 0);
+}
+
 /** One candle → a volume bar appended to `bars` (skips zero/empty volume). */
 function appendVolumeBar(
   c: CandlePoint,
@@ -137,14 +152,13 @@ export function buildVolumeGeometry(
   const lo =
     history?.start ?? volumeStartIndex(candles, winStart, candleWidthSecs);
   const end = history?.end ?? volumeEndIndex(candles, winEnd);
-  let maxVol = history?.max ?? visibleMaxVolume(candles, lo, end);
-  if (
-    liveCandle &&
-    candleVisible(liveCandle, winStart, winEnd, candleWidthSecs)
-  ) {
-    const v = liveCandle.volume ?? 0;
-    if (v > maxVol) maxVol = v;
-  }
+  const maxVol = maxWithLiveVolume(
+    history?.max ?? visibleMaxVolume(candles, lo, end),
+    liveCandle,
+    winStart,
+    winEnd,
+    candleWidthSecs,
+  );
 
   if (maxVol <= 0) return { bars: [] };
 

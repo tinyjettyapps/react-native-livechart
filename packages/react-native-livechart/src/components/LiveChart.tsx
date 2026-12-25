@@ -105,7 +105,7 @@ import {
 } from "../hooks/resolveChartLayout";
 import { useBadge } from "../hooks/useBadge";
 import { useCandleGapPaths } from "../hooks/useCandleGapPaths";
-import { useCandlePaths, useCandleWidthLerp } from "../hooks/useCandlePaths";
+import { useCandlePaths, useCandleWidthLerp, useVolumePaths } from "../hooks/useCandlePaths";
 import { useCanvasLayout } from "../hooks/useCanvasLayout";
 import { useChartColors } from "../hooks/useChartColors";
 import { useChartOverlayContext } from "../hooks/useChartOverlayContext";
@@ -2012,6 +2012,7 @@ function useLiveChartController({
     areaDotsCfg?.fade && Number.isFinite(areaDotsCfg.spacing) && areaDotsCfg.spacing > 0
       ? Math.max(areaDotsCfg.spacing, 1 / PixelRatio.get())
       : 0;
+  const isLineHidden = useDerivedValue(() => lineGroupOpacity.get() <= 0);
   const { linePath, fillPath, thresholdFillPath, geometry } = useChartPaths(
     engine,
     effectivePadding,
@@ -2034,6 +2035,7 @@ function useLiveChartController({
     lineGapsCfg?.gaps,
     shouldOmitTipBeyondData,
     dotPitch,
+    isLineHidden,
   );
   // `effectivePadding.bottom` includes the volume band, so this stops at the
   // price plot's bottom edge.
@@ -3124,10 +3126,29 @@ function CandlePathBatch({
   );
 }
 
+/** Volume bars in their own child: without a volume band, no worklet runs for them. */
+function ChartVolumeBars({ model, radius }: { model: LiveChartModel; radius: number }) {
+  const { upBarsPath, downBarsPath } = useVolumePaths(
+    model.engine,
+    model.effectivePadding,
+    model.candlesEngine,
+    model.liveEngine,
+    model.displayCandleWidth,
+    model.metricsCfg.candle,
+    model.volumeBandHeight,
+    radius,
+  );
+  return (
+    <Group opacity={model.volumeOpacity}>
+      <Path path={upBarsPath} style="fill" color={model.volumeUpColor} />
+      <Path path={downBarsPath} style="fill" color={model.volumeDownColor} />
+    </Group>
+  );
+}
+
 /**
- * Candle/volume paths are a mode-specific subsystem. Keeping their hooks in a
- * child means a line chart never registers the candle-width frame callback or
- * the six derived path worklets.
+ * Candle paths are a mode-specific subsystem. Keeping their hooks in a child
+ * means a line chart never registers the derived path worklets.
  */
 function ChartCandleLayer({ model }: { model: LiveChartModel }) {
   const {
@@ -3137,14 +3158,10 @@ function ChartCandleLayer({ model }: { model: LiveChartModel }) {
     liveEngine,
     displayCandleWidth,
     metricsCfg,
-    volumeBandHeight,
     volumeCfg,
     candleGroupOpacity,
     seriesOpacity,
     palette,
-    volumeOpacity,
-    volumeUpColor,
-    volumeDownColor,
     candleGapsCfg,
     scrubCfg,
     crosshair,
@@ -3156,10 +3173,7 @@ function ChartCandleLayer({ model }: { model: LiveChartModel }) {
     candlesEngine,
     liveEngine,
     displayCandleWidth,
-    true,
     metricsCfg.candle,
-    volumeBandHeight,
-    volumeCfg?.radius ?? 0,
   );
   const focusOtherCandles = scrubCfg?.dimTarget === "otherCandles";
   const candleDimOpacity = scrubCfg?.dimOpacity ?? 1;
@@ -3298,14 +3312,7 @@ function ChartCandleLayer({ model }: { model: LiveChartModel }) {
 
       {volumeCfg && (
         <Group opacity={candleGroupOpacity}>
-          <Group opacity={volumeOpacity}>
-            <Path path={paths.upBarsPath} style="fill" color={volumeUpColor} />
-            <Path
-              path={paths.downBarsPath}
-              style="fill"
-              color={volumeDownColor}
-            />
-          </Group>
+          <ChartVolumeBars model={model} radius={volumeCfg.radius} />
         </Group>
       )}
     </Group>

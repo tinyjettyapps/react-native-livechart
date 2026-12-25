@@ -1,3 +1,4 @@
+import type { SkPath } from "@shopify/react-native-skia";
 import { useCallback, useEffect } from "react";
 import {
   useDerivedValue,
@@ -8,16 +9,17 @@ import {
 import { CANDLE_METRICS_DEFAULTS, MS_PER_FRAME_60FPS } from "../constants";
 import type { SingleEngineState } from "../core/useLiveChartEngine";
 import { buildCandleBodyPath } from "../draw/candleBodyPath";
-import { buildCandleGeometry } from "../draw/candle";
-import { buildVolumeGeometry } from "../draw/volume";
+import { buildCandleGeometry, type CandleWick } from "../draw/candle";
+import { buildVolumeGeometry, maxWithLiveVolume } from "../draw/volume";
 import type { ChartPadding } from "../draw/line";
 import { lerp } from "../math/lerp";
 import type { CandleMetrics, CandlePoint } from "../types";
 import { useVolumeRange } from "./useVolumeRange";
-import { usePathBuilder } from "./usePathBuilder";
+import { usePathBuilder, type ReanimatedPathBuilder } from "./usePathBuilder";
 import { useDemandFrameLoop } from "./useDemandFrameLoop";
 
 const CANDLE_WIDTH_LERP_SPEED = 0.08;
+const NO_CANDLES: CandlePoint[] = [];
 
 /**
  * Bridges the `candleWidth` prop to the UI thread and eases the displayed
@@ -87,153 +89,231 @@ export function useCandleWidthLerp(
   return displayCandleWidth;
 }
 
+/** Finished candles as paths, one per color and part. */
+interface CandleHistoryPaths {
+  upBodies: SkPath;
+  downBodies: SkPath;
+  upWicks: SkPath;
+  downWicks: SkPath;
+}
+
+/** One color's wicks, after whatever the builder already holds. */
+function buildWickPath(
+  builder: ReanimatedPathBuilder,
+  wicks: CandleWick[],
+  up: boolean,
+): SkPath {
+  "worklet";
+  for (let i = 0; i < wicks.length; i++) {
+    if (wicks[i].up !== up) continue;
+    builder.moveTo(wicks[i].x, wicks[i].y1);
+    builder.lineTo(wicks[i].x, wicks[i].y2);
+  }
+  return builder.detach();
+}
+
 /**
- * Candle paths (up/down bodies + up/down wicks). Each is built into a reused
- * `Skia.PathBuilder` and finalized with `detach()` each frame — a fresh
- * immutable `SkPath`, so Skia repaints without a per-curve ping-pong and no
- * mutable `SkPath` is retained across frames.
+ * Candle paths (up/down bodies + up/down wicks).
+ *
+ * A price tick changes only the live candle, so finished candles are cached as
+ * paths and rebuilt only when the data, viewport, or price range changes. Each
+ * tick then adds one body and one wick to those paths, however many candles are
+ * visible. A color the live candle doesn't use hands out the cached path itself.
+ *
+ * Each path comes from a reused `Skia.PathBuilder` finalized with `detach()`: a
+ * fresh immutable `SkPath`, so Skia repaints without a per-curve ping-pong and
+ * no mutable `SkPath` is retained across frames.
  */
 export function useCandlePaths(
   engine: SingleEngineState,
   padding: ChartPadding,
-  candles: SharedValue<CandlePoint[]> | undefined,
-  liveCandle: SharedValue<CandlePoint | null> | undefined,
+  candles: SharedValue<CandlePoint[]>,
+  liveCandle: SharedValue<CandlePoint | null>,
   /** Displayed bucket width from {@link useCandleWidthLerp} (outer component). */
   displayCandleWidth: SharedValue<number>,
-  active: boolean,
   candleMetrics: CandleMetrics = CANDLE_METRICS_DEFAULTS,
-  /** Reserved volume-band height (px). `0` = no volume bars. */
-  volumeBandHeight = 0,
-  /** Corner radius (px) of the volume bars. */
-  volumeRadius = 0,
 ) {
+  // Capture only the values the geometry is built from. A worklet that captures
+  // `engine` subscribes to every SharedValue in it, so each eased price or badge
+  // update would rebuild identical candles.
+  const {
+    canvasWidth,
+    canvasHeight,
+    timestamp,
+    displayWindow,
+    displayMin,
+    displayMax,
+  } = engine;
   const upBodiesBuilder = usePathBuilder();
   const downBodiesBuilder = usePathBuilder();
   const upWicksBuilder = usePathBuilder();
   const downWicksBuilder = usePathBuilder();
+  const { bodyRadius } = candleMetrics;
+
+  const history = useDerivedValue<CandleHistoryPaths>(() => {
+    const { bodies, wicks } = buildCandleGeometry(
+      candles.get(),
+      null,
+      padding,
+      canvasWidth.get(),
+      canvasHeight.get(),
+      timestamp.get() - displayWindow.get(),
+      displayWindow.get(),
+      displayMin.get(),
+      displayMax.get(),
+      displayCandleWidth.get(),
+      candleMetrics,
+    );
+    return {
+      upBodies: buildCandleBodyPath(upBodiesBuilder.get(), bodies, true, bodyRadius),
+      downBodies: buildCandleBodyPath(downBodiesBuilder.get(), bodies, false, bodyRadius),
+      upWicks: buildWickPath(upWicksBuilder.get(), wicks, true),
+      downWicks: buildWickPath(downWicksBuilder.get(), wicks, false),
+    };
+  });
+
+  const live = useDerivedValue(() =>
+    buildCandleGeometry(
+      NO_CANDLES,
+      liveCandle.get(),
+      padding,
+      canvasWidth.get(),
+      canvasHeight.get(),
+      timestamp.get() - displayWindow.get(),
+      displayWindow.get(),
+      displayMin.get(),
+      displayMax.get(),
+      displayCandleWidth.get(),
+      candleMetrics,
+    ),
+  );
+
+  const upBodiesPath = useDerivedValue(() => {
+    const { bodies } = live.get();
+    const path = history.get().upBodies;
+    if (!bodies.length || !bodies[0].up) return path;
+    const builder = upBodiesBuilder.get();
+    builder.addPath(path);
+    return buildCandleBodyPath(builder, bodies, true, bodyRadius);
+  });
+  const downBodiesPath = useDerivedValue(() => {
+    const { bodies } = live.get();
+    const path = history.get().downBodies;
+    if (!bodies.length || bodies[0].up) return path;
+    const builder = downBodiesBuilder.get();
+    builder.addPath(path);
+    return buildCandleBodyPath(builder, bodies, false, bodyRadius);
+  });
+  const upWicksPath = useDerivedValue(() => {
+    const { wicks } = live.get();
+    const path = history.get().upWicks;
+    if (!wicks.length || !wicks[0].up) return path;
+    const builder = upWicksBuilder.get();
+    builder.addPath(path);
+    return buildWickPath(builder, wicks, true);
+  });
+  const downWicksPath = useDerivedValue(() => {
+    const { wicks } = live.get();
+    const path = history.get().downWicks;
+    if (!wicks.length || wicks[0].up) return path;
+    const builder = downWicksBuilder.get();
+    builder.addPath(path);
+    return buildWickPath(builder, wicks, false);
+  });
+
+  return { upBodiesPath, downBodiesPath, upWicksPath, downWicksPath } as const;
+}
+
+/**
+ * Volume bars under the candles. They share the candle window + (lerped) candle
+ * width, so each bar sits directly under its candle body. Finished bars are
+ * cached like candles; they also rebuild when the live volume sets a new
+ * visible maximum, which rescales every bar.
+ */
+export function useVolumePaths(
+  engine: SingleEngineState,
+  padding: ChartPadding,
+  candles: SharedValue<CandlePoint[]>,
+  liveCandle: SharedValue<CandlePoint | null>,
+  displayCandleWidth: SharedValue<number>,
+  candleMetrics: CandleMetrics,
+  /** Reserved volume-band height (px). */
+  bandHeight: number,
+  /** Corner radius (px) of the volume bars. */
+  radius: number,
+) {
+  const { canvasWidth, canvasHeight, timestamp, displayWindow } = engine;
   const upBarsBuilder = usePathBuilder();
   const downBarsBuilder = usePathBuilder();
-
-  /* istanbul ignore next -- worklet */
-  const geometry = useDerivedValue(() => {
-    if (!active || !candles) return { bodies: [], wicks: [] };
-    return buildCandleGeometry(
-      candles.value,
-      liveCandle?.value ?? null,
-      padding,
-      engine.canvasWidth.value,
-      engine.canvasHeight.value,
-      engine.timestamp.value - engine.displayWindow.value,
-      engine.displayWindow.value,
-      engine.displayMin.value,
-      engine.displayMax.value,
-      displayCandleWidth.get(),
-      candleMetrics,
-    );
-  });
-
-  /* istanbul ignore next -- worklet */
-  const upBodiesPath = useDerivedValue(() =>
-    buildCandleBodyPath(
-      upBodiesBuilder.get(),
-      geometry.get().bodies,
-      true,
-      candleMetrics.bodyRadius,
-    ),
-  );
-
-  /* istanbul ignore next -- worklet */
-  const downBodiesPath = useDerivedValue(() =>
-    buildCandleBodyPath(
-      downBodiesBuilder.get(),
-      geometry.get().bodies,
-      false,
-      candleMetrics.bodyRadius,
-    ),
-  );
-
-  /* istanbul ignore next -- worklet */
-  const upWicksPath = useDerivedValue(() => {
-    const b = upWicksBuilder.value;
-    const { wicks } = geometry.value;
-    for (let i = 0; i < wicks.length; i++) {
-      if (wicks[i].up) {
-        b.moveTo(wicks[i].x, wicks[i].y1);
-        b.lineTo(wicks[i].x, wicks[i].y2);
-      }
-    }
-    return b.detach();
-  });
-
-  /* istanbul ignore next -- worklet */
-  const downWicksPath = useDerivedValue(() => {
-    const b = downWicksBuilder.value;
-    const { wicks } = geometry.value;
-    for (let i = 0; i < wicks.length; i++) {
-      if (!wicks[i].up) {
-        b.moveTo(wicks[i].x, wicks[i].y1);
-        b.lineTo(wicks[i].x, wicks[i].y2);
-      }
-    }
-    return b.detach();
-  });
-
-  // Volume bars share the candle window + (lerped) candle width so each bar sits
-  // directly under its candle body. Empty unless a volume band is reserved.
-  /* istanbul ignore next -- worklet */
-  const volumeRange = useVolumeRange(
+  const range = useVolumeRange(
     candles,
-    engine.timestamp,
-    engine.displayWindow,
+    timestamp,
+    displayWindow,
     displayCandleWidth,
-    active && volumeBandHeight > 0,
+    true,
   );
-  const volumeGeometry = useDerivedValue(() => {
-    if (!active || !candles || volumeBandHeight <= 0) return { bars: [] };
-    return buildVolumeGeometry(
-      candles.value,
-      liveCandle?.value ?? null,
+  const maxVolume = useDerivedValue(() =>
+    maxWithLiveVolume(
+      range.max.get(),
+      liveCandle.get(),
+      timestamp.get() - displayWindow.get(),
+      timestamp.get(),
+      displayCandleWidth.get(),
+    ),
+  );
+
+  const history = useDerivedValue(() => {
+    const { bars } = buildVolumeGeometry(
+      candles.get(),
+      null,
       padding,
-      engine.canvasWidth.value,
-      engine.canvasHeight.value,
-      engine.timestamp.value - engine.displayWindow.value,
-      engine.displayWindow.value,
-      volumeBandHeight,
+      canvasWidth.get(),
+      canvasHeight.get(),
+      timestamp.get() - displayWindow.get(),
+      displayWindow.get(),
+      bandHeight,
       displayCandleWidth.get(),
       candleMetrics,
-      {
-        start: volumeRange.start.get(),
-        end: volumeRange.end.get(),
-        max: volumeRange.max.get(),
-      },
+      { start: range.start.get(), end: range.end.get(), max: maxVolume.get() },
     );
+    return {
+      up: buildCandleBodyPath(upBarsBuilder.get(), bars, true, radius),
+      down: buildCandleBodyPath(downBarsBuilder.get(), bars, false, radius),
+    };
+  });
+  const live = useDerivedValue(
+    () =>
+      buildVolumeGeometry(
+        NO_CANDLES,
+        liveCandle.get(),
+        padding,
+        canvasWidth.get(),
+        canvasHeight.get(),
+        timestamp.get() - displayWindow.get(),
+        displayWindow.get(),
+        bandHeight,
+        displayCandleWidth.get(),
+        candleMetrics,
+        { start: 0, end: 0, max: maxVolume.get() },
+      ).bars,
+  );
+
+  const upBarsPath = useDerivedValue(() => {
+    const bars = live.get();
+    const path = history.get().up;
+    if (!bars.length || !bars[0].up) return path;
+    const builder = upBarsBuilder.get();
+    builder.addPath(path);
+    return buildCandleBodyPath(builder, bars, true, radius);
+  });
+  const downBarsPath = useDerivedValue(() => {
+    const bars = live.get();
+    const path = history.get().down;
+    if (!bars.length || bars[0].up) return path;
+    const builder = downBarsBuilder.get();
+    builder.addPath(path);
+    return buildCandleBodyPath(builder, bars, false, radius);
   });
 
-  /* istanbul ignore next -- worklet */
-  const upBarsPath = useDerivedValue(() =>
-    buildCandleBodyPath(
-      upBarsBuilder.get(),
-      volumeGeometry.get().bars,
-      true,
-      volumeRadius,
-    ),
-  );
-  /* istanbul ignore next -- worklet */
-  const downBarsPath = useDerivedValue(() =>
-    buildCandleBodyPath(
-      downBarsBuilder.get(),
-      volumeGeometry.get().bars,
-      false,
-      volumeRadius,
-    ),
-  );
-
-  return {
-    upBodiesPath,
-    downBodiesPath,
-    upWicksPath,
-    downWicksPath,
-    upBarsPath,
-    downBarsPath,
-  } as const;
+  return { upBarsPath, downBarsPath } as const;
 }
