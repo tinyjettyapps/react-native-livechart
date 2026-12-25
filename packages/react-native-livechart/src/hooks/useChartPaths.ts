@@ -17,6 +17,7 @@ import {
   squiggleClockSeconds,
   squigglifyPts,
 } from "../math/squiggly";
+import { useFields } from "./useFields";
 import { usePathBuilder } from "./usePathBuilder";
 import type { CandleGap } from "../types";
 
@@ -304,9 +305,11 @@ export function useChartPaths(
       band: band?.detach() ?? cache.emptyPath,
     };
   });
-  const linePath = useDerivedValue(() => paths.get().line);
-  const fillPath = useDerivedValue(() => paths.get().fill);
-  const thresholdFillPath = useDerivedValue(() => paths.get().band);
+  const {
+    line: linePath,
+    fill: fillPath,
+    band: thresholdFillPath,
+  } = useFields(paths, ["line", "fill", "band"]);
 
   return { linePath, fillPath, thresholdFillPath, geometry: paths } as const;
 }

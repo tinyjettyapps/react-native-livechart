@@ -5,7 +5,9 @@ import {
   type SkFont,
   type SkPath,
 } from "@shopify/react-native-skia";
-import { useDerivedValue, type SharedValue } from "react-native-reanimated";
+import type { SharedValue } from "react-native-reanimated";
+
+import { useFields } from "../hooks/useFields";
 
 interface BadgeData {
   path: SkPath;
@@ -35,12 +37,10 @@ export function BadgeOverlay({
   /** Vertical nudge from the badge's anchor (px). */
   offsetY?: number;
 }) {
-  const badgePath = useDerivedValue(() => badge.value.path);
-  const bgColor = useDerivedValue(() => badge.value.bgColor);
-  const textX = useDerivedValue(() => badge.value.textX);
-  const textY = useDerivedValue(() => badge.value.textY);
-  const text = useDerivedValue(() => badge.value.text);
-  const textColor = useDerivedValue(() => badge.value.textColor);
+  const { path: badgePath, bgColor, textX, textY, text, textColor } = useFields(
+    badge,
+    ["path", "bgColor", "textX", "textY", "text", "textColor"],
+  );
 
   const transform =
     offsetX !== 0 || offsetY !== 0

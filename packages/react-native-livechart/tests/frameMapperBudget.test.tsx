@@ -1,6 +1,8 @@
 import { render, renderHook } from "@testing-library/react-native";
 import React from "react";
 import { makeMutable, type SharedValue } from "react-native-reanimated";
+import { Skia } from "@shopify/react-native-skia";
+import { BadgeOverlay } from "../src/components/BadgeOverlay";
 import { CrosshairOverlay } from "../src/components/CrosshairOverlay";
 import { LoadingOverlay } from "../src/components/LoadingOverlay";
 import { XAxisOverlay } from "../src/components/XAxisOverlay";
@@ -10,6 +12,7 @@ import type { EngineState } from "../src/core/useLiveChartEngine";
 import { DEFAULT_PADDING } from "../src/draw/line";
 import type { TooltipLayout } from "../src/hooks/crosshairShared";
 import type { LabelSlot } from "../src/hooks/useLabelSlots";
+import { useFields } from "../src/hooks/useFields";
 import { useLiveDot } from "../src/hooks/useLiveDot";
 import { useXAxis } from "../src/hooks/useXAxis";
 import { useYAxis } from "../src/hooks/useYAxis";
@@ -236,6 +239,32 @@ describe("live dot", () => {
     const x = dot.dotX.get();
     engine.timestamp.set(1010);
     expect(dot.dotX.get()).toBeLessThan(x);
+  });
+});
+
+describe("useFields", () => {
+  it("splits an object with one mapper and notifies only changed fields", async () => {
+    const source = makeMutable({ x: 1, label: "a", unused: 0 });
+    const { result } = await renderHook(() => useFields(source, ["x", "label"]));
+    expect(mapperCount()).toBe(1);
+    const onX = jest.fn();
+    const onLabel = jest.fn();
+    result.current.x.addListener(-1, onX);
+    result.current.label.addListener(-1, onLabel);
+    expect(
+      mapperRunsDuring(() => source.set({ x: 2, label: "a", unused: 1 })),
+    ).toBe(1);
+    expect([result.current.x.get(), result.current.label.get()]).toEqual([2, "a"]);
+    expect(onX).toHaveBeenCalledTimes(1);
+    expect(onLabel).not.toHaveBeenCalled();
+  });
+
+  it("draws the badge with one mapper", async () => {
+    const badge = makeMutable({
+      path: Skia.Path.Make(), textX: 1, textY: 2, text: "9.99", bgColor: "#000", textColor: "#fff",
+    });
+    await render(<BadgeOverlay badge={badge} font={font} />);
+    expect(mapperCount()).toBe(1);
   });
 });
 

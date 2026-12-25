@@ -70,20 +70,21 @@ function runsPerPublish() {
 it("runs nothing for thresholds, reference lines or scrub options a chart doesn't use", async () => {
   await mount();
   const { clock, value, range } = runsPerPublish();
-  expect(clock).toBeLessThanOrEqual(29);
-  expect(value).toBeLessThanOrEqual(31);
-  expect(range).toBeLessThanOrEqual(34);
+  expect(clock).toBeLessThanOrEqual(24);
+  expect(value).toBeLessThanOrEqual(21);
+  expect(range).toBeLessThanOrEqual(24);
 });
 
 it("connects a threshold that is turned on later", async () => {
   const update = await mount();
-  const off = runsPerPublish();
+  // The live value: a range step can also start a grid label's fade.
+  const off = runsPerPublish().value;
   await update({ threshold: { value: makeMutable(10), fill: true } });
   await act(async () => runMapperPass(5));
-  expect(runsPerPublish().range).toBeGreaterThan(off.range);
+  expect(runsPerPublish().value).toBeGreaterThan(off);
   await update({});
   await act(async () => runMapperPass(5));
-  expect(runsPerPublish().range).toBe(off.range);
+  expect(runsPerPublish().value).toBe(off);
 });
 
 it("sees history trimmed in place on the next value step, with the clock held", async () => {
