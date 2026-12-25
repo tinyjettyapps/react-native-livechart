@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Toggling a marker's `pill`, changing its `side`, or replacing its `image` with
   one of another pixel size now updates the drawn marker. Toggling `pill` made
   markers disappear.
+- `LiveChart` draws points and candles edited in place with `modify()` right
+  away. With the clock held they stayed hidden until something else moved.
 
 ### Performance
 
