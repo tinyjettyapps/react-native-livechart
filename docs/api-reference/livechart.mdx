@@ -117,7 +117,9 @@ provided; everything else has a default.
 </ParamField>
 
 <ParamField body="pulse" type="boolean | PulseConfig" default="true">
-  Pulsing ring on the live dot.
+  Pulsing ring on the live dot. It repeats by default; `{ mode: "onUpdate" }`
+  plays it once when the live value changes and otherwise leaves the dot still.
+  See [Pulse on new data](/guides/line-and-area#pulse-on-new-data).
 </ParamField>
 
 <ParamField body="dot" type="boolean | DotConfig" default="true">
@@ -681,7 +683,7 @@ range written by `priceScroll` or the axis-scale gesture, gliding the right edge
   charts stop requesting engine frames after settling for 160 ms. Data, layout,
   range, theme, and gesture changes wake the engine on the UI thread. Candle width
   settles on demand; marker positions update when their inputs change.
-  Live scrolling and configured pulse, degen, trade-stream, loading, and empty
+  Live scrolling, a continuous pulse (not `mode: "onUpdate"`), degen, trade-stream, loading, and empty
   effects keep it awake. `static` takes priority; the manual frame gate still applies.
   This does not cache a bitmap or stop Reanimated-owned overlay animations.
   See [Historical data](/guides/historical-data#experimental-automatic-sleep).

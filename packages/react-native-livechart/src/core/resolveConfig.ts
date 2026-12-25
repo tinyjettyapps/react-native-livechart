@@ -331,6 +331,7 @@ export interface ResolvedAreaDotsConfig {
 }
 
 export interface ResolvedPulseConfig {
+  mode: "continuous" | "onUpdate";
   interval: number;
   duration: number;
   maxRadius: number;
@@ -1398,6 +1399,7 @@ export function resolveLeftEdgeFade(
 }
 
 const PULSE_DEFAULTS: ResolvedPulseConfig = {
+  mode: "continuous",
   interval: 1500,
   duration: 900,
   maxRadius: 21,

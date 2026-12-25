@@ -993,6 +993,7 @@ function SeriesChartStack({ model }: { model: LiveChartSeriesModel }) {
     activeSeriesCount,
     refLineKeys,
     seriesClip,
+    series,
   } = model;
 
   return (
@@ -1088,6 +1089,7 @@ function SeriesChartStack({ model }: { model: LiveChartSeriesModel }) {
               pulse={dotCfg.pulse}
               viewEnd={engine.viewEnd}
               seriesCount={activeSeriesCount}
+              series={series}
             />
           </Group>
         </Group>

@@ -256,7 +256,8 @@ default off.
   is on by default; `glow` is off by default and accepts `color`, `radius`,
   `blur`, and `opacity`. Pass `ring: false` for a flat circle, `dot={false}`
   to hide the dots, or `color` to override the per-series fill. (The deprecated
-  `dot={{ show: false }}` still hides them.)
+  `dot={{ show: false }}` still hides them.) With `pulse: { mode: "onUpdate" }`
+  each dot pulses once when its own series value changes.
 </ParamField>
 
 ## Scrub

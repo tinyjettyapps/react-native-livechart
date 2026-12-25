@@ -240,6 +240,34 @@ dot fill color). A config object can tune every value or supply its own color.
 The glow is a static Skia layer and starts no frame callback; `pulse` remains the
 separate expanding-ring animation.
 
+### Pulse on new data
+
+A repeating pulse says "live" even when nothing is arriving, and draws frames the whole time.
+With `mode: "onUpdate"` the ring plays once when the live value changes, and the dot is
+otherwise still, with no per-frame work:
+
+```tsx
+<LiveChart data={data} value={value} pulse={{ mode: "onUpdate" }} />
+```
+
+- The live value is what the dot is heading to: `value`, the `liveCandle` close in candle mode,
+  or the newest point's value with `windowBuffer`, `windowBufferSeconds` or a `viewport`.
+  Edits in place with `modify()` count.
+- It is compared as a number. Writing the same value again, or appending a point at the same
+  price, is not an update.
+- A change that arrives during a pulse does not restart it; the next change after it ends
+  starts a new one.
+- `duration`, `maxRadius`, `opacity` and `strokeWidth` apply; `interval` does not.
+- The one-shot is an ordinary Reanimated animation, so it is skipped under the system's
+  reduce-motion setting. It doesn't run while scrolled back (unless `dot.trackWhileParked`),
+  while `isFrameLoopActive` is `false`, or on a `static` chart. A `paused` chart still pulses,
+  as its dot still moves to new values.
+- With `autoSleep`, an `onUpdate` pulse lets the engine sleep.
+- On `LiveChartSeries`, set `dot={{ pulse: { mode: "onUpdate" } }}`: each dot pulses for its
+  own series.
+
+The example app's **Line & area** screen has an **On update** pulse option.
+
 <Note>
   Most boolean-ish props accept `true` (defaults), `false` (off), or a config object — for
   example `badge`, `pulse`, `valueLine`, `gradient`, `scrub`, and `yAxis`.

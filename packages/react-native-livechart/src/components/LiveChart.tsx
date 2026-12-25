@@ -1908,7 +1908,9 @@ function useLiveChartController({
   });
   // Conservative prototype: unknown-duration trade/degen effects stay awake.
   // Reanimated-owned overlay transitions continue independently of engine ticks.
-  const continuousEffects = pulseCfg !== null || degenCfg !== null || tradeStreamResolved !== null;
+  // An `onUpdate` pulse animates by itself, so it lets the engine sleep.
+  const continuousPulse = pulseCfg !== null && pulseCfg.mode !== "onUpdate";
+  const continuousEffects = continuousPulse || degenCfg !== null || tradeStreamResolved !== null;
   const idleKeepAwake = useDerivedValue(() =>
     continuousEffects || loadingActive || !hasData.get() || reveal.morphT.get() < 1,
   );
@@ -2535,6 +2537,12 @@ function useLiveChartController({
     areaDotColorVec,
     valueLineCfg,
     pulseCfg,
+    // What an `onUpdate` pulse watches: the number the dot is heading to.
+    pulseReading: {
+      value,
+      points: shouldOmitTipBeyondData ? data : undefined,
+      liveCandle: isCandle ? liveCandle : undefined,
+    },
     dotCfg,
     dotTracksParked,
     dotOuterRadius,
@@ -3531,6 +3539,7 @@ function ChartStack({
     dotX,
     liveDotOpacity,
     pulseCfg,
+    pulseReading,
     isFrameLoopActive,
     isStatic,
     dotCfg,
@@ -3642,6 +3651,7 @@ function ChartStack({
             dotY={dotY}
             palette={palette}
             pulse={pulseCfg}
+            reading={pulseReading}
             glow={dotCfg.glow}
             radius={dotCfg.radius}
             ring={dotCfg.ring}

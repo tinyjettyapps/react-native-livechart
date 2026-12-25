@@ -1628,13 +1628,22 @@ export interface LeftEdgeFadeConfig {
 
 /** Pulsing ring animation on the live dot. */
 export interface PulseConfig {
-  /** Time between pulse starts in milliseconds. Default `2400`. */
+  /**
+   * `"continuous"` repeats the pulse every {@link interval}. `"onUpdate"` plays
+   * it once when the live value changes and otherwise leaves the dot still, with
+   * no per-frame work. The value is compared as a number, so writing the same
+   * one again is not an update, and a change during a pulse does not restart it.
+   * Like other Reanimated animations, the one-shot pulse is skipped under the
+   * system's reduce-motion setting. Default `"continuous"`.
+   */
+  mode?: "continuous" | "onUpdate";
+  /** Time between pulse starts in milliseconds. Ignored by `"onUpdate"`. Default `1500`. */
   interval?: number;
-  /** Duration of each pulse expansion in milliseconds. Default `1600`. */
+  /** Duration of each pulse expansion in milliseconds. Default `900`. */
   duration?: number;
-  /** Maximum radius the pulse ring expands to in pixels. Default `20`. */
+  /** Maximum radius the pulse ring expands to in pixels. Default `21`. */
   maxRadius?: number;
-  /** Peak opacity of the pulse ring (0–1). Default `0.4`. */
+  /** Peak opacity of the pulse ring (0–1). Default `0.35`. */
   opacity?: number;
   /** Stroke width of the pulse ring in pixels. Default `1.5`. */
   strokeWidth?: number;
@@ -3261,8 +3270,9 @@ export interface LiveChartProps extends LiveChartCoreProps {
   /**
    * Experimental single-series demand scheduling. Stop engine frames after a
    * paused, parked, or fixed-time chart settles; shared input changes and
-   * gestures wake it on the UI thread. Default false. Live scrolling, pulse,
-   * loading/reveal, and enabled degen/trade effects keep the engine awake.
+   * gestures wake it on the UI thread. Default false. Live scrolling, a
+   * continuous pulse, loading/reveal, and enabled degen/trade effects keep the
+   * engine awake.
    * Does not cache a bitmap or disable gestures. `static` takes precedence.
    * @experimental
    */

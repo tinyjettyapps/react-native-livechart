@@ -195,11 +195,12 @@ const BADGE_OPTIONS: { value: BadgeMode; label: string }[] = [
   { value: "customBg", label: "Purple bg" },
 ];
 
-type PulseMode = "on" | "off" | "custom";
+type PulseMode = "on" | "off" | "custom" | "onUpdate";
 
 function resolvePulse(mode: PulseMode): boolean | PulseConfig {
   if (mode === "off") return false;
   if (mode === "on") return true;
+  if (mode === "onUpdate") return { mode: "onUpdate" };
   return { interval: 900, maxRadius: 28, duration: 1200, opacity: 0.55 };
 }
 
@@ -207,6 +208,7 @@ const PULSE_OPTIONS: { value: PulseMode; label: string }[] = [
   { value: "on", label: "Default" },
   { value: "off", label: "Off" },
   { value: "custom", label: "Fast / large" },
+  { value: "onUpdate", label: "On update" },
 ];
 
 export default function LineScreen() {

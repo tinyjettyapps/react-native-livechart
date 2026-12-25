@@ -1418,6 +1418,7 @@ describe("resolvePulse", () => {
 
   it("returns defaults for true", () => {
     expect(resolvePulse(true)).toEqual({
+      mode: "continuous",
       interval: 1500,
       duration: 900,
       maxRadius: 21,
@@ -1428,6 +1429,7 @@ describe("resolvePulse", () => {
 
   it("merges partial config with defaults", () => {
     expect(resolvePulse({ interval: 2000 })).toEqual({
+      mode: "continuous",
       interval: 2000,
       duration: 900,
       maxRadius: 21,
@@ -1446,12 +1448,17 @@ describe("resolvePulse", () => {
         strokeWidth: 2,
       }),
     ).toEqual({
+      mode: "continuous",
       interval: 1000,
       duration: 600,
       maxRadius: 30,
       opacity: 0.5,
       strokeWidth: 2,
     });
+  });
+
+  it("carries onUpdate mode", () => {
+    expect(resolvePulse({ mode: "onUpdate" })?.mode).toBe("onUpdate");
   });
 });
 

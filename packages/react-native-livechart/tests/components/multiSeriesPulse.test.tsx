@@ -49,7 +49,7 @@ async function fixture() {
       ring={null}
       ringColor="#000000"
       color={undefined}
-      pulse={{ interval: 3000, duration: 1800, maxRadius: 21, opacity: 0.35, strokeWidth: 1.5 }}
+      pulse={{ mode: "continuous", interval: 3000, duration: 1800, maxRadius: 21, opacity: 0.35, strokeWidth: 1.5 }}
       viewEnd={viewEnd}
       seriesCount={1}
     />,

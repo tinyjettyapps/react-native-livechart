@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { BlurMask, Circle, Group } from "@shopify/react-native-skia";
 import {
+  useAnimatedReaction,
   useDerivedValue,
   useFrameCallback,
   useSharedValue,
@@ -11,7 +12,12 @@ import type {
   ResolvedDotRingConfig,
   ResolvedPulseConfig,
 } from "../core/resolveConfig";
-import type { LiveChartPalette } from "../types";
+import type {
+  CandlePoint,
+  LiveChartPalette,
+  LiveChartPoint,
+} from "../types";
+import { startUpdatePulse, useUpdatePulse } from "./updatePulse";
 
 const MIN_PULSE_RADIUS = 9;
 
@@ -34,6 +40,51 @@ export function pulseClockTime(
   return timestamp;
 }
 
+/** The chart's raw inputs behind the number the live dot is heading to. */
+export interface LiveReading {
+  value: SharedValue<number>;
+  /** Set when the dot sits on the newest recorded point instead of `value`. */
+  points?: SharedValue<LiveChartPoint[]>;
+  /** Candle mode: its close wins over `value`. */
+  liveCandle?: SharedValue<CandlePoint | null>;
+}
+
+/** Plays a pulse when the reading changes. Renders nothing. */
+function PulseOnChange({
+  reading: { value, points, liveCandle },
+  progress,
+  duration,
+  viewEnd,
+  isFrameLoopActive,
+}: {
+  reading: LiveReading;
+  progress: SharedValue<number>;
+  duration: number;
+  /** Omitted when a parked dot still pulses. */
+  viewEnd?: SharedValue<number | null>;
+  isFrameLoopActive?: SharedValue<boolean>;
+}) {
+  useAnimatedReaction(
+    () => {
+      "worklet";
+      const candle = liveCandle?.get();
+      if (candle) return candle.close;
+      if (!points) return value.get();
+      const data = points.get();
+      return data.length > 0 ? data[data.length - 1].value : null;
+    },
+    (next, previous) => {
+      "worklet";
+      // The first reading has nothing to be newer than.
+      if (!Number.isFinite(previous) || !Number.isFinite(next)) return;
+      if (next === previous) return;
+      if (viewEnd?.get() != null || isFrameLoopActive?.get() === false) return;
+      startUpdatePulse(progress, duration);
+    },
+  );
+  return null;
+}
+
 /**
  * Live dot + expanding pulse ring. The dot is a color-filled circle of `radius`
  * with an optional contrasting outer `ring` (halo). Peak pulse size uses
@@ -52,6 +103,7 @@ export function DotOverlay({
   viewEnd,
   pulseWhileParked = false,
   isFrameLoopActive,
+  reading,
 }: {
   dotX: SharedValue<number>;
   dotY: SharedValue<number>;
@@ -79,33 +131,39 @@ export function DotOverlay({
   pulseWhileParked?: boolean;
   /** Runtime gate shared with the chart engine. */
   isFrameLoopActive?: SharedValue<boolean>;
+  /** What `pulse.mode: "onUpdate"` watches. */
+  reading?: LiveReading;
 }) {
   const dotColor = color ?? palette.line;
 
   // Pulse clock: wall time, not `engine.timestamp` — a `nowOverride` freezes
   // the engine clock between data updates, which freezes the pulse with it.
-  // Runs only while a pulse is configured (resolvePulse returns null when the
-  // chart is static, so a suspended chart burns no frames here).
+  // Runs only while a continuous pulse is configured (resolvePulse returns null
+  // when the chart is static, so a suspended chart burns no frames here).
+  const onUpdate = pulse?.mode === "onUpdate";
+  const continuous = onUpdate ? null : pulse;
+  const updateProgress = useUpdatePulse();
   const pulseClockMs = useSharedValue(0);
   /* istanbul ignore next -- frame-callback worklet runs on the UI thread, not in Jest */
   const pulseClock = useFrameCallback((frame) => {
-    if (!pulse || isFrameLoopActive?.get() === false) return;
+    if (!continuous || isFrameLoopActive?.get() === false) return;
     pulseClockMs.value = pulseClockTime(
       frame.timestamp,
-      pulse.interval,
-      pulse.duration,
-      pulse.maxRadius,
+      continuous.interval,
+      continuous.duration,
+      continuous.maxRadius,
     );
-  }, pulse != null);
+  }, continuous != null);
   useEffect(() => {
-    pulseClock.setActive(pulse != null);
-  }, [pulse, pulseClock]);
+    pulseClock.setActive(continuous != null);
+  }, [continuous, pulseClock]);
 
   const pulseRadius = useDerivedValue(() => {
     if (!pulse) return 0;
     if (!pulseWhileParked && viewEnd?.value != null) return 0; // scrolled back — no live pulse
-    const nowMs = pulseClockMs.value;
-    const t = (nowMs % pulse.interval) / pulse.duration;
+    const t = onUpdate
+      ? updateProgress.value
+      : (pulseClockMs.value % pulse.interval) / pulse.duration;
     if (t >= 1) return 0;
     return MIN_PULSE_RADIUS + t * (pulse.maxRadius - MIN_PULSE_RADIUS);
   });
@@ -113,14 +171,24 @@ export function DotOverlay({
   const pulseOpacity = useDerivedValue(() => {
     if (!pulse) return 0;
     if (!pulseWhileParked && viewEnd?.value != null) return 0; // scrolled back — no live pulse
-    const nowMs = pulseClockMs.value;
-    const t = (nowMs % pulse.interval) / pulse.duration;
+    const t = onUpdate
+      ? updateProgress.value
+      : (pulseClockMs.value % pulse.interval) / pulse.duration;
     if (t >= 1) return 0;
     return pulse.opacity * (1 - t);
   });
 
   return (
     <Group>
+      {onUpdate && reading && (
+        <PulseOnChange
+          reading={reading}
+          progress={updateProgress}
+          duration={pulse.duration}
+          viewEnd={pulseWhileParked ? undefined : viewEnd}
+          isFrameLoopActive={isFrameLoopActive}
+        />
+      )}
       {pulse && (
         <Circle
           cx={dotX}

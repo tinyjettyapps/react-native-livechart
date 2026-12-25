@@ -93,8 +93,8 @@ can sleep too. Live scrolling remains active. Existing Reanimated animations can
 finish independently of the engine.
 
 This prototype is **off by default** and applies to `LiveChart` line and candle
-modes, not `LiveChartSeries`. A configured pulse keeps it awake, so use `pulse={false}`
-when a still historical chart is intended. Loading/empty charts and enabled degen
+modes, not `LiveChartSeries`. A continuous pulse keeps it awake, so use `pulse={false}`
+or `pulse={{ mode: "onUpdate" }}` when a still historical chart is intended. Loading/empty charts and enabled degen
 or trade-stream effects conservatively remain awake. `static` takes priority, and
 `isFrameLoopActive={false}` still gates work until re-enabled.
 

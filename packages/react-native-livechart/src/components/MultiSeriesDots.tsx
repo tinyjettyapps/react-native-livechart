@@ -2,6 +2,7 @@ import { BlurMask, Circle, Group } from "@shopify/react-native-skia";
 
 import { useEffect } from "react";
 import {
+  useAnimatedReaction,
   useDerivedValue,
   useFrameCallback,
   useSharedValue,
@@ -15,9 +16,45 @@ import type {
 } from "../core/resolveConfig";
 import type { MultiEngineState } from "../core/useLiveChartEngine";
 import { priceToFraction } from "../math/priceScale";
+import type { SeriesConfig } from "../types";
+import { startUpdatePulse, useUpdatePulse } from "./updatePulse";
 
 const MIN_PULSE_RADIUS = 6;
 const PULSE_STAGGER_MS = 200;
+
+/** Plays a pulse when one series' value changes. Renders nothing. */
+function PulseOnSeriesChange({
+  series,
+  index,
+  progress,
+  duration,
+  viewEnd,
+}: {
+  series: SharedValue<SeriesConfig[]>;
+  index: number;
+  progress: SharedValue<number>;
+  duration: number;
+  viewEnd?: SharedValue<number | null>;
+}) {
+  useAnimatedReaction(
+    () => {
+      "worklet";
+      const s = series.get()[index];
+      return !s || s.visible === false ? null : { id: s.id, value: s.value };
+    },
+    (next, previous) => {
+      "worklet";
+      // Another id in this slot is a reorder, not an update.
+      if (!next || !previous || next.id !== previous.id) return;
+      if (!Number.isFinite(previous.value) || !Number.isFinite(next.value)) {
+        return;
+      }
+      if (next.value === previous.value || viewEnd?.get() != null) return;
+      startUpdatePulse(progress, duration);
+    },
+  );
+  return null;
+}
 
 function SeriesDotAtIndex({
   index,
@@ -31,8 +68,10 @@ function SeriesDotAtIndex({
   pulse,
   viewEnd,
   pulseClockMs,
+  series,
 }: {
   pulseClockMs: SharedValue<number>;
+  series?: SharedValue<SeriesConfig[]>;
   index: number;
   engine: MultiEngineState;
   padding: ChartPadding;
@@ -78,25 +117,41 @@ function SeriesDotAtIndex({
     return op[index] ?? 0;
   });
 
+  const onUpdate = pulse?.mode === "onUpdate";
+  const updateProgress = useUpdatePulse();
+
   const pulseRadius = useDerivedValue(() => {
     // A live heartbeat would mislabel a frozen historical point.
     if (!pulse || viewEnd?.value != null) return 0;
-    const nowMs = pulseClockMs.value + index * PULSE_STAGGER_MS;
-    const t = (nowMs % pulse.interval) / pulse.duration;
+    const t = onUpdate
+      ? updateProgress.value
+      : ((pulseClockMs.value + index * PULSE_STAGGER_MS) % pulse.interval) /
+        pulse.duration;
     if (t >= 1) return 0;
     return MIN_PULSE_RADIUS + t * (pulse.maxRadius - MIN_PULSE_RADIUS);
   });
 
   const pulseOpacity = useDerivedValue(() => {
     if (!pulse || viewEnd?.value != null) return 0;
-    const nowMs = pulseClockMs.value + index * PULSE_STAGGER_MS;
-    const t = (nowMs % pulse.interval) / pulse.duration;
+    const t = onUpdate
+      ? updateProgress.value
+      : ((pulseClockMs.value + index * PULSE_STAGGER_MS) % pulse.interval) /
+        pulse.duration;
     if (t >= 1) return 0;
     return pulse.opacity * (1 - t);
   });
 
   return (
     <Group opacity={opacity}>
+      {onUpdate && series && (
+        <PulseOnSeriesChange
+          series={series}
+          index={index}
+          progress={updateProgress}
+          duration={pulse.duration}
+          viewEnd={viewEnd}
+        />
+      )}
       {pulse && (
         <Circle
           cx={dotX}
@@ -144,6 +199,7 @@ export function MultiSeriesDots({
   pulse,
   viewEnd,
   seriesCount,
+  series,
 }: {
   engine: MultiEngineState;
   padding: ChartPadding;
@@ -162,17 +218,20 @@ export function MultiSeriesDots({
   viewEnd?: SharedValue<number | null>;
   /** Number of live series slots to mount. */
   seriesCount: number;
+  /** The app's series, which `pulse.mode: "onUpdate"` watches. */
+  series?: SharedValue<SeriesConfig[]>;
 }) {
   // Presentation time may advance only when a consumer publishes data. The
   // decorative heartbeat must follow display frames independently of it.
   const pulseClockMs = useSharedValue(0);
+  const continuous = pulse?.mode === "onUpdate" ? null : pulse;
   const pulseClock = useFrameCallback((frame) => {
-    if (!pulse || viewEnd?.get() != null) return;
+    if (!continuous || viewEnd?.get() != null) return;
     pulseClockMs.value = frame.timestamp;
-  }, pulse != null);
+  }, continuous != null);
   useEffect(() => {
-    pulseClock.setActive(pulse != null);
-  }, [pulse, pulseClock]);
+    pulseClock.setActive(continuous != null);
+  }, [continuous, pulseClock]);
 
   return (
     <Group>
@@ -190,6 +249,7 @@ export function MultiSeriesDots({
           pulse={pulse}
           viewEnd={viewEnd}
           pulseClockMs={pulseClockMs}
+          series={series}
         />
       ))}
     </Group>

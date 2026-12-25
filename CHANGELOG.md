@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   finger never has to cover the point being read. A relative crosshair stays in
   the plot, and overshooting an edge costs nothing on the way back.
   Single-series `LiveChart` only, default `"absolute"`.
+- `pulse.mode: "onUpdate"` (`dot.pulse` on `LiveChartSeries`) plays one pulse
+  when the live value changes and otherwise leaves the dot still, with no
+  per-frame work, so it no longer keeps an `autoSleep` chart awake. A change
+  during a pulse does not restart it, and reduce motion skips it. Default
+  `"continuous"`.
 
 ### Fixed
 
