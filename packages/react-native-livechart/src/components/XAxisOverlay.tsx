@@ -10,6 +10,7 @@ import { X_AXIS_LABEL_OFFSET_Y } from "../constants";
 import type { ResolvedGridStyleConfig } from "../core/resolveConfig";
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import type { ChartPadding } from "../draw/line";
+import { useLabelSlots } from "../hooks/useLabelSlots";
 import type { XAxisEntry } from "../hooks/useXAxis";
 import { usePathBuilder } from "../hooks/usePathBuilder";
 import { measureFontTextWidth } from "../lib/measureFontTextWidth";
@@ -81,6 +82,7 @@ export function XAxisOverlay({
     }
     return out;
   });
+  const labelSlots = useLabelSlots(labelEntries, MAX_X_LABELS);
 
   return (
     <Group>
@@ -90,11 +92,10 @@ export function XAxisOverlay({
         strokeWidth={1}
         color={palette.gridLine}
       />
-      {Array.from({ length: MAX_X_LABELS }, (_, i) => (
+      {labelSlots.map((slot, i) => (
         <AnimatedLabel
           key={i}
-          entries={labelEntries}
-          index={i}
+          slot={slot}
           font={font}
           color={palette.timeLabel}
         />

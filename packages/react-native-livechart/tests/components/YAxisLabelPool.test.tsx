@@ -13,10 +13,10 @@ import { withSharedValueAccessors } from "../support/sharedValueMock";
 // Count the label slots the axis renders, and run its pool reaction explicitly:
 // Jest does not run Reanimated's UI scheduler. Derived values are read through
 // their latest updater, so the reaction sees the entry count as it changes.
-const mockSlots = new Set<number>();
+const mockSlots = new Set<object>();
 jest.mock("../../src/components/AnimatedLabel", () => ({
-  AnimatedLabel: ({ index }: { index: number }) => {
-    mockSlots.add(index);
+  AnimatedLabel: ({ slot }: { slot: object }) => {
+    mockSlots.add(slot);
     return null;
   },
 }));
@@ -140,7 +140,6 @@ describe("YAxisOverlay label pool", () => {
 
     await settle();
     expect(mockSlots.size).toBe(32);
-    expect(Math.max(...mockSlots)).toBe(31);
 
     state.count = 5;
     await settle();

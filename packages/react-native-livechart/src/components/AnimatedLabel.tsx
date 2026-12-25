@@ -3,39 +3,24 @@ import {
   Text as SkiaText,
   type SkFont,
 } from "@shopify/react-native-skia";
-import { useDerivedValue, type SharedValue } from "react-native-reanimated";
-
-interface LabelEntry {
-  x: number;
-  y: number;
-  label: string;
-  alpha: number;
-}
+import type { LabelSlot } from "../hooks/useLabelSlots";
 
 /**
- * A single pre-allocated text label driven by a shared value array.
- * Reads the entry at `index` — positioned off-screen when the index
- * exceeds the array length.
+ * A single pre-allocated text label. Its slot sits off-screen while the axis has
+ * fewer labels than the pool (see {@link useLabelSlots}).
  */
 export function AnimatedLabel({
-  entries,
-  index,
+  slot,
   font,
   color,
 }: {
-  entries: SharedValue<LabelEntry[]>;
-  index: number;
+  slot: LabelSlot;
   font: SkFont;
   color: string;
 }) {
-  const x = useDerivedValue(() => entries.value[index]?.x ?? -200);
-  const y = useDerivedValue(() => entries.value[index]?.y ?? -200);
-  const text = useDerivedValue(() => entries.value[index]?.label ?? " ");
-  const opacity = useDerivedValue(() => entries.value[index]?.alpha ?? 0);
-
   return (
-    <Group opacity={opacity}>
-      <SkiaText x={x} y={y} text={text} font={font} color={color} />
+    <Group opacity={slot.opacity}>
+      <SkiaText x={slot.x} y={slot.y} text={slot.text} font={font} color={color} />
     </Group>
   );
 }

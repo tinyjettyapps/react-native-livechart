@@ -24,6 +24,7 @@ import {
   pillTextLeftX,
   type ChartPadding,
 } from "../draw/line";
+import { useLabelSlots } from "../hooks/useLabelSlots";
 import { usePathBuilder } from "../hooks/usePathBuilder";
 import { measureFontTextWidth } from "../lib/measureFontTextWidth";
 import type { BadgeMetrics, LiveChartPalette } from "../types";
@@ -208,9 +209,9 @@ export function YAxisOverlay({
   // that; for those frames some lines go unlabelled, as before. The pool never
   // shrinks: a chart that fits keeps its cost, and zooming back and forth
   // doesn't remount labels.
-  const [labelSlots, setLabelSlots] = useState(MAX_Y_LABELS);
+  const [labelSlotCount, setLabelSlotCount] = useState(MAX_Y_LABELS);
   const growLabelSlots = (slots: number) =>
-    setLabelSlots((current) => Math.max(current, slots));
+    setLabelSlotCount((current) => Math.max(current, slots));
   useAnimatedReaction(
     () => {
       const plotHeight =
@@ -220,10 +221,15 @@ export function YAxisOverlay({
     },
     // Runs on every pass of the mapper: ask once per new size.
     (slots, previous) => {
-      if (slots > labelSlots && slots !== previous) {
+      if (slots > labelSlotCount && slots !== previous) {
         scheduleOnRN(growLabelSlots, slots);
       }
     },
+  );
+
+  const labelSlots = useLabelSlots(
+    labelEntries,
+    variant === "grid" ? 0 : labelSlotCount,
   );
 
   return (
@@ -243,11 +249,10 @@ export function YAxisOverlay({
         </Group>
       )}
       {variant !== "grid" &&
-        Array.from({ length: labelSlots }, (_, i) => (
+        labelSlots.map((slot, i) => (
           <AnimatedLabel
             key={i}
-            entries={labelEntries}
-            index={i}
+            slot={slot}
             font={font}
             color={palette.gridLabel}
           />
