@@ -4,7 +4,7 @@ import {
   Path,
   type SkFont,
 } from "@shopify/react-native-skia";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   useAnimatedReaction,
   useDerivedValue,
@@ -24,8 +24,9 @@ import {
   pillTextLeftX,
   type ChartPadding,
 } from "../draw/line";
+import { useLabelSlots } from "../hooks/useLabelSlots";
 import { usePathBuilder } from "../hooks/usePathBuilder";
-import { measureFontTextWidth } from "../lib/measureFontTextWidth";
+import { makeLabelWidthCache, measureLabelWidth } from "../lib/measureFontTextWidth";
 import type { BadgeMetrics, LiveChartPalette } from "../types";
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import { AnimatedLabel } from "./AnimatedLabel";
@@ -119,11 +120,13 @@ export function YAxisOverlay({
   const gridIntervals = gridStyle?.intervals ?? [];
   const gridOpacity = gridStyle?.opacity ?? 1;
   const gridBuilder = usePathBuilder();
+  // Captured one by one: a worklet that captures `engine` subscribes to all of it.
+  const { canvasWidth, canvasHeight } = engine;
 
   const rightAnchoredColumn = useDerivedValue(() => {
     if (side === "left" || labelRightMargin === undefined) return null;
     return rightAnchoredYAxisColumnLayout(
-      engine.canvasWidth.get(),
+      canvasWidth.get(),
       entries.get(),
       font,
       labelRightMargin,
@@ -135,7 +138,7 @@ export function YAxisOverlay({
     const b = gridBuilder.value;
     if (variant === "labels") return b.detach();
     const items = entries.get();
-    const w = engine.canvasWidth.get();
+    const w = canvasWidth.get();
     const lineX2 = rightAnchoredColumn.get()?.gridEndX ?? w - padding.right;
     for (let i = 0; i < items.length; i++) {
       b.moveTo(padding.left, items[i].y);
@@ -147,10 +150,11 @@ export function YAxisOverlay({
   const leftInset =
     badgeMetrics.dotGap + badgeTailAndCap(font.getSize(), badgeTail, badgeMetrics);
 
+  const widthCache = useRef(makeLabelWidthCache());
   const labelEntries = useDerivedValue(() => {
     if (variant === "grid") return [];
     const items = entries.get();
-    const w = engine.canvasWidth.get();
+    const w = canvasWidth.get();
     const fm = font.getMetrics();
     const baselineOffset = (fm.ascent + fm.descent) / 2;
     const columnX = rightAnchoredColumn.get()?.labelX;
@@ -166,7 +170,7 @@ export function YAxisOverlay({
     const result: { x: number; y: number; label: string; alpha: number }[] = [];
     for (let i = 0; i < items.length; i++) {
       const e = items[i];
-      const textW = measureFontTextWidth(font, e.label);
+      const textW = measureLabelWidth(font, e.label, widthCache.current);
       const x =
         side === "left"
           ? (padding.left - textW) / 2
@@ -208,22 +212,27 @@ export function YAxisOverlay({
   // that; for those frames some lines go unlabelled, as before. The pool never
   // shrinks: a chart that fits keeps its cost, and zooming back and forth
   // doesn't remount labels.
-  const [labelSlots, setLabelSlots] = useState(MAX_Y_LABELS);
+  const [labelSlotCount, setLabelSlotCount] = useState(MAX_Y_LABELS);
   const growLabelSlots = (slots: number) =>
-    setLabelSlots((current) => Math.max(current, slots));
+    setLabelSlotCount((current) => Math.max(current, slots));
   useAnimatedReaction(
     () => {
       const plotHeight =
-        engine.canvasHeight.get() - padding.top - padding.bottom;
+        canvasHeight.get() - padding.top - padding.bottom;
       const settledMax = Math.floor(plotHeight / (minGap / 2)) + 1;
       return Math.min(labelEntries.get().length, settledMax);
     },
     // Runs on every pass of the mapper: ask once per new size.
     (slots, previous) => {
-      if (slots > labelSlots && slots !== previous) {
+      if (slots > labelSlotCount && slots !== previous) {
         scheduleOnRN(growLabelSlots, slots);
       }
     },
+  );
+
+  const labelSlots = useLabelSlots(
+    labelEntries,
+    variant === "grid" ? 0 : labelSlotCount,
   );
 
   return (
@@ -243,11 +252,10 @@ export function YAxisOverlay({
         </Group>
       )}
       {variant !== "grid" &&
-        Array.from({ length: labelSlots }, (_, i) => (
+        labelSlots.map((slot, i) => (
           <AnimatedLabel
             key={i}
-            entries={labelEntries}
-            index={i}
+            slot={slot}
             font={font}
             color={palette.gridLabel}
           />

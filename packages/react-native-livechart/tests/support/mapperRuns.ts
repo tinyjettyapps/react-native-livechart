@@ -68,3 +68,9 @@ export function mapperRunsDuring(change: () => void): number {
   });
   return ran;
 }
+
+/** Later frames with no writes: runs the mappers that asked for another one. */
+export function runMapperPass(frames: number) {
+  const run = (globalThis as unknown as { __mapperRun: () => void }).__mapperRun;
+  for (let i = 0; i < frames; i++) run();
+}

@@ -5,6 +5,7 @@ import { Gesture } from "react-native-gesture-handler";
 import { useDerivedValue, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
+import { engineWhen } from "../core/idleEngine";
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import type { ChartPadding } from "../draw/line";
 import type { AxisBadgeConfig } from "../math/axisBadgeLayout";
@@ -70,6 +71,11 @@ export function useReferenceLinePress(
       })),
     [lines, font, fontProp],
   );
+  // With a tag stack the rects come from it, which already follows the engine.
+  const { canvasWidth, canvasHeight, displayMin, displayMax } = engineWhen(
+    active && lines.length > 0 && !tagStack,
+    engine,
+  );
   /* istanbul ignore next -- worklet runs on the UI thread, not in Jest */
   const rects = useDerivedValue<(ReferenceBadgeRect | null)[][]>(() => {
     if (!active || lines.length === 0) return [];
@@ -90,14 +96,14 @@ export function useReferenceLinePress(
         continue;
       }
       const layout = computeReferenceLineLayout(
-        engine.canvasWidth.get(),
-        engine.canvasHeight.get(),
+        canvasWidth.get(),
+        canvasHeight.get(),
         padding,
         lines[i],
         formatValue,
         fonts[i].name,
-        engine.displayMin.get(),
-        engine.displayMax.get(),
+        displayMin.get(),
+        displayMax.get(),
         0,
         1,
         dragValues?.get()[i],

@@ -25,13 +25,14 @@ export function ValueLineOverlay({
   color: string;
 }) {
   const builder = usePathBuilder();
+  const { canvasWidth } = engine;
 
   const path = useDerivedValue(() => {
     const b = builder.value;
     const y = dotY.get();
     if (y >= 0) {
       b.moveTo(padding.left, y);
-      b.lineTo(engine.canvasWidth.get() - padding.right, y);
+      b.lineTo(canvasWidth.get() - padding.right, y);
     }
     return b.detach();
   });

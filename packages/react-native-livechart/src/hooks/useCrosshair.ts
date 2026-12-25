@@ -9,6 +9,7 @@ import {
 } from "react-native-reanimated";
 import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 import { BADGE_METRICS_DEFAULTS, X_AXIS_LABEL_OFFSET_Y } from "../constants";
+import { engineWhen } from "../core/idleEngine";
 import type { ResolvedScrubActionConfig } from "../core/resolveConfig";
 import type { SingleEngineState } from "../core/useLiveChartEngine";
 import { type ChartPadding } from "../draw/line";
@@ -302,15 +303,21 @@ export function useCrosshair(
   );
 
   // Keep the pointer separate so a held scrub follows new data and viewport changes.
+  const clampsToLatestPoint =
+    shouldClampToLatestPoint && !isCandleMode && !hasScrubAction;
+  // The pointer alone decides X unless it is latched to a time or clamped to the
+  // newest point. Then follow the whole engine: an in-place `data.modify` doesn't
+  // notify `engine.data`, whose reference stays the same.
+  const scrubEngine = engineWhen(latch || clampsToLatestPoint, engine);
   const scrubX = useDerivedValue(() => {
     if (latch && !scrubGestureActive.get()) {
       const held = latchedTime.get();
       if (held < 0) return -1;
-      const windowSecs = engine.displayWindow.get();
+      const windowSecs = scrubEngine.displayWindow.get();
       const chartWidth =
-        engine.canvasWidth.get() - padding.left - padding.right;
+        scrubEngine.canvasWidth.get() - padding.left - padding.right;
       if (windowSecs <= 0 || chartWidth <= 0) return -1;
-      const startTime = engine.timestamp.get() - windowSecs;
+      const startTime = scrubEngine.timestamp.get() - windowSecs;
       const heldX =
         padding.left + ((held - startTime) / windowSecs) * chartWidth;
       // Scrolled out of view: hide the crosshair but keep the latch, so panning
@@ -320,17 +327,18 @@ export function useCrosshair(
         : heldX;
     }
     const x = scrubPointerX.get();
-    if (!shouldClampToLatestPoint || isCandleMode || hasScrubAction || x < 0) {
+    if (!clampsToLatestPoint || x < 0) {
       return x;
     }
-    const points = engine.data.get();
+    const points = scrubEngine.data.get();
     const last = points[points.length - 1];
-    const windowSecs = engine.displayWindow.get();
-    const chartWidth = engine.canvasWidth.get() - padding.left - padding.right;
+    const windowSecs = scrubEngine.displayWindow.get();
+    const chartWidth =
+      scrubEngine.canvasWidth.get() - padding.left - padding.right;
     if (!last || windowSecs <= 0 || chartWidth <= 0) {
       return -1;
     }
-    const startTime = engine.timestamp.get() - windowSecs;
+    const startTime = scrubEngine.timestamp.get() - windowSecs;
     // There is no recorded price to select in an entirely future window.
     if (last.time < startTime) return -1;
     const latestX = padding.left + ((last.time - startTime) / windowSecs) * chartWidth;
@@ -532,6 +540,7 @@ export function useCrosshair(
   // The lock price, projected coordinates, candle and both badges are one
   // coherent reticle snapshot. Publishing them from one reaction replaces six
   // chained derived-value mappers and prevents intermediate mixed-frame state.
+  const lockEngine = engineWhen(hasScrubAction, engine);
   /* istanbul ignore next -- worklet (locked branch only runs on the UI thread) */
   useAnimatedReaction(
     () => {
@@ -539,8 +548,8 @@ export function useCrosshair(
       const active = lockActive.get();
       const x = lockX.get();
       const rawPrice = lockPriceValue.get();
-      const canvasWidth = engine.canvasWidth.get();
-      const canvasHeight = engine.canvasHeight.get();
+      const canvasWidth = lockEngine.canvasWidth.get();
+      const canvasHeight = lockEngine.canvasHeight.get();
       const price =
         active && rawPrice !== null ? snapPrice(rawPrice, snapIncrement) : null;
       let y = -1;
@@ -551,8 +560,8 @@ export function useCrosshair(
         y = clampPlotY(
           computeScrubDotY(
             rawPrice,
-            engine.displayMin.get(),
-            engine.displayMax.get(),
+            lockEngine.displayMin.get(),
+            lockEngine.displayMax.get(),
             canvasHeight,
             padding.top,
             padding.bottom,
@@ -567,8 +576,8 @@ export function useCrosshair(
         x,
         padding,
         canvasWidth,
-        engine.timestamp.get(),
-        engine.displayWindow.get(),
+        lockEngine.timestamp.get(),
+        lockEngine.displayWindow.get(),
       );
       const candle =
         isCandleMode && candlesSV && active && time >= 0
@@ -682,6 +691,7 @@ export function useCrosshair(
   const hasOnScrub = onScrub != null;
   const hasOnGestureStart = onGestureStart != null;
   const hasOnGestureEnd = onGestureEnd != null;
+  const reportEngine = engineWhen(hasOnScrub, engine);
 
   useAnimatedReaction(
     () => {
@@ -694,13 +704,13 @@ export function useCrosshair(
       const val = scrubValue.get();
       const x = scrubX.get();
       if (val === null || time < 0) return "__pending__";
-      const chartW = engine.canvasWidth.get() - padding.left - padding.right;
+      const chartW = reportEngine.canvasWidth.get() - padding.left - padding.right;
       if (chartW <= 0) return "__pending__";
       const dotY = computeScrubDotY(
         val,
-        engine.displayMin.get(),
-        engine.displayMax.get(),
-        engine.canvasHeight.get(),
+        reportEngine.displayMin.get(),
+        reportEngine.displayMax.get(),
+        reportEngine.canvasHeight.get(),
         padding.top,
         padding.bottom,
       );

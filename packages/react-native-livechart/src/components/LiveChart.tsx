@@ -43,6 +43,7 @@ import {
   HOLD_TO_SCRUB_MS,
   SCRUB_OVERLAY_FADE_MS,
 } from "../constants";
+import { engineWhen } from "../core/idleEngine";
 import {
   resolveAreaDots,
   resolveAxisLabel,
@@ -86,7 +87,9 @@ import {
   resolveHideLiveOnScrollBack,
 } from "../core/liveIndicatorVisibility";
 import { resolveSegment, type ResolvedSegment } from "../core/resolveSegment";
-import { useLiveChartEngine } from "../core/useLiveChartEngine";
+import {
+  type ChartEngineLayout,
+  useLiveChartEngine } from "../core/useLiveChartEngine";
 import {
   computeCandleFocusPassOpacity,
   computeCandleFocusClip,
@@ -723,9 +726,16 @@ function useThresholdGeometryState({
     thresholdSeriesHasPoints: thresholdSeriesSV
       ? svSeriesNonEmpty
       : Array.isArray(thresholdCfg?.value) && thresholdCfg.value.length > 0,
-    thresholdGeom: useThreshold(engine, padding, thresholdValue),
+    thresholdGeom: useThreshold(
+      engineWhen(thresholdCfg != null, engine),
+      padding,
+      thresholdValue,
+    ),
     thresholdSeriesGeom: useThresholdSeries(
-      engine,
+      engineWhen(
+        thresholdSeriesSV != null || Array.isArray(thresholdValue),
+        engine,
+      ),
       padding,
       thresholdValue,
       thresholdSeriesSV,
@@ -746,7 +756,7 @@ function useThresholdShaderUniforms({
   palette,
   lineProp,
 }: {
-  engine: ReturnType<typeof useLiveChartEngine>;
+  engine: ChartEngineLayout;
   padding: ChartPadding;
   samples: SharedValue<number[]>;
   clipLeftX: SharedValue<number>;
@@ -880,7 +890,8 @@ function useLiveChartThresholdModel({
       emptyThresholdValue,
     });
   const shaderModel = useThresholdShaderUniforms({
-    engine,
+    // Only a series paints with the split shader.
+    engine: engineWhen(thresholdIsSeries, engine),
     padding,
     samples: thresholdSeriesGeom.samples,
     clipLeftX: thresholdSeriesGeom.clipLeftX,
@@ -1066,6 +1077,7 @@ function useAxisAutoHide({
   const fadeOutMs = resolved?.fadeOutMs ?? 250;
   const hideAfterMs = resolved?.hideAfterMs ?? 3000;
   const opacity = useSharedValue(resolved ? idleOpacity : 1);
+  const { viewEnd, viewWindow } = engine;
   const enabled = resolved !== null;
   const last = useRef({ enabled, idleOpacity });
   useEffect(() => {
@@ -1082,8 +1094,8 @@ function useAxisAutoHide({
   useAnimatedReaction(
     () => ({
       gesture: scrollActive.value || scrubActive.value || scaleActive.value,
-      viewEnd: engine.viewEnd.value,
-      viewWindow: engine.viewWindow.value,
+      viewEnd: viewEnd.value,
+      viewWindow: viewWindow.value,
     }),
     (current, previous) => {
       if (!enabled || previous === null) return;
@@ -1915,8 +1927,11 @@ function useLiveChartController({
   // when time-scroll is disabled — see #164), so we don't gate on
   // `timeScrollEnabled` here: that would strand `scrolledBack` at `true` after a
   // disable-while-scrolled, wrongly floating the y-axis on a later re-enable.
+  // Worklets below capture these one by one: capturing `engine` subscribes them to
+  // every value the engine publishes, so they would rerun on each frame.
+  const { canvasWidth, canvasHeight, viewEnd } = engine;
   useAnimatedReaction(
-    () => engine.viewEnd.value != null,
+    () => viewEnd.value != null,
     /* istanbul ignore next -- Reanimated reaction; state mirrored on the JS thread, not exercised under Jest */
     (isScrolled, prev) => {
       if (isScrolled !== prev && yAxisFloat) {
@@ -2040,11 +2055,7 @@ function useLiveChartController({
   // `effectivePadding.bottom` includes the volume band, so this stops at the
   // price plot's bottom edge.
   const seriesClip = useDerivedValue(() =>
-    seriesPlotClip(
-      effectivePadding,
-      engine.canvasWidth.get(),
-      engine.canvasHeight.get(),
-    ),
+    seriesPlotClip(effectivePadding, canvasWidth.get(), canvasHeight.get()),
   );
 
   // Area-dots fill shader color as a vec4 (channels 0..1), with the config
@@ -2074,9 +2085,14 @@ function useLiveChartController({
   // as its value and position. While following live, reuse the normal momentum
   // result; while scrolled back, detect against the data prefix ending at the
   // visible right-edge timestamp so incoming live ticks cannot change the pill.
+  const edgeEngine = badgeCfg?.followViewEdge ? engine : null;
   const badgeMomentumSV = useDerivedValue(() =>
-    isFollowingViewEdge.value && engine.viewEnd.value !== null
-      ? resolveMomentumProp(momentum, engine.data.value, engine.timestamp.value)
+    edgeEngine && isFollowingViewEdge.value && edgeEngine.viewEnd.value !== null
+      ? resolveMomentumProp(
+          momentum,
+          edgeEngine.data.value,
+          edgeEngine.timestamp.value,
+        )
       : momentumSV.value,
   );
 
@@ -2239,7 +2255,6 @@ function useLiveChartController({
   // Only defer to it where the scrub tap accepts a touch-down.
   const { hitTestActionBadge } = crosshair;
   const { scrubBottomExclude } = crosshairSettings;
-  const { canvasHeight } = engine;
   const deferAxisScaleHit = useCallback((x: number, y: number): boolean => {
     "worklet";
     const canStartScrubTap =
@@ -2267,6 +2282,8 @@ function useLiveChartController({
   // retained point (line or candle). See `timeScroll` for the gesture model.
   const scrollMinTime = useDerivedValue(() => {
     const src = isCandle ? candlesEngine.get() : lineEngineData.get();
+    // Captures `engine` on purpose: an in-place `data.modify` doesn't notify
+    // `lineEngineData`, whose reference stays the same, so follow every frame.
     return src.length > 0 ? src[0].time : engine.liveEdge.get();
   });
   const clearCrosshair = useCallback(() => {

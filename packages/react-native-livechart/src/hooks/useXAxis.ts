@@ -1,11 +1,11 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useDerivedValue, useSharedValue } from "react-native-reanimated";
 
 import type { SkFont } from "@shopify/react-native-skia";
 import { MS_PER_FRAME_60FPS } from "../constants";
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import type { ChartPadding } from "../draw/line";
-import { measureFontTextWidth } from "../lib/measureFontTextWidth";
+import { makeLabelWidthCache, measureLabelWidth } from "../lib/measureFontTextWidth";
 import { niceTimeInterval } from "../math/intervals";
 import { lerp } from "../math/lerp";
 
@@ -73,6 +73,10 @@ export function useXAxis(
     Record<number, { alpha: number; text: string }>
   >({});
   const lastMinGap = useSharedValue(minGap);
+  // Only the clock and the window move the time axis. Capturing `engine` would also
+  // rebuild it on every eased value or price-range step.
+  const { canvasWidth, canvasHeight, timestamp, displayWindow, timeWindow } =
+    engine;
 
   // A tick's key encodes its time, so its label is formatted once (below) and
   // never re-formatted per frame — an allocation optimization. That assumes
@@ -84,20 +88,21 @@ export function useXAxis(
     labelAlphas.set(reformatXAxisLabels(labelAlphas.get(), formatTime));
   }, [formatTime, labelAlphas]);
 
+  const widthCache = useRef(makeLabelWidthCache());
   const xAxisEntries = useDerivedValue(() => {
-    const w = engine.canvasWidth.get();
-    const h = engine.canvasHeight.get();
+    const w = canvasWidth.get();
+    const h = canvasHeight.get();
     if (w === 0 || h === 0) return [] as XAxisEntry[];
 
-    const now = engine.timestamp.get();
+    const now = timestamp.get();
     // `displayWindow` animates toward `timeWindow`; it positions the labels so
     // the zoom slides smoothly. `targetWindow` is the settled destination and
     // decides *which* labels exist — see the note on ChartEngineLayout.timeWindow
     // and issue #126. Reading the animating window for selection makes the tick
     // cadence depend on the prior window (the asymptotic lerp lands just off the
     // `niceTimeInterval` bucket boundary, which the round window values sit on).
-    const windowSecs = engine.displayWindow.get();
-    const targetWindow = engine.timeWindow.get();
+    const windowSecs = displayWindow.get();
+    const targetWindow = timeWindow.get();
     const winStart = now - windowSecs;
     const targetWinStart = now - targetWindow;
 
@@ -224,11 +229,11 @@ export function useXAxis(
     const drawn: XAxisEntry[] = [];
     for (let i = 0; i < raw.length; i++) {
       const entry = raw[i];
-      const textW = measureFontTextWidth(font, entry.label);
+      const textW = measureLabelWidth(font, entry.label, widthCache.current);
       const left = entry.x - textW / 2;
       if (drawn.length > 0) {
         const prev = drawn[drawn.length - 1];
-        const prevW = measureFontTextWidth(font, prev.label);
+        const prevW = measureLabelWidth(font, prev.label, widthCache.current);
         const prevRight = prev.x + prevW / 2;
         if (left < prevRight + 8) {
           if (entry.alpha > prev.alpha) {

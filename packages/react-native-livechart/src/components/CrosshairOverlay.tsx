@@ -123,6 +123,7 @@ export function CrosshairOverlay({
   tooltipShowTime = true,
   opaqueCanvas = false,
 }: CrosshairOverlayProps) {
+  const { canvasWidth, canvasHeight } = engine;
   // Explicit dependency arrays: with React Compiler enabled, Reanimated's
   // auto-detected worklet dependencies can change array size between renders
   // (e.g. when `liveDotExtent` flips 0 → the live-dot extent), which trips
@@ -141,18 +142,18 @@ export function CrosshairOverlay({
   const p2 = useDerivedValue(
     () => ({
       x: scrubX.value,
-      y: engine.canvasHeight.value - padding.bottom + crosshairOvershoot,
+      y: canvasHeight.value - padding.bottom + crosshairOvershoot,
     }),
-    [scrubX, engine.canvasHeight, padding.bottom, crosshairOvershoot],
+    [scrubX, canvasHeight, padding.bottom, crosshairOvershoot],
   );
 
   const dimWidth = useDerivedValue(() => {
-    const rightEdge = engine.canvasWidth.value - padding.right + liveDotExtent;
+    const rightEdge = canvasWidth.value - padding.right + liveDotExtent;
     return Math.max(0, rightEdge - scrubX.value);
-  }, [engine.canvasWidth, padding.right, liveDotExtent, scrubX]);
+  }, [canvasWidth, padding.right, liveDotExtent, scrubX]);
   const dimHeight = useDerivedValue(
-    () => engine.canvasHeight.value - padding.top - padding.bottom,
-    [engine.canvasHeight, padding.top, padding.bottom],
+    () => canvasHeight.value - padding.top - padding.bottom,
+    [canvasHeight, padding.top, padding.bottom],
   );
 
   const tipX = useDerivedValue(() => tooltipLayout.value.x);
@@ -188,7 +189,7 @@ export function CrosshairOverlay({
   // crosshair group (line, dot, tooltip) uses the configurable distance.
   const visibleOpacity = useCrosshairVisibleOpacity(
     scrubX,
-    engine.canvasWidth,
+    canvasWidth,
     padding.right,
     scrubActive,
     crosshairFade,

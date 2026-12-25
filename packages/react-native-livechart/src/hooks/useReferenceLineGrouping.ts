@@ -1,5 +1,6 @@
 import { useDerivedValue, type SharedValue } from "react-native-reanimated";
 
+import { engineWhen } from "../core/idleEngine";
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import type { ChartPadding } from "../draw/line";
 import { groupReferenceLines, type ReferenceGrouping } from "../math/referenceGroup";
@@ -31,11 +32,16 @@ export function useReferenceLineGrouping({
   const hasOffAxisBadge = lines.map(
     (line) => line.offAxis !== "hide" && Boolean(line.badge || line.offAxisBadge || line.valueBadge),
   );
+  const {
+    canvasHeight: canvasHeightSV,
+    displayMin: displayMinSV,
+    displayMax: displayMaxSV,
+  } = engineWhen(radius != null, engine);
   const result = useDerivedValue<ReferenceGrouping>(() => {
     if (radius == null) return EMPTY_GROUPING;
-    const canvasHeight = engine.canvasHeight.get();
-    const displayMin = engine.displayMin.get();
-    const displayMax = engine.displayMax.get();
+    const canvasHeight = canvasHeightSV.get();
+    const displayMin = displayMinSV.get();
+    const displayMax = displayMaxSV.get();
     const top = padding.top;
     const yPositions: number[] = [];
     for (let index = 0; index < lines.length; index++) {

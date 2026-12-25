@@ -10,6 +10,7 @@ import {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
+import { engineWhen } from "../core/idleEngine";
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import type { ChartPadding } from "../draw/line";
 import {
@@ -138,6 +139,11 @@ export function useReferenceDrag(
       (l.onDragIn != null || l.onDragOut != null),
   );
 
+  const { displayMin, displayMax, canvasHeight } = engineWhen(
+    anyDraggable || anyDragInOut,
+    engine,
+  );
+
   // The gesture retains this container while committed line props change.
   // Reanimated updates it on the UI thread without rebuilding the recognizer.
   const linesSV = useDerivedValue(() => lines);
@@ -148,9 +154,9 @@ export function useReferenceDrag(
   /* istanbul ignore next -- worklet runs on the UI thread, not in Jest */
   const handleYs = useDerivedValue<number[]>(() => {
     if (!anyDraggable) return EMPTY;
-    const ch = engine.canvasHeight.get();
-    const dMin = engine.displayMin.get();
-    const dMax = engine.displayMax.get();
+    const ch = canvasHeight.get();
+    const dMin = displayMin.get();
+    const dMax = displayMax.get();
     const top = padding.top;
     const bottom = ch - padding.bottom;
     if (bottom <= top) return EMPTY;
@@ -202,7 +208,6 @@ export function useReferenceDrag(
   // to another line, and the drag must not move that one.
   const lastY = useSharedValue(0);
   const grabbedId = useSharedValue<string | undefined>(undefined);
-  const { displayMin, displayMax, canvasHeight } = engine;
 
   // The dragged line under the finger. The range (live data, a range animation)
   // can move, or the plot be resized, while the finger rests, and the gesture maps
@@ -310,8 +315,8 @@ export function useReferenceDrag(
     /* istanbul ignore next -- worklet runs on the UI thread, not in Jest */
     () => {
       if (!anyDragInOut) return EMPTY as boolean[];
-      const dMin = engine.displayMin.get();
-      const dMax = engine.displayMax.get();
+      const dMin = displayMin.get();
+      const dMax = displayMax.get();
       const out: boolean[] = [];
       for (let i = 0; i < linesSV.get().length; i++) {
         const l = linesSV.get()[i];

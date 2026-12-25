@@ -4,17 +4,30 @@ import { drawSpline, makeSplineScratch } from "../../src/math/spline";
 import { drawSpline as beforeSpline } from "../../../../demo-lib/performance-baseline/spline";
 import { sampleThresholdYAt } from "../../src/math/threshold";
 
+/** Records verbs; `detach` and `addPath` hand them over as Skia does. */
 function recorder() {
   const commands: unknown[] = [];
-  return {
+  let emitted = 0;
+  const push = (...command: unknown[]) => {
+    emitted++;
+    commands.push(command);
+  };
+  const recorded = {
     commands,
+    /** The path the builder was detached into. */
+    path: undefined as unknown[] | undefined,
+    /** Verbs emitted one by one: a JSI call each on a device. */
+    emitted: () => emitted,
     builder: {
-      moveTo: (...a: number[]) => commands.push(["move", ...a]),
-      lineTo: (...a: number[]) => commands.push(["line", ...a]),
-      cubicTo: (...a: number[]) => commands.push(["cubic", ...a]),
-      close: () => commands.push(["close"]),
+      addPath: (path: unknown[]) => commands.push(...path),
+      detach: () => (recorded.path = commands.splice(0)),
+      moveTo: (...a: number[]) => push("move", ...a),
+      lineTo: (...a: number[]) => push("line", ...a),
+      cubicTo: (...a: number[]) => push("cubic", ...a),
+      close: () => push("close"),
     } as unknown as SkPathBuilder,
   };
+  return recorded;
 }
 it("preserves exact line, fill and band verbs across gaps, spikes and linear modes", () => {
   for (const count of [2, 3, 40, 200])
@@ -31,7 +44,7 @@ it("preserves exact line, fill and band verbs across gaps, spikes and linear mod
           const samples = sampled ? [60, 80, 20, 90] : undefined;
           const actual = [recorder(), recorder(), recorder()],
             expected = [recorder(), recorder(), recorder()];
-          buildLineFillPaths(
+          const line = buildLineFillPaths(
             actual[0].builder,
             actual[1].builder,
             actual[2].builder,
@@ -45,6 +58,7 @@ it("preserves exact line, fill and band verbs across gaps, spikes and linear mod
             0,
             count,
           );
+          expect(line).toBe(actual[0].path);
           for (let group = 0; group < 3; group++)
             for (let r = 0; r < ranges.length; r += 2) {
               const b = expected[group].builder,
@@ -74,7 +88,7 @@ it("preserves exact line, fill and band verbs across gaps, spikes and linear mod
                 b.close();
               }
             }
-          expect(actual.map((p) => p.commands)).toEqual(
+          expect([line, actual[1].commands, actual[2].commands]).toEqual(
             expected.map((p) => p.commands),
           );
         }
@@ -159,4 +173,21 @@ it.each([true, false])("samples dot columns from the rendered curve, including a
   expect(heights[259]).toBeCloseTo(linear ? 75 : 89.0625);
   expect(heights[260]).toBeCloseTo(heights[259]);
   expect(heights[262]).toBe(200);
+});
+
+it("copies a gapless line into the fill and band instead of re-emitting its curve", () => {
+  const line = recorder(),
+    fill = recorder(),
+    band = recorder();
+  const points = Array.from({ length: 480 }, (_, i) =>
+    i % 2 ? Math.sin(i) * 40 : i,
+  );
+  buildLineFillPaths(
+    line.builder, fill.builder, band.builder, points, [0, 240],
+    makeSplineScratch(), false, 200, 40, undefined, 0, 0,
+  );
+  expect(line.emitted()).toBe(240);
+  // Down the right side, back along the bottom, close.
+  expect(fill.emitted()).toBe(3);
+  expect(band.emitted()).toBe(3);
 });

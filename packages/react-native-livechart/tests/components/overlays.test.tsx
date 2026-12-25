@@ -1,4 +1,5 @@
 import { AnimatedLabel } from "../../src/components/AnimatedLabel";
+import { useLabelSlots } from "../../src/hooks/useLabelSlots";
 import { BadgeOverlay } from "../../src/components/BadgeOverlay";
 import { CrosshairLine } from "../../src/components/CrosshairLine";
 import { CrosshairOverlay } from "../../src/components/CrosshairOverlay";
@@ -73,14 +74,17 @@ function expectConfiguredCrosshair(tree: unknown) {
 }
 
 describe("AnimatedLabel", () => {
-  it("renders off-screen when index missing", async () => {
+  it("keeps a slot with no entry off-screen", async () => {
     function Fixture() {
       const entries = useSharedValue([{ x: 1, y: 2, label: "a", alpha: 1 }]);
-      return (
-        <AnimatedLabel entries={entries} index={5} font={font} color="#fff" />
-      );
+      const slots = useLabelSlots(entries, 2);
+      return slots.map((slot, i) => (
+        <AnimatedLabel key={i} slot={slot} font={font} color="#fff" />
+      ));
     }
-    await render(<Fixture />);
+    const tree = JSON.stringify((await render(<Fixture />)).toJSON());
+    expect(tree).toContain('"x":"1","y":"2","text":"\\"a\\""');
+    expect(tree).toContain('"x":"-200","y":"-200","text":"\\" \\""');
   });
 });
 

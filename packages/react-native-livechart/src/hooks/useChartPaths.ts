@@ -17,6 +17,7 @@ import {
   squiggleClockSeconds,
   squigglifyPts,
 } from "../math/squiggly";
+import { useFields } from "./useFields";
 import { usePathBuilder } from "./usePathBuilder";
 import type { CandleGap } from "../types";
 
@@ -278,8 +279,8 @@ export function useChartPaths(
           heights: new Array<number>(Math.ceil(engine.canvasWidth.get() / dotSamplePitch)).fill(bottom),
         }
       : undefined;
-    if (!bandOnly || band)
-      buildLineFillPaths(
+    if (!bandOnly || band) {
+      const linePath = buildLineFillPaths(
         line,
         fill,
         band,
@@ -295,9 +296,10 @@ export function useChartPaths(
         bandOnly,
         dotColumns,
       );
+      if (linePath) cache.lineOutput = linePath;
+    }
     if (!bandOnly) {
       cache.dotHeights = dotColumns?.heights;
-      cache.lineOutput = line.detach();
       cache.fillOutput = fill.detach();
     }
     cache.lastPts = pts;
@@ -312,9 +314,11 @@ export function useChartPaths(
       band: band?.detach() ?? cache.emptyPath,
     };
   });
-  const linePath = useDerivedValue(() => paths.get().line);
-  const fillPath = useDerivedValue(() => paths.get().fill);
-  const thresholdFillPath = useDerivedValue(() => paths.get().band);
+  const {
+    line: linePath,
+    fill: fillPath,
+    band: thresholdFillPath,
+  } = useFields(paths, ["line", "fill", "band"]);
 
   return { linePath, fillPath, thresholdFillPath, geometry: paths } as const;
 }

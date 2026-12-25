@@ -1,4 +1,4 @@
-import type { SkPathBuilder } from "@shopify/react-native-skia";
+import type { SkPath, SkPathBuilder } from "@shopify/react-native-skia";
 import { drawSpline, type SplineScratch } from "../math/spline";
 import { sampleThresholdYAt } from "../math/threshold";
 
@@ -39,7 +39,11 @@ function sampleDotColumns(
 
 /** Emit each segment's curve math once into the line, fill and optional band.
  * Builders remain separate so gaps and independent fill closures are preserved.
- * Finalization is left to the caller; no extra intermediate native paths.
+ *
+ * Returns the finished line path (undefined for `bandOnly`); the caller finalizes
+ * the fill and band. A line without gaps is one contour that the fill and band
+ * also start with, so they copy it natively: every verb emitted from the worklet
+ * is a JSI call, and a filled line made two per visible point.
  */
 export function buildLineFillPaths(
   line: SkPathBuilder,
@@ -57,8 +61,10 @@ export function buildLineFillPaths(
   /** A threshold-only update can retain the existing line and fill paths. */
   bandOnly = false,
   dotColumns?: { pitch: number; heights: number[] },
-) {
+): SkPath | undefined {
   "worklet";
+  const copiesLine = !bandOnly && ranges.length === 2;
+  let linePath: SkPath | undefined;
   for (let range = 0; range < ranges.length; range += 2) {
     const start = ranges[range],
       end = ranges[range + 1];
@@ -66,15 +72,22 @@ export function buildLineFillPaths(
       last = (end - 1) * 2;
     const left = pts[first],
       right = pts[last];
-    if (!bandOnly) {
-      line.moveTo(left, pts[first + 1]);
-      fill.moveTo(left, pts[first + 1]);
+    if (!bandOnly) line.moveTo(left, pts[first + 1]);
+    if (!copiesLine) {
+      if (!bandOnly) fill.moveTo(left, pts[first + 1]);
+      band?.moveTo(left, pts[first + 1]);
     }
-    band?.moveTo(left, pts[first + 1]);
     if (bandOnly) {
       if (band) drawSpline(band, pts, scratch, linear, start, end);
     } else {
-      drawSpline(line, pts, scratch, linear, start, end, fill, band);
+      if (copiesLine) {
+        drawSpline(line, pts, scratch, linear, start, end);
+        linePath = line.detach();
+        fill.addPath(linePath);
+        band?.addPath(linePath);
+      } else {
+        drawSpline(line, pts, scratch, linear, start, end, fill, band);
+      }
       if (dotColumns && end - start >= 2) {
         sampleDotColumns(
           pts,
@@ -106,4 +119,5 @@ export function buildLineFillPaths(
       band.close();
     }
   }
+  return bandOnly ? undefined : (linePath ?? line.detach());
 }

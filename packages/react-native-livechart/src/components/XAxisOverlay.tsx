@@ -5,14 +5,16 @@ import {
   type SkFont,
   type SkPath,
 } from "@shopify/react-native-skia";
+import { useRef } from "react";
 import { useDerivedValue, type SharedValue } from "react-native-reanimated";
 import { X_AXIS_LABEL_OFFSET_Y } from "../constants";
 import type { ResolvedGridStyleConfig } from "../core/resolveConfig";
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import type { ChartPadding } from "../draw/line";
+import { useLabelSlots } from "../hooks/useLabelSlots";
 import type { XAxisEntry } from "../hooks/useXAxis";
 import { usePathBuilder } from "../hooks/usePathBuilder";
-import { measureFontTextWidth } from "../lib/measureFontTextWidth";
+import { makeLabelWidthCache, measureLabelWidth } from "../lib/measureFontTextWidth";
 import type { LiveChartPalette } from "../types";
 import { AnimatedLabel } from "./AnimatedLabel";
 
@@ -41,12 +43,14 @@ export function XAxisOverlay({
   volumeBandHeight?: number;
 }) {
   const axisBuilder = usePathBuilder();
+  // Captured one by one: a worklet that captures `engine` subscribes to all of it.
+  const { canvasWidth, canvasHeight } = engine;
 
   const axisPath = useDerivedValue(() => {
     "worklet";
     const b = axisBuilder.value;
-    const w = engine.canvasWidth.get();
-    const h = engine.canvasHeight.get();
+    const w = canvasWidth.get();
+    const h = canvasHeight.get();
     const lineY = h - padding.bottom + volumeBandHeight;
 
     // Bottom axis line
@@ -63,17 +67,18 @@ export function XAxisOverlay({
   });
 
   // Transform XAxisEntry[] into { x, y, label, alpha } for AnimatedLabel
+  const widthCache = useRef(makeLabelWidthCache());
   const labelEntries = useDerivedValue(() => {
     "worklet";
     const items = entries.get();
-    const h = engine.canvasHeight.get();
+    const h = canvasHeight.get();
     const y = h - padding.bottom + volumeBandHeight + LABEL_OFFSET_Y;
     const n = items.length;
     const out: { x: number; y: number; label: string; alpha: number }[] = [];
     for (let i = 0; i < n; i++) {
       const e = items[i];
       out.push({
-        x: e.x - measureFontTextWidth(font, e.label) / 2,
+        x: e.x - measureLabelWidth(font, e.label, widthCache.current) / 2,
         y,
         label: e.label,
         alpha: e.alpha,
@@ -81,6 +86,7 @@ export function XAxisOverlay({
     }
     return out;
   });
+  const labelSlots = useLabelSlots(labelEntries, MAX_X_LABELS);
 
   return (
     <Group>
@@ -90,11 +96,10 @@ export function XAxisOverlay({
         strokeWidth={1}
         color={palette.gridLine}
       />
-      {Array.from({ length: MAX_X_LABELS }, (_, i) => (
+      {labelSlots.map((slot, i) => (
         <AnimatedLabel
           key={i}
-          entries={labelEntries}
-          index={i}
+          slot={slot}
           font={font}
           color={palette.timeLabel}
         />
