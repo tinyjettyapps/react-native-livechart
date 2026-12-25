@@ -68,6 +68,8 @@ export function useChartPaths(
   shouldOmitTipBeyondData = false,
   /** Spacing of the optional area-dot fade samples in canvas coordinates. */
   dotSamplePitch = 0,
+  /** While `true` the line is fully transparent (candle mode), so skip building it. */
+  hidden?: SharedValue<boolean>,
 ) {
   const lineBuilder = usePathBuilder();
   const fillBuilder = usePathBuilder();
@@ -75,6 +77,8 @@ export function useChartPaths(
 
   const cacheRef = useRef<{
     emptyPath: SkPath;
+    noPts: number[];
+    noRanges: number[];
     lastPts: number[] | null;
     lastRanges: number[] | null;
     lastLinear: boolean;
@@ -101,6 +105,8 @@ export function useChartPaths(
   if (cacheRef.current === null) {
     cacheRef.current = {
       emptyPath: Skia.Path.Make(),
+      noPts: [],
+      noRanges: [],
       lastPts: null,
       lastRanges: null,
       lastLinear: false,
@@ -127,6 +133,8 @@ export function useChartPaths(
 
   const flatPts = useDerivedValue(() => {
     const cache = cacheRef.current!;
+    // Same reference every time, so nothing downstream reruns.
+    if (hidden?.get()) return cache.noPts;
     cache.ptsTick = !cache.ptsTick;
     const buf = cache.ptsTick ? cache.ptsA : cache.ptsB;
     // A historical window must end at its own right-edge price. Badge and
@@ -206,6 +214,7 @@ export function useChartPaths(
 
   const segmentRanges = useDerivedValue(() => {
     const cache = cacheRef.current!;
+    if (hidden?.get()) return cache.noRanges;
     cache.rangesTick = !cache.rangesTick;
     const ranges = cache.rangesTick ? cache.rangesA : cache.rangesB;
     const windowSecs = engine.displayWindow.get();

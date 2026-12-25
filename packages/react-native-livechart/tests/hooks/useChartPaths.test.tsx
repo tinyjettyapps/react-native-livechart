@@ -10,7 +10,10 @@ import {
   useChartPaths,
 } from "../../src/hooks/useChartPaths";
 import { useSharedValue } from "react-native-reanimated";
+import { installMapperRegistry } from "../support/mapperRuns";
 import { withSharedValueAccessors } from "../support/sharedValueMock";
+
+beforeAll(installMapperRegistry);
 
 type ChartPathsEngine = SingleEngineState & ChartEngineScroll & ChartEngineEdge;
 
@@ -43,6 +46,36 @@ describe("useChartPaths", () => {
     );
     expect(result.current.linePath.value).toBeDefined();
     expect(result.current.fillPath.value).toBeDefined();
+  });
+
+  it("builds nothing while hidden, and the current line once shown", async () => {
+    const { result } = await renderHook(() => {
+      const hidden = useSharedValue(true);
+      const now = useSharedValue(1000);
+      const engine = makeEngine({
+        data: { value: [{ time: 980, value: 1 }, { time: 1000, value: 2 }] },
+      } as unknown as Partial<ChartPathsEngine>);
+      engine.timestamp = now;
+      const paths = useChartPaths(
+        engine, DEFAULT_PADDING, undefined, undefined, true,
+        14, 1, undefined, 0, [], false, 0, hidden,
+      );
+      return { paths, hidden, now };
+    });
+    const { paths, hidden, now } = result.current;
+    const empty = paths.linePath.get();
+    now.set(1001);
+    expect(paths.linePath.get()).toBe(empty);
+    expect(paths.fillPath.get()).toBe(empty);
+
+    hidden.set(false);
+    const shown = paths.linePath.get();
+    expect(shown).not.toBe(empty);
+    now.set(1002);
+    expect(paths.linePath.get()).not.toBe(shown);
+
+    hidden.set(true);
+    expect(paths.linePath.get()).toBe(empty);
   });
 
   it("handles too few points for spline", async () => {

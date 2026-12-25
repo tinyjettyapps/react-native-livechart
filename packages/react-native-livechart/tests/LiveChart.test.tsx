@@ -334,6 +334,7 @@ describe("LiveChart", () => {
   it("does not register disabled optional subsystem worklets", async () => {
     const badgeSpy = jest.spyOn(badgeHooks, "useBadge");
     const candlePathSpy = jest.spyOn(candlePathHooks, "useCandlePaths");
+    const volumePathSpy = jest.spyOn(candlePathHooks, "useVolumePaths");
     const degenSpy = jest.spyOn(degenHooks, "useDegen");
     const overlaySpy = jest.spyOn(chartOverlayHooks, "useChartOverlayContext");
     const tradeSpy = jest.spyOn(tradeStreamHooks, "useTradeStream");
@@ -353,12 +354,22 @@ describe("LiveChart", () => {
 
     expect(badgeSpy).not.toHaveBeenCalled();
     expect(candlePathSpy).not.toHaveBeenCalled();
+    expect(volumePathSpy).not.toHaveBeenCalled();
     expect(degenSpy).not.toHaveBeenCalled();
     expect(overlaySpy).not.toHaveBeenCalled();
     expect(tradeSpy).not.toHaveBeenCalled();
     expect(xAxisSpy).not.toHaveBeenCalled();
     expect(yAxisSpy).not.toHaveBeenCalled();
 
+    jest.restoreAllMocks();
+  });
+
+  it("registers no volume worklets for candles without a volume band", async () => {
+    const candlePathSpy = jest.spyOn(candlePathHooks, "useCandlePaths");
+    const volumePathSpy = jest.spyOn(candlePathHooks, "useVolumePaths");
+    await render(<VolumeCandleHarness volume={false} />);
+    expect(candlePathSpy).toHaveBeenCalled();
+    expect(volumePathSpy).not.toHaveBeenCalled();
     jest.restoreAllMocks();
   });
 
@@ -1853,6 +1864,7 @@ describe("series plot clip", () => {
   it("stops the candle clip at the price plot, above the volume band", async () => {
     sizeCanvas(400, 300);
     const pathsSpy = jest.spyOn(candlePathHooks, "useCandlePaths");
+    const volumeSpy = jest.spyOn(candlePathHooks, "useVolumePaths");
     const screen = await render(
       <VolumeCandleHarness
         insets={{ top: 10 }}
@@ -1871,7 +1883,8 @@ describe("series plot clip", () => {
       height: 300 - 10 - 28 - 40,
     });
     expect(clipAbove(pathView(screen, paths.downWicksPath))).toBe(candleClip);
-    expect(clipAbove(pathView(screen, paths.upBarsPath))).toBeUndefined();
+    const bars = volumeSpy.mock.results.at(-1)!.value;
+    expect(clipAbove(pathView(screen, bars.upBarsPath))).toBeUndefined();
   });
 
   it("clips reference strokes and threshold markers while leaving reference badges in the gutter", async () => {
