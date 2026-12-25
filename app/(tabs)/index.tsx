@@ -230,6 +230,11 @@ const SECTIONS: DemoSection[] = [
         blurb: "Live prices → pause → sleep → resume. Compare engine activity with automatic sleep on or off.",
       },
       {
+        href: "/demo/five-live-charts" as Href,
+        title: "Five live charts",
+        blurb: "Five live feeds on one screen with a UI- and JS-thread frame meter.",
+      },
+      {
         href: "/demo/range-stress" as Href,
         title: "Volatile range stress",
         blurb: "30 updates/sec, 6,000 rolling points, spikes, crashes, and live candles.",
