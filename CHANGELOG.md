@@ -18,6 +18,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reset button stay available while the crosshair is held. Single-series
   `LiveChart` only, default `false`, so existing charts are unchanged.
 
+### Performance
+
+- A streaming `LiveChart` does far less work per frame on the UI thread, which
+  matters most with several live charts on screen. The picture is unchanged.
+  - Axis labels move with one worklet per axis instead of four per label slot,
+    used or empty, and each label text is measured once.
+  - Overlays rerun only when a value they read changes. The hidden loading shell
+    and crosshair, the plot clip, the axes and the live dot used to rerun on every
+    engine update.
+  - Thresholds, reference lines, scrub actions and `onScrub` cost nothing per frame
+    on charts that don't use them.
+  - The area fill copies the line's path natively instead of re-emitting its curve.
+  - The badge and the chart paths fan out through one worklet each.
+
 ## [4.33.0] — 2026-12-03
 
 ### Added
