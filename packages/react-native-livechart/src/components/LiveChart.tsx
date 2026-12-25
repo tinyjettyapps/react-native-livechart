@@ -43,6 +43,7 @@ import {
   HOLD_TO_SCRUB_MS,
   SCRUB_OVERLAY_FADE_MS,
 } from "../constants";
+import { engineWhen } from "../core/idleEngine";
 import {
   resolveAreaDots,
   resolveAxisLabel,
@@ -86,7 +87,9 @@ import {
   resolveHideLiveOnScrollBack,
 } from "../core/liveIndicatorVisibility";
 import { resolveSegment, type ResolvedSegment } from "../core/resolveSegment";
-import { useLiveChartEngine } from "../core/useLiveChartEngine";
+import {
+  type ChartEngineLayout,
+  useLiveChartEngine } from "../core/useLiveChartEngine";
 import {
   computeCandleFocusPassOpacity,
   computeCandleFocusClip,
@@ -723,9 +726,16 @@ function useThresholdGeometryState({
     thresholdSeriesHasPoints: thresholdSeriesSV
       ? svSeriesNonEmpty
       : Array.isArray(thresholdCfg?.value) && thresholdCfg.value.length > 0,
-    thresholdGeom: useThreshold(engine, padding, thresholdValue),
+    thresholdGeom: useThreshold(
+      engineWhen(thresholdCfg != null, engine),
+      padding,
+      thresholdValue,
+    ),
     thresholdSeriesGeom: useThresholdSeries(
-      engine,
+      engineWhen(
+        thresholdSeriesSV != null || Array.isArray(thresholdValue),
+        engine,
+      ),
       padding,
       thresholdValue,
       thresholdSeriesSV,
@@ -746,7 +756,7 @@ function useThresholdShaderUniforms({
   palette,
   lineProp,
 }: {
-  engine: ReturnType<typeof useLiveChartEngine>;
+  engine: ChartEngineLayout;
   padding: ChartPadding;
   samples: SharedValue<number[]>;
   clipLeftX: SharedValue<number>;
@@ -880,7 +890,8 @@ function useLiveChartThresholdModel({
       emptyThresholdValue,
     });
   const shaderModel = useThresholdShaderUniforms({
-    engine,
+    // Only a series paints with the split shader.
+    engine: engineWhen(thresholdIsSeries, engine),
     padding,
     samples: thresholdSeriesGeom.samples,
     clipLeftX: thresholdSeriesGeom.clipLeftX,

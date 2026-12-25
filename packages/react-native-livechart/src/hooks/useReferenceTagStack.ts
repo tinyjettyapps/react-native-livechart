@@ -1,6 +1,7 @@
 import { useMemo, useRef } from "react";
 import type { SkFont } from "@shopify/react-native-skia";
 import { useAnimatedReaction, type SharedValue } from "react-native-reanimated";
+import { engineWhen } from "../core/idleEngine";
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import type { ChartPadding } from "../draw/line";
 import { measureFontTextWidth, type TextWidthCache } from "../lib/measureFontTextWidth";
@@ -32,10 +33,11 @@ export function useReferenceTagStack({
   })) : [], [enabled, lines, font, fontProp]);
   const caches = useRef<TextWidthCache[]>([]);
   const valueCaches = useRef<TextWidthCache[]>([]);
+  const { canvasWidth, canvasHeight, displayMin, displayMax } = engineWhen(enabled, engine);
   useAnimatedReaction(() => {
     if (!enabled) return EMPTY_TAG_STACK;
-    const w = engine.canvasWidth.get(), h = engine.canvasHeight.get();
-    const min = engine.displayMin.get(), max = engine.displayMax.get();
+    const w = canvasWidth.get(), h = canvasHeight.get();
+    const min = displayMin.get(), max = displayMax.get();
     const tags: ReferenceTag[] = [];
     const values = dragValues.get();
     const sizes = customSizes.get();

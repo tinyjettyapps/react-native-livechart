@@ -1,0 +1,76 @@
+import { act, render } from "@testing-library/react-native";
+import React from "react";
+import { makeMutable } from "react-native-reanimated";
+import { LiveChart } from "../src/components/LiveChart";
+import type { SingleEngineState } from "../src/core/useLiveChartEngine";
+import type { LiveChartProps } from "../src/types";
+import {
+  installMapperRegistry,
+  mapperRunsDuring,
+  runMapperPass,
+} from "./support/mapperRuns";
+
+// Mappers a whole chart runs for one engine publish, with the real registry. On
+// a phone each run is interpreted JS on the UI thread, every frame, per chart.
+// Lower a ceiling when a change earns it; question a change that needs it raised.
+let mockEngine: SingleEngineState;
+jest.mock("../src/core/useLiveChartEngine", () => {
+  const actual = jest.requireActual("../src/core/useLiveChartEngine");
+  return {
+    ...actual,
+    useLiveChartEngine: (...args: unknown[]) =>
+      (mockEngine = actual.useLiveChartEngine(...args)),
+  };
+});
+installMapperRegistry();
+
+const points = Array.from({ length: 50 }, (_, i) => ({
+  time: 950 + i,
+  value: 10 + Math.sin(i),
+}));
+
+async function mount(props: Partial<LiveChartProps> = {}) {
+  const data = makeMutable(points);
+  const value = makeMutable(10);
+  const chart = (extra: Partial<LiveChartProps>) => (
+    <LiveChart data={data} value={value} nowOverride={1000} {...extra} />
+  );
+  const view = await render(chart(props));
+  await act(async () => {
+    mockEngine.canvasWidth.set(400);
+    mockEngine.canvasHeight.set(300);
+    mockEngine.displayMin.set(8);
+    mockEngine.displayMax.set(12);
+    runMapperPass(100);
+  });
+  return (next: Partial<LiveChartProps>) => view.rerender(chart(next));
+}
+
+function runsPerPublish() {
+  const step = (sv: { get: () => number; set: (v: number) => void }) =>
+    mapperRunsDuring(() => sv.set(sv.get() + 0.5));
+  return {
+    clock: step(mockEngine.timestamp),
+    value: step(mockEngine.displayValue),
+    range: step(mockEngine.displayMax),
+  };
+}
+
+it("runs nothing for thresholds, reference lines or scrub options a chart doesn't use", async () => {
+  await mount();
+  const { clock, value, range } = runsPerPublish();
+  expect(clock).toBeLessThanOrEqual(28);
+  expect(value).toBeLessThanOrEqual(30);
+  expect(range).toBeLessThanOrEqual(34);
+});
+
+it("connects a threshold that is turned on later", async () => {
+  const update = await mount();
+  const off = runsPerPublish();
+  await update({ threshold: { value: makeMutable(10), fill: true } });
+  await act(async () => runMapperPass(5));
+  expect(runsPerPublish().range).toBeGreaterThan(off.range);
+  await update({});
+  await act(async () => runMapperPass(5));
+  expect(runsPerPublish().range).toBe(off.range);
+});
