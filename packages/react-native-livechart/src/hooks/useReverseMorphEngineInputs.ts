@@ -13,6 +13,16 @@ import type { CandlePoint, LiveChartPoint, SeriesConfig } from "../types";
 const STASH_MORPH_EPS = 0.01;
 
 /**
+ * Publish `next` even when it is the object already held. An app's in-place
+ * `modify()` keeps the same reference, which a plain `set` treats as no change.
+ */
+function publish<T>(target: SharedValue<T>, next: T) {
+  "worklet";
+  if (target.get() === next) target.modify(undefined, true);
+  else target.set(next);
+}
+
+/**
  * While `morphT` animates down after data clears, keep feeding the engine the
  * last stashed line/candle snapshot.
  */
@@ -41,51 +51,70 @@ export function useSingleChartReverseMorphInputs({
   const candlesEngine = useSharedValue<CandlePoint[]>([]);
   const liveEngine = useSharedValue<CandlePoint | null>(null);
 
+  // One reaction per output, each reading only its own source, so a live-candle
+  // or price tick doesn't republish the finished candles.
   useAnimatedReaction(
-    () => ({
-      candle: isCandle,
-      has: hasData.get(),
-      m: morphT.get(),
-      d: data.get(),
-      c: candles?.get(),
-      lc: liveCandle?.get() ?? null,
-    }),
+    () =>
+      isCandle ? null : { has: hasData.get(), m: morphT.get(), d: data.get() },
     (curr) => {
       "worklet";
-      if (!curr.candle) {
-        if (curr.has && hasLineChartData(curr.d)) {
-          lineStash.set(curr.d.slice());
-          lineEngineData.set(curr.d);
-        } else if (
-          !curr.has &&
-          curr.m > STASH_MORPH_EPS &&
-          hasLineChartData(lineStash.get())
-        ) {
-          lineEngineData.set(lineStash.get());
-        } else {
-          lineEngineData.set(curr.d);
-        }
-        return;
+      if (!curr) return;
+      if (curr.has && hasLineChartData(curr.d)) {
+        lineStash.set(curr.d.slice());
+        publish(lineEngineData, curr.d);
+      } else if (
+        !curr.has &&
+        curr.m > STASH_MORPH_EPS &&
+        hasLineChartData(lineStash.get())
+      ) {
+        lineEngineData.set(lineStash.get());
+      } else {
+        publish(lineEngineData, curr.d);
       }
+    },
+    [isCandle, data, hasData, morphT],
+  );
 
+  useAnimatedReaction(
+    () =>
+      isCandle
+        ? { has: hasData.get(), m: morphT.get(), c: candles?.get() }
+        : null,
+    (curr) => {
+      "worklet";
+      if (!curr) return;
       const cArr = curr.c;
       if (curr.has && hasCandleChartData(cArr) && cArr) {
         candleStash.set(cArr.slice());
-        candlesEngine.set(cArr);
-        liveEngine.set(curr.lc);
+        publish(candlesEngine, cArr);
       } else if (
         !curr.has &&
         curr.m > STASH_MORPH_EPS &&
         hasCandleChartData(candleStash.get())
       ) {
         candlesEngine.set(candleStash.get());
-        liveEngine.set(null);
       } else {
-        candlesEngine.set(cArr ?? []);
-        liveEngine.set(curr.lc);
+        publish(candlesEngine, cArr ?? []);
       }
     },
-    [isCandle, data, candles, liveCandle, hasData, morphT],
+    [isCandle, candles, hasData, morphT],
+  );
+
+  useAnimatedReaction(
+    () =>
+      isCandle
+        ? { has: hasData.get(), m: morphT.get(), lc: liveCandle?.get() ?? null }
+        : null,
+    (curr) => {
+      "worklet";
+      if (!curr) return;
+      const showsStash =
+        !curr.has &&
+        curr.m > STASH_MORPH_EPS &&
+        hasCandleChartData(candleStash.get());
+      publish(liveEngine, showsStash ? null : curr.lc);
+    },
+    [isCandle, liveCandle, hasData, morphT],
   );
 
   return { lineEngineData, candlesEngine, liveEngine };

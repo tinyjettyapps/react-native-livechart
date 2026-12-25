@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reset button stay available while the crosshair is held. Single-series
   `LiveChart` only, default `false`, so existing charts are unchanged.
 
+### Fixed
+
+- `LiveChart` draws points and candles edited in place with `modify()` right
+  away. With the clock held they stayed hidden until something else moved.
+
 ### Performance
 
 - Candle charts redraw only the live candle, and its volume bar, on a price

@@ -7,7 +7,8 @@ import { buildCandleGeometry } from "../../src/draw/candle";
 import type { ChartPadding } from "../../src/draw/line";
 import { buildVolumeGeometry } from "../../src/draw/volume";
 import { useCandlePaths, useVolumePaths } from "../../src/hooks/useCandlePaths";
-import type { CandlePoint } from "../../src/types";
+import { useSingleChartReverseMorphInputs } from "../../src/hooks/useReverseMorphEngineInputs";
+import type { CandlePoint, LiveChartPoint } from "../../src/types";
 import { installMapperRegistry } from "../support/mapperRuns";
 
 /** Drawing calls made since the last `drawnBy()` reset. */
@@ -72,14 +73,25 @@ async function setup() {
     const state = engine as unknown as SingleEngineState;
     const candles = useSharedValue(HISTORY);
     const live = useSharedValue<CandlePoint | null>(LIVE);
+    const ticks = useSharedValue<LiveChartPoint[]>([]);
+    // The chart draws from this bridge's outputs, not from the app's values.
+    const bridge = useSingleChartReverseMorphInputs({
+      isCandle: true,
+      data: ticks,
+      candles,
+      liveCandle: live,
+      hasData: useSharedValue(true),
+      morphT: useSharedValue(1),
+    });
     const width = useSharedValue(WIDTH);
     const m = CANDLE_METRICS_DEFAULTS;
     return {
       engine,
       candles,
       live,
-      paths: useCandlePaths(state, PADDING, candles, live, width, m),
-      bars: useVolumePaths(state, PADDING, candles, live, width, m, 40, 0),
+      ticks,
+      paths: useCandlePaths(state, PADDING, bridge.candlesEngine, bridge.liveEngine, width, m),
+      bars: useVolumePaths(state, PADDING, bridge.candlesEngine, bridge.liveEngine, width, m, 40, 0),
     };
   });
   const chart = result.current;
@@ -133,8 +145,28 @@ describe("useCandlePaths and useVolumePaths", () => {
     chart.expectSameAsFullRebuild();
   });
 
-  it("draws nothing when only the eased price changes", async () => {
+  it("redraws candles edited in place with modify()", async () => {
     const chart = await setup();
+    chart.candles.set(HISTORY.slice());
+    chart.candles.modify((list) => {
+      "worklet";
+      list.shift();
+      list.push({ ...LIVE, time: LIVE.time - 30 });
+      return list;
+    });
+    chart.expectSameAsFullRebuild();
+    chart.live.set({ ...LIVE });
+    chart.live.modify((candle) => {
+      "worklet";
+      if (candle) candle.close = 45;
+      return candle;
+    });
+    chart.expectSameAsFullRebuild();
+  });
+
+  it("draws nothing when only the eased price or the tick feed changes", async () => {
+    const chart = await setup();
+    expect(chart.drawnBy(() => chart.ticks.set([{ time: NOW, value: 56 }]))).toBe(0);
     expect(chart.drawnBy(() => chart.engine.displayValue.set(56))).toBe(0);
   });
 
