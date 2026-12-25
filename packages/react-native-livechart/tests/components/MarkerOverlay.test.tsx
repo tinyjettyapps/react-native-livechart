@@ -214,3 +214,82 @@ describe("MarkerOverlay", () => {
     renderOverlay(burst, { cluster: empty });
   });
 });
+
+describe("MarkerOverlay picture", () => {
+  type Atlas = { rects: unknown[]; transforms: { tx: number }[]; image: unknown };
+
+  /** Render once and return every `drawAtlas` it recorded, with the paint alphas. */
+  async function renderAtlas(markers: Marker[], opacity = 1) {
+    const { Skia } = jest.requireMock(
+      "@shopify/react-native-skia",
+    );
+    const calls: Atlas[] = [];
+    const alphas: number[] = [];
+    const recorder = Skia.PictureRecorder;
+    const makePaint = Skia.Paint;
+    const originalRecorder = recorder.getMockImplementation();
+    const originalPaint = makePaint.getMockImplementation();
+    recorder.mockImplementation(() => {
+      const made = originalRecorder();
+      const begin = made.beginRecording;
+      made.beginRecording = (...args: unknown[]) => {
+        const canvas = begin(...args);
+        canvas.drawAtlas = (image: unknown, rects: unknown[], transforms: Atlas["transforms"]) =>
+          calls.push({ image, rects: [...rects], transforms: transforms.map((t) => ({ ...t })) });
+        return canvas;
+      };
+      return made;
+    });
+    makePaint.mockImplementation(() => ({
+      ...originalPaint(),
+      setAlphaf: (a: number) => alphas.push(a),
+    }));
+    function Fixture() {
+      const m = useSharedValue<Marker[]>(markers);
+      const o = useSharedValue(opacity);
+      return (
+        <MarkerOverlay
+          markers={m}
+          engine={engine()}
+          padding={DEFAULT_PADDING}
+          palette={palette}
+          font={font}
+          cluster={stacked}
+          opacity={o}
+        />
+      );
+    }
+    recorder.mockClear();
+    await render(<Fixture />);
+    const recorders = recorder.mock.calls.length;
+    recorder.mockImplementation(originalRecorder);
+    makePaint.mockImplementation(originalPaint);
+    return { calls, alphas, recorders };
+  }
+
+  it("records texture, rects and transforms together, one transform per rect", async () => {
+    const { calls } = await renderAtlas([
+      { id: "a", time: 999, kind: "trade", value: 50 },
+      { id: "b", time: 990, kind: "trade", value: 50 },
+    ]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].image).toBeTruthy();
+    expect(calls[0].rects).toHaveLength(2);
+    expect(new Set(calls[0].transforms.map((t) => t.tx)).size).toBe(2);
+  });
+
+  it("reuses one recorder for its frames, besides the one that bakes the texture", async () => {
+    const marker: Marker = { id: "a", time: 999, kind: "trade", value: 50 };
+    const { calls, recorders } = await renderAtlas([marker]);
+    expect(calls).toHaveLength(1);
+    expect(recorders).toBe(2);
+  });
+
+  it("applies the overlay opacity to the sprites and records nothing at zero", async () => {
+    const marker: Marker = { id: "a", time: 999, kind: "trade", value: 50 };
+    const half = await renderAtlas([marker], 0.5);
+    expect(half.alphas).toEqual([0.5]);
+    const hidden = await renderAtlas([marker], 0);
+    expect(hidden.calls).toHaveLength(0);
+  });
+});

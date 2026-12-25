@@ -339,13 +339,13 @@ describe("projectPoint", () => {
 });
 
 describe("markersSignature", () => {
-  it("encodes id / kind / color / icon / size / image-presence", () => {
+  it("encodes id / kind / color / icon / size / pill / side / image size", () => {
     expect(
       markersSignature([
         { id: "a", time: 1, kind: "trade", color: "#fff" },
         { id: "b", time: 2, kind: "winner" },
       ]),
-    ).toBe("a\x1ftrade\x1f#fff\x1f\x1f\x1f0\x1eb\x1fwinner\x1f\x1f\x1f\x1f0");
+    ).toBe("a\x1ftrade\x1f#fff\x1f\x1f\x1f0\x1f\x1f\x1eb\x1fwinner\x1f\x1f\x1f\x1f0\x1f\x1f");
   });
 
   it("changes when icon / size / image change", () => {
@@ -356,9 +356,22 @@ describe("markersSignature", () => {
     expect(markersSignature([{ ...base, size: 20 }])).not.toBe(
       markersSignature([base]),
     );
-    expect(markersSignature([{ ...base, image: {} as never }])).not.toBe(
-      markersSignature([base]),
-    );
+    const image = (size: number) =>
+      ({ width: () => size, height: () => size }) as never;
+    const withImage = markersSignature([{ ...base, image: image(20) }]);
+    expect(withImage).not.toBe(markersSignature([base]));
+    expect(markersSignature([{ ...base, image: image(40) }])).not.toBe(withImage);
+  });
+
+  it("changes when pill or side change", () => {
+    const base: Marker = { id: "a", time: 1, kind: "trade", icon: "B" };
+    const signatures = [
+      base,
+      { ...base, pill: true },
+      { ...base, side: "above" as const },
+      { ...base, side: "below" as const },
+    ].map((m) => markersSignature([m]));
+    expect(new Set(signatures).size).toBe(4);
   });
 });
 

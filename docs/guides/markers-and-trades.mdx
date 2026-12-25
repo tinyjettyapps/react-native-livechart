@@ -229,6 +229,9 @@ the glyph with `icon` (text/emoji) or `image` (a Skia `SkImage`). Set `pill` to 
 filled circular badge in the marker `color` (icon rendered white) — e.g. a green `+` buy / red `−`
 sell tag:
 
+To replace a marker's `image` with another image of the same pixel size, give the marker a new `id` as
+well. The chart cannot tell two equally sized Skia images apart on the UI thread.
+
 ```tsx
 { id: "buy-1", time, kind: "trade", icon: "+", color: "#16a34a", pill: true }
 { id: "sell-1", time, kind: "trade", icon: "−", color: "#dc2626", pill: true }

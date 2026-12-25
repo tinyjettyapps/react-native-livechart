@@ -18,6 +18,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reset button stay available while the crosshair is held. Single-series
   `LiveChart` only, default `false`, so existing charts are unchanged.
 
+### Fixed
+
+- Marker glyphs are drawn from one value per frame. Changing the number of
+  markers while the chart re-rendered could pass Skia sprite lists of different
+  lengths, which crashes native apps, and a new marker appearance made all
+  markers blink for a frame or two.
+- `onMarkerPress` reports the marker under the finger when the list has just
+  changed or the frame loop is paused. It could report another marker, or an
+  event whose `marker` was `undefined`.
+- Toggling a marker's `pill`, changing its `side`, or replacing its `image` with
+  one of another pixel size now updates the drawn marker. Toggling `pill` made
+  markers disappear.
+
+### Performance
+
+- Charts no longer project markers every frame for hit-testing; they do it when
+  a touch arrives. New markers that look like existing ones no longer rebuild
+  the marker texture.
+
 ## [4.33.0] — 2026-12-03
 
 ### Added

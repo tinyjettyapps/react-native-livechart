@@ -132,6 +132,32 @@ export function markerAppearanceSig(m: Marker): string {
   return `k\x1f${m.kind}\x1f${m.color ?? ""}\x1f${size}`;
 }
 
+/** Everything about the markers that {@link buildMarkerAtlas} bakes in, except pixels. */
+function atlasInputKey(markers: Marker[]): string {
+  const sigs = new Set<string>();
+  for (const m of markers) {
+    if (isConnectorMarker(m)) continue;
+    // An image's signature leaves out the color its count badge would use.
+    sigs.add(`${markerAppearanceSig(m)}\x1f${m.kind}\x1f${m.color ?? ""}`);
+  }
+  return [...sigs].sort().join("\x1e");
+}
+
+/**
+ * Whether an atlas built from `prev` also serves `next`. Image markers match only
+ * by identity, since an image can be replaced under the same marker id.
+ */
+export function isSameAtlasInput(prev: Marker[], next: Marker[]): boolean {
+  if (prev === next) return true;
+  const prevImages = prev.filter((m) => m.image);
+  const nextImages = next.filter((m) => m.image);
+  return (
+    prevImages.length === nextImages.length &&
+    prevImages.every((m, i) => m.image === nextImages[i].image) &&
+    atlasInputKey(prev) === atlasInputKey(next)
+  );
+}
+
 /** One packed glyph in the atlas image: its source rect + box size. */
 export interface AtlasCell {
   /** Source rect into the (hi-res) atlas texture, in **device** pixels. */

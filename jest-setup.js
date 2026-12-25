@@ -144,11 +144,13 @@ jest.mock("@shopify/react-native-skia", () => {
     drawRRect: jest.fn(),
     drawImageRect: jest.fn(),
     drawImage: jest.fn(),
+    drawAtlas: jest.fn(),
     clear: jest.fn(),
   });
 
   const createMockPaint = () => ({
     setAntiAlias: jest.fn(),
+    setAlphaf: jest.fn(),
     setColor: jest.fn(),
     setStyle: jest.fn(),
     setStrokeWidth: jest.fn(),
@@ -185,6 +187,7 @@ jest.mock("@shopify/react-native-skia", () => {
     BlurMask: View,
     Image: View,
     Atlas: View,
+    Picture: View,
     LinearGradient: View,
     vec: (x, y) => ({ x, y }),
     PaintStyle: { Fill: 0, Stroke: 1 },
@@ -209,7 +212,15 @@ jest.mock("@shopify/react-native-skia", () => {
         beginRecording: jest.fn(() => createCanvas()),
         finishRecordingAsPicture: jest.fn(() => ({})),
       })),
-      RSXform: jest.fn((scos, ssin, tx, ty) => ({ scos, ssin, tx, ty })),
+      RSXform: jest.fn((scos, ssin, tx, ty) => ({
+        scos,
+        ssin,
+        tx,
+        ty,
+        set(...next) {
+          [this.scos, this.ssin, this.tx, this.ty] = next;
+        },
+      })),
       XYWHRect: jest.fn((x, y, width, height) => ({ x, y, width, height })),
       RRectXY: jest.fn((rect, rx, ry) => ({ rect, rx, ry })),
       Color: jest.fn((c) => c),
