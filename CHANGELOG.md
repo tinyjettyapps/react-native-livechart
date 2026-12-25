@@ -36,9 +36,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Charts no longer project markers every frame for hit-testing; they do it when
   a touch arrives. New markers that look like existing ones no longer rebuild
   the marker texture.
-
-### Performance
-
 - Candle charts redraw only the live candle, and its volume bar, on a price
   tick. Finished candles are rebuilt only when the data, viewport or price range
   changes. Candle charts also stop building the line and its fill, which they
