@@ -1,4 +1,5 @@
 import { useDerivedValue, type SharedValue } from "react-native-reanimated";
+import { engineWhen } from "../core/idleEngine";
 import type {
   ChartEngineScroll,
   SingleEngineState,
@@ -32,15 +33,21 @@ export function useLiveDot(
   /** Keep the dot on recorded geometry when the viewport includes future space. */
   shouldOmitTipBeyondData = false,
 ) {
+  const { canvasWidth, canvasHeight, displayMin, displayMax, displayValue } =
+    engine;
+  // By default the dot sits at the right edge at the eased live value. Only a
+  // recorded or parked tip needs its position in the window, and then the whole
+  // engine: `engine.data` doesn't notify when `data.modify` edits it in place.
+  const tipEngine = engineWhen(shouldOmitTipBeyondData, engine);
   const visibleRecordedTip = useDerivedValue(() => {
     if (!shouldOmitTipBeyondData) {
       return null;
     }
-    const data = engine.data.value;
+    const data = tipEngine.data.value;
     const last = data[data.length - 1];
-    const win = engine.displayWindow.value;
-    const end = engine.timestamp.value;
-    const chartW = engine.canvasWidth.value - padding.left - padding.right;
+    const win = tipEngine.displayWindow.value;
+    const end = tipEngine.timestamp.value;
+    const chartW = tipEngine.canvasWidth.value - padding.left - padding.right;
     if (!last || win <= 0 || chartW <= 0) {
       return null;
     }
@@ -68,15 +75,18 @@ export function useLiveDot(
       return edgeValue.value;
     }
     if (shouldOmitTipBeyondData) {
-      const data = engine.data.value;
+      const data = tipEngine.data.value;
       const last = data[data.length - 1];
-      if (last && last.time <= engine.timestamp.value) return last.value;
+      if (last && last.time <= tipEngine.timestamp.value) return last.value;
     }
-    return engine.displayValue.value;
+    return displayValue.value;
   });
 
+  const parkable =
+    !followViewEdge && (shouldOmitTipBeyondData || trackWhileParked);
+  const parkedEngine = parkable ? engine : null;
   const dotX = useDerivedValue(() => {
-    const w = engine.canvasWidth.value;
+    const w = canvasWidth.value;
     if (w === 0) return -100;
     const right = w - padding.right;
     const tip = visibleRecordedTip.value;
@@ -87,29 +97,28 @@ export function useLiveDot(
     // Track its real x so a pan doesn't lose the dot, and hide it only once
     // the point leaves the window.
     if (
-      !followViewEdge &&
-      (shouldOmitTipBeyondData ||
-        (trackWhileParked && engine.viewEnd.value != null))
+      parkedEngine &&
+      (shouldOmitTipBeyondData || parkedEngine.viewEnd.value != null)
     ) {
-      const data = engine.data.value;
+      const data = parkedEngine.data.value;
       const last = data[data.length - 1];
-      const win = engine.displayWindow.value;
+      const win = parkedEngine.displayWindow.value;
       const chartW = w - padding.left - padding.right;
       if (!last || win <= 0 || chartW <= 0) return -100;
       const x =
         padding.left +
-        ((last.time - (engine.timestamp.value - win)) / win) * chartW;
+        ((last.time - (parkedEngine.timestamp.value - win)) / win) * chartW;
       return x < padding.left || x > right ? -100 : x;
     }
     return right;
   });
 
   const dotY = useDerivedValue(() => {
-    const h = engine.canvasHeight.value;
+    const h = canvasHeight.value;
     if (h === 0) return -100;
     const chartH = h - padding.top - padding.bottom;
-    const dMin = engine.displayMin.value;
-    const dMax = engine.displayMax.value;
+    const dMin = displayMin.value;
+    const dMax = displayMax.value;
     const valRange = dMax - dMin;
     if (valRange === 0) return padding.top + chartH / 2;
     return padding.top + ((dMax - indicatorValue.value) / valRange) * chartH;

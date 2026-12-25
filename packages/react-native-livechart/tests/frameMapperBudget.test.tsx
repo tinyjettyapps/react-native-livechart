@@ -1,6 +1,6 @@
 import { render, renderHook } from "@testing-library/react-native";
 import React from "react";
-import { makeMutable } from "react-native-reanimated";
+import { makeMutable, type SharedValue } from "react-native-reanimated";
 import { CrosshairOverlay } from "../src/components/CrosshairOverlay";
 import { LoadingOverlay } from "../src/components/LoadingOverlay";
 import { XAxisOverlay } from "../src/components/XAxisOverlay";
@@ -10,6 +10,7 @@ import type { EngineState } from "../src/core/useLiveChartEngine";
 import { DEFAULT_PADDING } from "../src/draw/line";
 import type { TooltipLayout } from "../src/hooks/crosshairShared";
 import type { LabelSlot } from "../src/hooks/useLabelSlots";
+import { useLiveDot } from "../src/hooks/useLiveDot";
 import { useXAxis } from "../src/hooks/useXAxis";
 import { useYAxis } from "../src/hooks/useYAxis";
 import { resolveTheme } from "../src/theme";
@@ -48,6 +49,8 @@ function makeEngine(): EngineState {
     displayWindow: makeMutable(60),
     timeWindow: makeMutable(60),
     displayValue: makeMutable(0.5),
+    data: makeMutable([{ time: 999, value: 0.5 }]),
+    viewEnd: makeMutable<number | null>(null),
   } as unknown as EngineState;
 }
 
@@ -204,5 +207,34 @@ describe("axis entries", () => {
     // Settled: another pass changes nothing.
     expect(mapperRunsDuring(() => runMapperPass(1))).toBe(0);
     expect(alphas()).toEqual(settled);
+  });
+});
+
+describe("live dot", () => {
+  const mountDot = async (engine: EngineState, trackWhileParked = false) =>
+    (
+      await renderHook(() =>
+        useLiveDot(engine as never, DEFAULT_PADDING, undefined, false, trackWhileParked),
+      )
+    ).result.current;
+
+  it("doesn't track the clock while it sits at the right edge", async () => {
+    const engine = makeEngine();
+    const dot = await mountDot(engine);
+    expect(mapperRunsDuring(() => engine.timestamp.set(1001))).toBe(0);
+    const y = dot.dotY.get();
+    engine.displayValue.set(0.9);
+    expect(dot.dotY.get()).toBeLessThan(y);
+    engine.canvasWidth.set(500);
+    expect(dot.dotX.get()).toBe(500 - DEFAULT_PADDING.right);
+  });
+
+  it("still tracks the clock when it follows a parked chart", async () => {
+    const engine = makeEngine();
+    const dot = await mountDot(engine, true);
+    (engine as unknown as { viewEnd: SharedValue<number | null> }).viewEnd.set(1000);
+    const x = dot.dotX.get();
+    engine.timestamp.set(1010);
+    expect(dot.dotX.get()).toBeLessThan(x);
   });
 });

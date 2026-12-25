@@ -2083,9 +2083,14 @@ function useLiveChartController({
   // as its value and position. While following live, reuse the normal momentum
   // result; while scrolled back, detect against the data prefix ending at the
   // visible right-edge timestamp so incoming live ticks cannot change the pill.
+  const edgeEngine = badgeCfg?.followViewEdge ? engine : null;
   const badgeMomentumSV = useDerivedValue(() =>
-    isFollowingViewEdge.value && engine.viewEnd.value !== null
-      ? resolveMomentumProp(momentum, engine.data.value, engine.timestamp.value)
+    edgeEngine && isFollowingViewEdge.value && edgeEngine.viewEnd.value !== null
+      ? resolveMomentumProp(
+          momentum,
+          edgeEngine.data.value,
+          edgeEngine.timestamp.value,
+        )
       : momentumSV.value,
   );
 
