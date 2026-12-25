@@ -42,12 +42,14 @@ export function XAxisOverlay({
   volumeBandHeight?: number;
 }) {
   const axisBuilder = usePathBuilder();
+  // Captured one by one: a worklet that captures `engine` subscribes to all of it.
+  const { canvasWidth, canvasHeight } = engine;
 
   const axisPath = useDerivedValue(() => {
     "worklet";
     const b = axisBuilder.value;
-    const w = engine.canvasWidth.get();
-    const h = engine.canvasHeight.get();
+    const w = canvasWidth.get();
+    const h = canvasHeight.get();
     const lineY = h - padding.bottom + volumeBandHeight;
 
     // Bottom axis line
@@ -67,7 +69,7 @@ export function XAxisOverlay({
   const labelEntries = useDerivedValue(() => {
     "worklet";
     const items = entries.get();
-    const h = engine.canvasHeight.get();
+    const h = canvasHeight.get();
     const y = h - padding.bottom + volumeBandHeight + LABEL_OFFSET_Y;
     const n = items.length;
     const out: { x: number; y: number; label: string; alpha: number }[] = [];

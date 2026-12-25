@@ -24,6 +24,9 @@ export function useYAxis(
 ) {
   const prevInterval = useSharedValue(0);
   const labelAlphas = useSharedValue<Record<number, number>>({});
+  // Only the price range moves this axis. Capturing `engine` would also rebuild it
+  // on every clock step and eased live value.
+  const { displayMin, displayMax, canvasHeight } = engine;
 
   const yAxisEntries = useDerivedValue(() => {
     const dt = MS_PER_FRAME_60FPS;
@@ -38,9 +41,9 @@ export function useYAxis(
       alphas[key] = previousAlphas[key];
     }
     const result = computeGridEntries(
-      engine.displayMin.get(),
-      engine.displayMax.get(),
-      engine.canvasHeight.get(),
+      displayMin.get(),
+      displayMax.get(),
+      canvasHeight.get(),
       padding.top,
       padding.bottom,
       prevInterval.get(),

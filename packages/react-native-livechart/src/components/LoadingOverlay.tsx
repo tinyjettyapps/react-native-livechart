@@ -126,6 +126,10 @@ export function LoadingOverlay({
   /** The chart's frame-loop gate: the squiggle holds still while it is off. */
   isFrameLoopActive?: SharedValue<boolean>;
 }) {
+  // Worklets subscribe to every SharedValue they capture, so take the two they
+  // read: the shell must not recompute on each frame of the live chart it hid for.
+  const { canvasWidth, canvasHeight } = engine;
+
   // Same left-inset formula as GridOverlay (only used when badge=true)
   const leftInset =
     badgeMetrics.dotGap +
@@ -212,8 +216,8 @@ export function LoadingOverlay({
       return b.detach();
     }
     const pts = buildSquigglyPts(
-      engine.canvasWidth.get(),
-      engine.canvasHeight.get(),
+      canvasWidth.get(),
+      canvasHeight.get(),
       padding,
       squiggleClock.get(),
       waveAmplitude,
@@ -233,8 +237,8 @@ export function LoadingOverlay({
 
   // Placeholder Y-axis rects: skeleton pills centred in the right gutter
   const labelLayout = useDerivedValue(() => {
-    const w = engine.canvasWidth.get();
-    const h = engine.canvasHeight.get();
+    const w = canvasWidth.get();
+    const h = canvasHeight.get();
     if (w === 0 || h === 0) {
       return { x: -200, ys: [0, 0, 0, 0] as [number, number, number, number] };
     }
@@ -263,8 +267,8 @@ export function LoadingOverlay({
 
   // Empty-state text + gradient gap
   const emptyGapLayout = useDerivedValue(() => {
-    const w = engine.canvasWidth.get();
-    const h = engine.canvasHeight.get();
+    const w = canvasWidth.get();
+    const h = canvasHeight.get();
     if (w === 0 || h === 0) {
       return {
         gapLeft: 0,

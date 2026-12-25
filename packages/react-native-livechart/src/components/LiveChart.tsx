@@ -1066,6 +1066,7 @@ function useAxisAutoHide({
   const fadeOutMs = resolved?.fadeOutMs ?? 250;
   const hideAfterMs = resolved?.hideAfterMs ?? 3000;
   const opacity = useSharedValue(resolved ? idleOpacity : 1);
+  const { viewEnd, viewWindow } = engine;
   const enabled = resolved !== null;
   const last = useRef({ enabled, idleOpacity });
   useEffect(() => {
@@ -1082,8 +1083,8 @@ function useAxisAutoHide({
   useAnimatedReaction(
     () => ({
       gesture: scrollActive.value || scrubActive.value || scaleActive.value,
-      viewEnd: engine.viewEnd.value,
-      viewWindow: engine.viewWindow.value,
+      viewEnd: viewEnd.value,
+      viewWindow: viewWindow.value,
     }),
     (current, previous) => {
       if (!enabled || previous === null) return;
@@ -1915,8 +1916,11 @@ function useLiveChartController({
   // when time-scroll is disabled — see #164), so we don't gate on
   // `timeScrollEnabled` here: that would strand `scrolledBack` at `true` after a
   // disable-while-scrolled, wrongly floating the y-axis on a later re-enable.
+  // Worklets below capture these one by one: capturing `engine` subscribes them to
+  // every value the engine publishes, so they would rerun on each frame.
+  const { canvasWidth, canvasHeight, viewEnd, liveEdge } = engine;
   useAnimatedReaction(
-    () => engine.viewEnd.value != null,
+    () => viewEnd.value != null,
     /* istanbul ignore next -- Reanimated reaction; state mirrored on the JS thread, not exercised under Jest */
     (isScrolled, prev) => {
       if (isScrolled !== prev && yAxisFloat) {
@@ -2038,11 +2042,7 @@ function useLiveChartController({
   // `effectivePadding.bottom` includes the volume band, so this stops at the
   // price plot's bottom edge.
   const seriesClip = useDerivedValue(() =>
-    seriesPlotClip(
-      effectivePadding,
-      engine.canvasWidth.get(),
-      engine.canvasHeight.get(),
-    ),
+    seriesPlotClip(effectivePadding, canvasWidth.get(), canvasHeight.get()),
   );
 
   // Area-dots fill shader color as a vec4 (channels 0..1), with the config
@@ -2241,7 +2241,6 @@ function useLiveChartController({
   // Only defer to it where the scrub tap accepts a touch-down.
   const { hitTestActionBadge } = crosshair;
   const { scrubBottomExclude } = crosshairSettings;
-  const { canvasHeight } = engine;
   const deferAxisScaleHit = useCallback((x: number, y: number): boolean => {
     "worklet";
     const canStartScrubTap =
@@ -2269,7 +2268,7 @@ function useLiveChartController({
   // retained point (line or candle). See `timeScroll` for the gesture model.
   const scrollMinTime = useDerivedValue(() => {
     const src = isCandle ? candlesEngine.get() : lineEngineData.get();
-    return src.length > 0 ? src[0].time : engine.liveEdge.get();
+    return src.length > 0 ? src[0].time : liveEdge.get();
   });
   const clearCrosshair = useCallback(() => {
     "worklet";

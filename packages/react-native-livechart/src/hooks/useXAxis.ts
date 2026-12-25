@@ -73,6 +73,10 @@ export function useXAxis(
     Record<number, { alpha: number; text: string }>
   >({});
   const lastMinGap = useSharedValue(minGap);
+  // Only the clock and the window move the time axis. Capturing `engine` would also
+  // rebuild it on every eased value or price-range step.
+  const { canvasWidth, canvasHeight, timestamp, displayWindow, timeWindow } =
+    engine;
 
   // A tick's key encodes its time, so its label is formatted once (below) and
   // never re-formatted per frame — an allocation optimization. That assumes
@@ -85,19 +89,19 @@ export function useXAxis(
   }, [formatTime, labelAlphas]);
 
   const xAxisEntries = useDerivedValue(() => {
-    const w = engine.canvasWidth.get();
-    const h = engine.canvasHeight.get();
+    const w = canvasWidth.get();
+    const h = canvasHeight.get();
     if (w === 0 || h === 0) return [] as XAxisEntry[];
 
-    const now = engine.timestamp.get();
+    const now = timestamp.get();
     // `displayWindow` animates toward `timeWindow`; it positions the labels so
     // the zoom slides smoothly. `targetWindow` is the settled destination and
     // decides *which* labels exist — see the note on ChartEngineLayout.timeWindow
     // and issue #126. Reading the animating window for selection makes the tick
     // cadence depend on the prior window (the asymptotic lerp lands just off the
     // `niceTimeInterval` bucket boundary, which the round window values sit on).
-    const windowSecs = engine.displayWindow.get();
-    const targetWindow = engine.timeWindow.get();
+    const windowSecs = displayWindow.get();
+    const targetWindow = timeWindow.get();
     const winStart = now - windowSecs;
     const targetWinStart = now - targetWindow;
 

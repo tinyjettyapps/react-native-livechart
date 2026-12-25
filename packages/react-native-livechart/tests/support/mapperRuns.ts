@@ -21,6 +21,12 @@ export function installMapperRegistry() {
     fn: (...args: unknown[]) => void,
     ...args: unknown[]
   ) => fn(...args);
+  // Frame callbacks register but never fire: a test writes what a frame would.
+  (globalThis as Record<string, unknown>)._frameCallbackRegistry = {
+    registerFrameCallback: () => {},
+    unregisterFrameCallback: () => {},
+    manageStateFrameCallback: () => {},
+  };
   // Reanimated creates the registry lazily, with the first mapper.
   stopMapper(startMapper(() => {}));
   const registry = (globalThis as unknown as { __mapperRegistry: Registry })
@@ -49,14 +55,22 @@ export function mapperCount(): number {
   return runsById.size;
 }
 
-/** Mapper executions caused by `change`. */
+/**
+ * Mappers that `change` makes run. Jest flushes after every write, so one can run
+ * several times here; a device collects a frame's writes and runs it once.
+ */
 export function mapperRunsDuring(change: () => void): number {
-  const total = () => {
-    let runs = 0;
-    runsById.forEach((count) => (runs += count));
-    return runs;
-  };
-  const before = total();
+  const before = new Map(runsById);
   change();
-  return total() - before;
+  let ran = 0;
+  runsById.forEach((runs, id) => {
+    if (runs !== before.get(id)) ran++;
+  });
+  return ran;
+}
+
+/** Later frames with no writes: runs the mappers that asked for another one. */
+export function runMapperPass(frames: number) {
+  const run = (globalThis as unknown as { __mapperRun: () => void }).__mapperRun;
+  for (let i = 0; i < frames; i++) run();
 }

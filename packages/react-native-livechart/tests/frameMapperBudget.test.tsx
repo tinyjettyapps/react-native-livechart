@@ -1,17 +1,23 @@
-import { render } from "@testing-library/react-native";
+import { render, renderHook } from "@testing-library/react-native";
 import React from "react";
 import { makeMutable } from "react-native-reanimated";
+import { CrosshairOverlay } from "../src/components/CrosshairOverlay";
+import { LoadingOverlay } from "../src/components/LoadingOverlay";
 import { XAxisOverlay } from "../src/components/XAxisOverlay";
 import { YAxisOverlay } from "../src/components/YAxisOverlay";
 import { X_AXIS_LABEL_OFFSET_Y } from "../src/constants";
 import type { EngineState } from "../src/core/useLiveChartEngine";
 import { DEFAULT_PADDING } from "../src/draw/line";
+import type { TooltipLayout } from "../src/hooks/crosshairShared";
 import type { LabelSlot } from "../src/hooks/useLabelSlots";
+import { useXAxis } from "../src/hooks/useXAxis";
+import { useYAxis } from "../src/hooks/useYAxis";
 import { resolveTheme } from "../src/theme";
 import {
   installMapperRegistry,
   mapperCount,
   mapperRunsDuring,
+  runMapperPass,
 } from "./support/mapperRuns";
 
 // How many Reanimated mappers a frame runs, with the real mapper registry. Each
@@ -40,6 +46,8 @@ function makeEngine(): EngineState {
     displayMin: makeMutable(0),
     displayMax: makeMutable(1),
     displayWindow: makeMutable(60),
+    timeWindow: makeMutable(60),
+    displayValue: makeMutable(0.5),
   } as unknown as EngineState;
 }
 
@@ -102,5 +110,99 @@ describe("axis labels", () => {
     ).toBe(5);
     expect(changed).toHaveBeenCalledTimes(1);
     expect(mockSlots[0].y.get()).toBe(40 + 3.6);
+  });
+});
+
+describe("overlays that a frame doesn't move", () => {
+  // Everything the engine publishes in a frame except the canvas size.
+  const publish = (engine: EngineState) => () => {
+    engine.timestamp.set(engine.timestamp.get() + 1);
+    engine.displayValue.set(engine.displayValue.get() + 0.01);
+    engine.displayMax.set(engine.displayMax.get() + 0.01);
+  };
+
+  it("leaves the hidden loading shell alone", async () => {
+    const engine = makeEngine();
+    await render(
+      <LoadingOverlay
+        engine={engine}
+        padding={DEFAULT_PADDING}
+        palette={palette}
+        font={font}
+        morphT={makeMutable(1)}
+        isLoading={makeMutable<boolean>(false)}
+        isEmpty={makeMutable<boolean>(false)}
+        emptyText="No data"
+        strokeWidth={2}
+        isStatic
+      />,
+    );
+    expect(mapperCount()).toBeGreaterThan(0);
+    expect(mapperRunsDuring(publish(engine))).toBe(0);
+    // Its layout still follows the canvas.
+    expect(mapperRunsDuring(() => engine.canvasWidth.set(500))).toBeGreaterThan(0);
+  });
+
+  it("leaves the hidden crosshair's lines alone", async () => {
+    const engine = makeEngine();
+    await render(
+      <CrosshairOverlay
+        scrubX={makeMutable(-1)}
+        crosshairOpacity={makeMutable(0)}
+        tooltipLayout={makeMutable({} as TooltipLayout)}
+        scrubActive={makeMutable<boolean>(false)}
+        engine={engine}
+        padding={DEFAULT_PADDING}
+        palette={palette}
+        font={font}
+        showTooltip={false}
+      />,
+    );
+    expect(mapperCount()).toBeGreaterThan(0);
+    expect(mapperRunsDuring(publish(engine))).toBe(0);
+  });
+});
+
+describe("axis entries", () => {
+  it("rebuilds the price axis for the range, not the clock or the live value", async () => {
+    const engine = makeEngine();
+    await renderHook(() =>
+      useYAxis(engine, DEFAULT_PADDING, (v) => v.toFixed(2), font),
+    );
+    runMapperPass(100);
+    expect(mapperRunsDuring(() => engine.timestamp.set(1001))).toBe(0);
+    expect(mapperRunsDuring(() => engine.displayValue.set(0.6))).toBe(0);
+    expect(mapperRunsDuring(() => engine.displayMax.set(1.1))).toBe(1);
+  });
+
+  it("rebuilds the time axis for the clock, not the range or the live value", async () => {
+    const engine = makeEngine();
+    await renderHook(() =>
+      useXAxis(engine, DEFAULT_PADDING, (t) => String(t), font),
+    );
+    runMapperPass(100);
+    expect(mapperRunsDuring(() => engine.displayMax.set(1.1))).toBe(0);
+    expect(mapperRunsDuring(() => engine.displayValue.set(0.6))).toBe(0);
+    expect(mapperRunsDuring(() => engine.timestamp.set(1001))).toBe(1);
+  });
+
+  it("finishes a price label's fade after the engine stops publishing", async () => {
+    const engine = makeEngine();
+    const { result } = await renderHook(() =>
+      useYAxis(engine, DEFAULT_PADDING, (v) => v.toFixed(2), font),
+    );
+    const alphas = () =>
+      result.current.yAxisEntries.get().map((entry) => entry.alpha);
+    runMapperPass(100);
+    const settledBefore = alphas();
+    engine.displayMax.set(3);
+    const started = alphas();
+    runMapperPass(100);
+    const settled = alphas();
+    expect(settled).not.toEqual(started);
+    expect(settledBefore).not.toEqual(settled);
+    // Settled: another pass changes nothing.
+    expect(mapperRunsDuring(() => runMapperPass(1))).toBe(0);
+    expect(alphas()).toEqual(settled);
   });
 });

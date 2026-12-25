@@ -1,6 +1,5 @@
 import { Group, LinearGradient, Rect, vec } from "@shopify/react-native-skia";
 
-import { useDerivedValue } from "react-native-reanimated";
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import { parseColorRgba } from "../theme";
 
@@ -21,7 +20,8 @@ export function LeftEdgeFade({
   opaqueBackgroundRgb?: [number, number, number];
 }) {
   const rectWidth = paddingLeft + fadeWidth;
-  const height = useDerivedValue(() => engine.canvasHeight.value);
+  // The rect is as tall as the canvas; nothing else in the engine moves it.
+  const { canvasHeight: height } = engine;
 
   const gStart = vec(paddingLeft, 0);
   const gEnd = vec(paddingLeft + fadeWidth, 0);

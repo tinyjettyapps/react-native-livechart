@@ -120,11 +120,13 @@ export function YAxisOverlay({
   const gridIntervals = gridStyle?.intervals ?? [];
   const gridOpacity = gridStyle?.opacity ?? 1;
   const gridBuilder = usePathBuilder();
+  // Captured one by one: a worklet that captures `engine` subscribes to all of it.
+  const { canvasWidth, canvasHeight } = engine;
 
   const rightAnchoredColumn = useDerivedValue(() => {
     if (side === "left" || labelRightMargin === undefined) return null;
     return rightAnchoredYAxisColumnLayout(
-      engine.canvasWidth.get(),
+      canvasWidth.get(),
       entries.get(),
       font,
       labelRightMargin,
@@ -136,7 +138,7 @@ export function YAxisOverlay({
     const b = gridBuilder.value;
     if (variant === "labels") return b.detach();
     const items = entries.get();
-    const w = engine.canvasWidth.get();
+    const w = canvasWidth.get();
     const lineX2 = rightAnchoredColumn.get()?.gridEndX ?? w - padding.right;
     for (let i = 0; i < items.length; i++) {
       b.moveTo(padding.left, items[i].y);
@@ -151,7 +153,7 @@ export function YAxisOverlay({
   const labelEntries = useDerivedValue(() => {
     if (variant === "grid") return [];
     const items = entries.get();
-    const w = engine.canvasWidth.get();
+    const w = canvasWidth.get();
     const fm = font.getMetrics();
     const baselineOffset = (fm.ascent + fm.descent) / 2;
     const columnX = rightAnchoredColumn.get()?.labelX;
@@ -215,7 +217,7 @@ export function YAxisOverlay({
   useAnimatedReaction(
     () => {
       const plotHeight =
-        engine.canvasHeight.get() - padding.top - padding.bottom;
+        canvasHeight.get() - padding.top - padding.bottom;
       const settledMax = Math.floor(plotHeight / (minGap / 2)) + 1;
       return Math.min(labelEntries.get().length, settledMax);
     },
