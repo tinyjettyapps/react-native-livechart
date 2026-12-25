@@ -1929,7 +1929,7 @@ function useLiveChartController({
   // disable-while-scrolled, wrongly floating the y-axis on a later re-enable.
   // Worklets below capture these one by one: capturing `engine` subscribes them to
   // every value the engine publishes, so they would rerun on each frame.
-  const { canvasWidth, canvasHeight, viewEnd, liveEdge } = engine;
+  const { canvasWidth, canvasHeight, viewEnd } = engine;
   useAnimatedReaction(
     () => viewEnd.value != null,
     /* istanbul ignore next -- Reanimated reaction; state mirrored on the JS thread, not exercised under Jest */
@@ -2279,7 +2279,9 @@ function useLiveChartController({
   // retained point (line or candle). See `timeScroll` for the gesture model.
   const scrollMinTime = useDerivedValue(() => {
     const src = isCandle ? candlesEngine.get() : lineEngineData.get();
-    return src.length > 0 ? src[0].time : liveEdge.get();
+    // Captures `engine` on purpose: an in-place `data.modify` doesn't notify
+    // `lineEngineData`, whose reference stays the same, so follow every frame.
+    return src.length > 0 ? src[0].time : engine.liveEdge.get();
   });
   const clearCrosshair = useCallback(() => {
     "worklet";

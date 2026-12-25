@@ -1,6 +1,6 @@
 import { act, render } from "@testing-library/react-native";
 import React from "react";
-import { makeMutable } from "react-native-reanimated";
+import { makeMutable, type SharedValue } from "react-native-reanimated";
 import { LiveChart } from "../src/components/LiveChart";
 import type { SingleEngineState } from "../src/core/useLiveChartEngine";
 import type { LiveChartProps } from "../src/types";
@@ -14,6 +14,17 @@ import {
 // a phone each run is interpreted JS on the UI thread, every frame, per chart.
 // Lower a ceiling when a change earns it; question a change that needs it raised.
 let mockEngine: SingleEngineState;
+let mockScrollMinTime: SharedValue<number>;
+jest.mock("../src/hooks/usePanScroll", () => {
+  const actual = jest.requireActual("../src/hooks/usePanScroll");
+  return {
+    ...actual,
+    usePanScroll: (options: { minTime: SharedValue<number> }) => {
+      mockScrollMinTime = options.minTime;
+      return actual.usePanScroll(options);
+    },
+  };
+});
 jest.mock("../src/core/useLiveChartEngine", () => {
   const actual = jest.requireActual("../src/core/useLiveChartEngine");
   return {
@@ -59,8 +70,8 @@ function runsPerPublish() {
 it("runs nothing for thresholds, reference lines or scrub options a chart doesn't use", async () => {
   await mount();
   const { clock, value, range } = runsPerPublish();
-  expect(clock).toBeLessThanOrEqual(28);
-  expect(value).toBeLessThanOrEqual(30);
+  expect(clock).toBeLessThanOrEqual(29);
+  expect(value).toBeLessThanOrEqual(31);
   expect(range).toBeLessThanOrEqual(34);
 });
 
@@ -73,4 +84,18 @@ it("connects a threshold that is turned on later", async () => {
   await update({});
   await act(async () => runMapperPass(5));
   expect(runsPerPublish().range).toBe(off.range);
+});
+
+it("sees history trimmed in place on the next value step, with the clock held", async () => {
+  // `data.modify` keeps the array, so the engine's own `data` notifies nobody.
+  const history = makeMutable(points.slice());
+  await mount({ data: history });
+  expect(mockScrollMinTime.get()).toBe(950);
+  history.modify((current) => {
+    "worklet";
+    current.splice(0, 10);
+    return current;
+  });
+  mockEngine.displayValue.set(11);
+  expect(mockScrollMinTime.get()).toBe(960);
 });
