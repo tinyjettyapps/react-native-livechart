@@ -269,8 +269,8 @@ export function useChartPaths(
           heights: new Array<number>(Math.ceil(engine.canvasWidth.get() / dotSamplePitch)).fill(bottom),
         }
       : undefined;
-    if (!bandOnly || band)
-      buildLineFillPaths(
+    if (!bandOnly || band) {
+      const linePath = buildLineFillPaths(
         line,
         fill,
         band,
@@ -286,9 +286,10 @@ export function useChartPaths(
         bandOnly,
         dotColumns,
       );
+      if (linePath) cache.lineOutput = linePath;
+    }
     if (!bandOnly) {
       cache.dotHeights = dotColumns?.heights;
-      cache.lineOutput = line.detach();
       cache.fillOutput = fill.detach();
     }
     cache.lastPts = pts;
