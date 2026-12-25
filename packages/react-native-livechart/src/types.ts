@@ -1677,7 +1677,9 @@ export interface Marker {
   icon?: string;
   /**
    * Image icon drawn centered at the marker (e.g. from Skia `useImage`). Takes
-   * precedence over `icon` and the built-in `kind` shape.
+   * precedence over `icon` and the built-in `kind` shape. Skia images carry no
+   * identity the UI thread can compare, so to swap in a different image with the
+   * same pixel size, give the marker a new `id` too.
    */
   image?: SkImage;
   /**

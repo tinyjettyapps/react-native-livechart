@@ -6,6 +6,7 @@ import {
   groupCountTextWidth,
   groupGlyphSig,
   isConnectorMarker,
+  isSameAtlasInput,
   markerAppearanceSig,
 } from "../../src/draw/markerAtlas";
 import { resolveTheme } from "../../src/theme";
@@ -177,5 +178,31 @@ describe("groupCountTextWidth", () => {
     expect(spaced.cells[groupBgSig("#16a34a")].w).toBeGreaterThan(
       plain.cells[groupBgSig("#16a34a")].w,
     );
+  });
+});
+
+describe("isSameAtlasInput", () => {
+  const trade = (id: string, extra: Partial<Marker> = {}): Marker => ({
+    id, time: 1, kind: "trade", ...extra,
+  });
+  const image = { width: () => 20, height: () => 20 } as never;
+
+  it("reuses the texture for new markers that look the same", () => {
+    expect(isSameAtlasInput([trade("a")], [trade("a"), trade("b", { time: 2 })])).toBe(true);
+    expect(isSameAtlasInput([trade("a", { image })], [trade("a", { image, time: 2 })])).toBe(true);
+    expect(
+      isSameAtlasInput([trade("a")], [trade("a"), { id: "g", time: 1, kind: "graduation" }]),
+    ).toBe(true);
+  });
+
+  it.each<[string, Partial<Marker>, Partial<Marker>]>([
+    ["pill", { icon: "B" }, { icon: "B", pill: true }],
+    ["color", {}, { color: "#fff" }],
+    ["size", {}, { size: 30 }],
+    ["kind", {}, { kind: "winner" }],
+    ["a replaced image", { image }, { image: { ...(image as object) } as never }],
+    ["an image marker's badge color", { image }, { image, color: "#fff" }],
+  ])("rebuilds for a different %s", (_name, before, after) => {
+    expect(isSameAtlasInput([trade("a", before)], [trade("a", after)])).toBe(false);
   });
 });

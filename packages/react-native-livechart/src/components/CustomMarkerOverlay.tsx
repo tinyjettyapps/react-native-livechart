@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { StyleSheet, View, type LayoutChangeEvent } from "react-native";
 import Animated, {
   useAnimatedReaction,
@@ -145,9 +145,9 @@ export function CustomMarkerOverlay({
   // to JS so `renderMarker`'s ctx can reflect grouping without a per-frame bridge.
   const [groupState, setGroupState] = useState<GroupState>({});
 
-  const pull = () => {
+  const pull = useCallback(() => {
     setSnapshot(markers.get().slice());
-  };
+  }, [markers]);
 
   useAnimatedReaction(
     () => markersSignature(markers.get()),

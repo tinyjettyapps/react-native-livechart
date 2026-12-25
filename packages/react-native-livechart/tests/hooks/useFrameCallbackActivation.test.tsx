@@ -169,39 +169,17 @@ describe("dynamic useFrameCallback activation", () => {
     expect(handle.isActive).toBe(true);
   });
 
-  it("starts and stops marker projection", async () => {
-    const { rerender } = await renderHook(
-      ({ enabled }: { enabled: boolean }) => {
-        const data = useSharedValue([{ time: 1_700_000_000, value: 50 }]);
-        const value = useSharedValue(50);
-        const markers = useSharedValue<Marker[]>([]);
-        const engine = useLiveChartEngine({
-          data,
-          value,
-          timeWindow: 30,
-          smoothing: 0.08,
-        });
-        return useMarkers(
-          engine,
-          DEFAULT_PADDING,
-          markers,
-          true,
-          16,
-          undefined,
-          undefined,
-          engine.data,
-          enabled,
-        );
-      },
-      { initialProps: { enabled: false } },
-    );
-
-    const markerHandle = mockFrameHandles.at(-1)!;
-    expect(markerHandle.isActive).toBe(false);
-    await rerender({ enabled: true });
-    expect(markerHandle.isActive).toBe(true);
-    await rerender({ enabled: false });
-    expect(markerHandle.isActive).toBe(false);
+  it("registers no frame callback for markers", async () => {
+    const engine = {
+      displayMin: { value: 0 }, displayMax: { value: 100 },
+      displayWindow: { value: 30 }, timestamp: { value: 1000 },
+      canvasWidth: { value: 400 }, canvasHeight: { value: 300 },
+    } as unknown as Parameters<typeof useMarkers>[0];
+    await renderHook(() => {
+      const markers = useSharedValue<Marker[]>([]);
+      return useMarkers(engine, DEFAULT_PADDING, markers, true, 16);
+    });
+    expect(mockFrameHandles).toHaveLength(0);
   });
 
   it("starts and stops the trade-stream ticker", async () => {

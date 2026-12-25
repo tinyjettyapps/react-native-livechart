@@ -152,7 +152,7 @@ interface Marker {
   value?: number;      // absolute y (takes precedence over seriesId)
   color?: string;
   icon?: string;       // text/emoji glyph override
-  image?: SkImage;     // image glyph override
+  image?: SkImage;     // image glyph override; to swap in one of the same pixel size, change `id` too
   pill?: boolean;      // draw the icon in a filled circular badge
   size?: number;       // default 16
   side?: "above" | "below" | "center"; // sit off the anchor (default "center")

@@ -2131,9 +2131,8 @@ function useLiveChartController({
     timeScroll,
     timeScrollEnabled,
   ]);
-  // `projected` is used internally by the hit-test gesture; the overlay
-  // self-projects, so we only need the gesture + hit-test here. Built BEFORE
-  // `useCrosshair` so the scrub-action tap can defer to a marker under the finger.
+  // Built BEFORE `useCrosshair` so the scrub-action tap can defer to a marker
+  // under the finger.
   const { tapGesture: markerTapGesture, hitTest: markerHitTest } = useMarkers(
     engine,
     effectivePadding,
@@ -2143,11 +2142,8 @@ function useLiveChartController({
     onMarkerPress,
     undefined, // seriesSV — single-series has none
     engine.data, // anchor value-less markers to the line
-    !isStatic, // static: no marker-projection loop
     lineIsLinear, // match marker anchoring to the rendered curve
     markerClusterCfg, // co-located marker stacking / collapse
-    isFrameLoopActive,
-    autoSleep,
   );
 
   // Pressable reference-line badges (working orders / alerts). Built before
@@ -3623,19 +3619,18 @@ function ChartStack({
       )}
 
       {markersActive && (
-        <Group opacity={markerGroupOpacity}>
-          <MarkerOverlay
-            markers={markersSV}
-            engine={engine}
-            padding={effectivePadding}
-            palette={palette}
-            font={skiaFont}
-            lineData={engine.data}
-            lineLinear={lineIsLinear}
-            renderMarker={renderMarker}
-            cluster={markerClusterCfg}
-          />
-        </Group>
+        <MarkerOverlay
+          opacity={markerGroupOpacity}
+          markers={markersSV}
+          engine={engine}
+          padding={effectivePadding}
+          palette={palette}
+          font={skiaFont}
+          lineData={engine.data}
+          lineLinear={lineIsLinear}
+          renderMarker={renderMarker}
+          cluster={markerClusterCfg}
+        />
       )}
 
       {/* Threshold label badge — on top of the line/dot/markers so it's never

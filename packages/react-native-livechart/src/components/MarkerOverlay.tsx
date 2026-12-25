@@ -1,13 +1,15 @@
 import {
-  Atlas,
   Group,
   Path,
+  Picture,
   Skia,
   type SkFont,
+  type SkPicture,
+  type SkPictureRecorder,
   type SkRect,
   type SkRSXform,
 } from "@shopify/react-native-skia";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { PixelRatio } from "react-native";
 import {
   useDerivedValue,
@@ -28,6 +30,7 @@ import {
   groupCountTextWidth,
   groupGlyphSig,
   isConnectorMarker,
+  isSameAtlasInput,
   markerAppearanceSig,
   type AtlasCell,
   type MarkerAtlasPalette,
@@ -53,6 +56,33 @@ import type {
 
 const OFF = -9999;
 
+/** One frame of atlas blits. RSXforms are pooled: the picture copies them. */
+interface SpriteBatch {
+  pool: SkRSXform[];
+  transforms: SkRSXform[];
+  sprites: SkRect[];
+}
+
+function pushSprite(
+  batch: SpriteBatch,
+  rect: SkRect,
+  scale: number,
+  x: number,
+  y: number,
+): void {
+  "worklet";
+  const i = batch.sprites.length;
+  if (i < batch.pool.length) batch.pool[i].set(scale, 0, x, y);
+  else batch.pool.push(Skia.RSXform(scale, 0, x, y));
+  batch.transforms.push(batch.pool[i]);
+  batch.sprites.push(rect);
+}
+
+function emptyPicture(recorder: SkPictureRecorder): SkPicture {
+  recorder.beginRecording();
+  return recorder.finishRecordingAsPicture();
+}
+
 /** Size of the `showGroupCount` corner badge relative to a full count badge. */
 const GROUP_CORNER_SCALE = 0.62;
 /** How far the corner count badge sits toward the glyph's top-right corner
@@ -65,13 +95,12 @@ const GROUP_CORNER_INSET = 0.82;
  * size as the default group badge, shrunk in a glyph's corner for `showGroupCount`.
  *
  * A **module-level** worklet (not a closure inside the per-frame derived value):
- * the `transforms` / `sprites` arrays are passed in by reference so the pushes land
- * on the real per-frame lists. A nested `"worklet"` closure would capture them by
+ * the batch is passed in by reference so the pushes land on the real per-frame
+ * lists. A nested `"worklet"` closure would capture them by
  * serialized copy, so its pushes would be silently dropped and the badge never drawn.
  */
 function pushGroupCountBadge(
-  transforms: SkRSXform[],
-  sprites: SkRect[],
+  batch: SpriteBatch,
   cells: Record<string, AtlasCell>,
   digitWidths: Record<string, number>,
   invScale: number,
@@ -86,15 +115,7 @@ function pushGroupCountBadge(
   const text = groupCountText(count);
   const bg = cells[groupBgSig(repColor)];
   if (bg) {
-    transforms.push(
-      Skia.RSXform(
-        invScale * mul,
-        0,
-        cx - (bg.w * mul) / 2,
-        cy - (bg.h * mul) / 2,
-      ),
-    );
-    sprites.push(bg.rect);
+    pushSprite(batch, bg.rect, invScale * mul, cx - (bg.w * mul) / 2, cy - (bg.h * mul) / 2);
   }
   // Lay digits out proportionally (each by its own ink width), centered. The
   // configurable spacing is applied between glyph ink bounds, not inferred from
@@ -107,15 +128,13 @@ function pushGroupCountBadge(
     const gc = cells[groupGlyphSig(text[c])];
     if (gc) {
       const gcx = dx + w / 2;
-      transforms.push(
-        Skia.RSXform(
-          invScale * S * mul,
-          0,
-          gcx - (gc.w * S * mul) / 2,
-          cy - (gc.h * S * mul) / 2,
-        ),
+      pushSprite(
+        batch,
+        gc.rect,
+        invScale * S * mul,
+        gcx - (gc.w * S * mul) / 2,
+        cy - (gc.h * S * mul) / 2,
       );
-      sprites.push(gc.rect);
     }
     dx += w + letterSpacing * mul;
   }
@@ -225,8 +244,8 @@ function ConnectorGlyph({
  *
  * Every "stamp" glyph (icon, pill, image, and the trade/winner/boost shapes) is
  * pre-rasterized once per distinct appearance into a single packed atlas image,
- * then drawn each frame with ONE `drawAtlas` call driven by a single worklet —
- * so per-frame UI-thread cost is O(1) mappers + one draw, not O(markers × ~9
+ * then drawn each frame with ONE `drawAtlas` call recorded by a single worklet —
+ * so per-frame UI-thread cost is one mapper + one draw, not O(markers × ~9
  * derived values + N Skia subtrees). Axis-anchored kinds (graduation/clawback)
  * fall back to `ConnectorGlyph`.
  *
@@ -252,6 +271,9 @@ type MarkerOverlayProps = {
   renderMarker?: (marker: Marker, ctx: MarkerRenderContext) => unknown;
   /** Collision config; `"stacked"` fans/collapses co-located markers. */
   cluster: ResolvedMarkerCluster;
+  /** Fades every glyph. A picture ignores the opacity of an enclosing `Group`,
+   *  so pass it here instead of wrapping the overlay. */
+  opacity?: SharedValue<number>;
 };
 
 function useMarkerOverlayModel({
@@ -265,6 +287,7 @@ function useMarkerOverlayModel({
   lineLinear,
   renderMarker,
   cluster,
+  opacity,
 }: MarkerOverlayProps) {
   // Seed from the current markers at mount; the reaction below keeps it in sync.
   const [snapshot, setSnapshot] = useState<Marker[]>(() =>
@@ -273,9 +296,9 @@ function useMarkerOverlayModel({
 
   // Read the `markers` prop from closure rather than a SharedValue passed
   // through `scheduleOnRN` (which loses `.get()`); mirrors the data model.
-  const pull = () => {
+  const pull = useCallback(() => {
     setSnapshot(markers.get().slice());
-  };
+  }, [markers]);
 
   useAnimatedReaction(
     () => markersSignature(markers.get()),
@@ -372,10 +395,18 @@ function useMarkerOverlayModel({
       groupBadgeLetterSpacing,
     ],
   );
+  // Re-rasterize only when a new appearance shows up, not for every new marker:
+  // a stream of same-looking trades keeps one texture.
+  const drawn = useMemo(
+    () => snapshot.filter((m) => !customIds[m.id]),
+    [snapshot, customIds],
+  );
+  const [atlasMarkers, setAtlasMarkers] = useState(drawn);
+  if (!isSameAtlasInput(atlasMarkers, drawn)) setAtlasMarkers(drawn);
   const atlas = useMemo(
     () =>
       buildMarkerAtlas(
-        snapshot.filter((m) => !customIds[m.id]),
+        atlasMarkers,
         atlasPalette,
         font,
         dpr,
@@ -383,8 +414,7 @@ function useMarkerOverlayModel({
         atlasGroupBadge,
       ),
     [
-      snapshot,
-      customIds,
+      atlasMarkers,
       atlasPalette,
       font,
       dpr,
@@ -399,37 +429,33 @@ function useMarkerOverlayModel({
   // to its logical on-canvas size in the per-frame blit.
   const invScale = 1 / atlas.scale;
 
-  // One pooled, ping-ponged projection buffer reused every frame (no per-frame
-  // array allocation for the projection itself).
-  const projRef = useRef<{
-    a: ProjectedMarker[];
-    b: ProjectedMarker[];
-    tick: boolean;
-  } | null>(null);
-  if (projRef.current === null) {
-    projRef.current = { a: [], b: [], tick: false };
+  const projRef = useRef<ProjectedMarker[] | null>(null);
+  if (projRef.current === null) projRef.current = [];
+  const batchRef = useRef<SpriteBatch | null>(null);
+  if (batchRef.current === null) {
+    batchRef.current = { pool: [], transforms: [], sprites: [] };
   }
-  const atlasFrameRef = useRef<{
-    a: { transforms: SkRSXform[]; sprites: SkRect[] };
-    b: { transforms: SkRSXform[]; sprites: SkRect[] };
-    tick: boolean;
-  } | null>(null);
-  if (atlasFrameRef.current === null) {
-    atlasFrameRef.current = {
-      a: { transforms: [], sprites: [] },
-      b: { transforms: [], sprites: [] },
-      tick: false,
-    };
-  }
+  // One recorder for the overlay's lifetime: Skia reports each as 1 MB of memory
+  // pressure, so one per frame would keep the garbage collector running.
+  const recorder = useMemo(() => Skia.PictureRecorder(), []);
+  const nothing = useMemo(() => emptyPicture(recorder), [recorder]);
+  const paint = useMemo(() => {
+    const p = Skia.Paint();
+    p.setAntiAlias(true);
+    return p;
+  }, []);
 
-  // Single per-frame worklet: project all markers, then emit a transform +
-  // source rect for each visible atlas marker. Three mappers total regardless
-  // of marker count (this + the two thin readers below).
-  const atlasData = useDerivedValue(() => {
+  // Single per-frame worklet: project all markers, then record one `drawAtlas`.
+  // Skia reads each animated prop separately, and a UI frame can land between
+  // two reads while React re-records the canvas. Separate `transforms` and
+  // `sprites` props could then differ in length, which native Skia treats as
+  // fatal, and a rebuilt texture could be paired with the previous source rects.
+  // One picture carries the texture, rects, and transforms of a single frame.
+  const picture = useDerivedValue(() => {
+    const alpha = opacity ? opacity.get() : 1;
+    if (!atlasImage || alpha <= 0) return nothing;
     const ms = markers.get();
-    const proj = projRef.current!;
-    proj.tick = !proj.tick;
-    const buf = proj.tick ? proj.a : proj.b;
+    const buf = projRef.current!;
     projectMarkers(ms, buf, {
       canvasWidth: engine.canvasWidth.get(),
       canvasHeight: engine.canvasHeight.get(),
@@ -453,13 +479,9 @@ function useMarkerOverlayModel({
       minY: 0,
       maxY: engine.canvasHeight.get(),
     });
-    const atlasFrames = atlasFrameRef.current!;
-    atlasFrames.tick = !atlasFrames.tick;
-    const frame = atlasFrames.tick ? atlasFrames.a : atlasFrames.b;
-    const transforms = frame.transforms;
-    const sprites = frame.sprites;
-    transforms.length = 0;
-    sprites.length = 0;
+    const batch = batchRef.current!;
+    batch.transforms.length = 0;
+    batch.sprites.length = 0;
     for (let i = 0; i < ms.length; i++) {
       const pt = buf[i];
       // Collapsed-cluster members fold into their representative's badge.
@@ -484,19 +506,16 @@ function useMarkerOverlayModel({
               ? cells[markerAppearanceSig(m)]
               : undefined;
         if (glyphCell) {
-          transforms.push(
-            Skia.RSXform(
-              invScale,
-              0,
-              pt.x - glyphCell.w / 2,
-              pt.y - glyphCell.h / 2,
-            ),
+          pushSprite(
+            batch,
+            glyphCell.rect,
+            invScale,
+            pt.x - glyphCell.w / 2,
+            pt.y - glyphCell.h / 2,
           );
-          sprites.push(glyphCell.rect);
           if (cluster.showGroupCount) {
             pushGroupCountBadge(
-              transforms,
-              sprites,
+              batch,
               cells,
               digitWidths,
               invScale,
@@ -513,8 +532,7 @@ function useMarkerOverlayModel({
         // Default — or fall back here when a non-count badge has no baked cell
         // (e.g. an empty group-badge config): the round count badge.
         pushGroupCountBadge(
-          transforms,
-          sprites,
+          batch,
           cells,
           digitWidths,
           invScale,
@@ -531,13 +549,20 @@ function useMarkerOverlayModel({
       if (!cell) continue;
       // Center the cell on the projected point. The cell's source rect is in
       // device pixels, so scale by 1/dpr to land it at its logical size.
-      transforms.push(
-        Skia.RSXform(invScale, 0, pt.x - cell.w / 2, pt.y - cell.h / 2),
-      );
-      sprites.push(cell.rect);
+      pushSprite(batch, cell.rect, invScale, pt.x - cell.w / 2, pt.y - cell.h / 2);
     }
-    return frame;
+    if (batch.sprites.length === 0) return nothing;
+    paint.setAlphaf(alpha);
+    recorder
+      .beginRecording()
+      .drawAtlas(atlasImage, batch.sprites, batch.transforms, paint);
+    return recorder.finishRecordingAsPicture();
   }, [
+    atlasImage,
+    recorder,
+    nothing,
+    paint,
+    opacity,
     cells,
     customIds,
     invScale,
@@ -551,44 +576,39 @@ function useMarkerOverlayModel({
     lineLinear,
     cluster,
   ]);
-  const transforms = useDerivedValue(
-    () => atlasData.get().transforms,
-    [atlasData],
-  );
-  const sprites = useDerivedValue(() => atlasData.get().sprites, [atlasData]);
-
   const axisY = useDerivedValue(
     () => engine.canvasHeight.get() - padding.bottom,
   );
 
   const connectors = snapshot.filter(isConnectorMarker);
 
-  return { atlasImage, sprites, transforms, connectors, axisY };
+  return { picture, connectors, axisY };
 }
 
 export function MarkerOverlay(props: MarkerOverlayProps) {
-  const { engine, padding, palette, series, lineData, lineLinear } = props;
-  const { atlasImage, sprites, transforms, connectors, axisY } =
-    useMarkerOverlayModel(props);
+  const { engine, padding, palette, series, lineData, lineLinear, opacity } = props;
+  const { picture, connectors, axisY } = useMarkerOverlayModel(props);
   return (
     <Group>
-      {atlasImage && (
-        <Atlas image={atlasImage} sprites={sprites} transforms={transforms} />
+      <Picture picture={picture} />
+      {connectors.length > 0 && (
+        <Group opacity={opacity ?? 1}>
+          {connectors.map((m) => (
+            <ConnectorGlyph
+              key={m.id}
+              marker={m}
+              markers={props.markers}
+              color={m.color ?? defaultMarkerColor(m.kind, palette)}
+              engine={engine}
+              padding={padding}
+              seriesSV={series}
+              lineDataSV={lineData}
+              lineLinear={lineLinear}
+              axisY={axisY}
+            />
+          ))}
+        </Group>
       )}
-      {connectors.map((m) => (
-        <ConnectorGlyph
-          key={m.id}
-          marker={m}
-          markers={props.markers}
-          color={m.color ?? defaultMarkerColor(m.kind, palette)}
-          engine={engine}
-          padding={padding}
-          seriesSV={series}
-          lineDataSV={lineData}
-          lineLinear={lineLinear}
-          axisY={axisY}
-        />
-      ))}
     </Group>
   );
 }

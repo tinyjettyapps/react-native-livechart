@@ -697,8 +697,6 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
   // "[Worklets] Cannot copy value of type `PanGesture`" on worklets >=0.10.
   const crosshairScrubActive = crosshair.scrubActive;
 
-  // `projected` is used internally by the hit-test gesture; the overlay
-  // self-projects, so we only need the gesture here.
   const { tapGesture: markerTapGesture, hitTest: markerHitTest } = useMarkers(
     engine,
     effectivePadding,
@@ -708,7 +706,6 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     onMarkerPress,
     engine.series,
     undefined, // lineData — multi-series anchors by seriesId
-    true, // autostart
     false, // lineLinear — per-series curve handled in projection
     markerClusterCfg,
   );
@@ -1087,18 +1084,17 @@ function SeriesChartStack({ model }: { model: LiveChartSeriesModel }) {
       {degenCfg && <SeriesDegenLayer model={model} config={degenCfg} />}
 
       {markersActive && (
-        <Group opacity={markerGroupOpacity}>
-          <MarkerOverlay
-            markers={markersSV}
-            engine={engine}
-            padding={effectivePadding}
-            palette={palette}
-            font={skiaFont}
-            series={engine.series}
-            renderMarker={renderMarker}
-            cluster={markerClusterCfg}
-          />
-        </Group>
+        <MarkerOverlay
+          opacity={markerGroupOpacity}
+          markers={markersSV}
+          engine={engine}
+          padding={effectivePadding}
+          palette={palette}
+          font={skiaFont}
+          series={engine.series}
+          renderMarker={renderMarker}
+          cluster={markerClusterCfg}
+        />
       )}
 
       <LoadingOverlay

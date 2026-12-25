@@ -221,15 +221,19 @@ export function projectPoint(
   return target;
 }
 
-/** Stable signature over marker id / kind / color / icon / size / image-presence
- *  (snapshot sync, not per-tick). */
+/**
+ * Stable signature over everything the glyphs and `renderMarker`'s context are
+ * built from (snapshot sync, not per-tick). An image is represented by its pixel
+ * size: Skia images carry no id, and crossing runtimes re-wraps them, so object
+ * identity cannot tell a swapped image from the same one.
+ */
 export function markersSignature(markers: Marker[]): string {
   "worklet";
   let out = "";
   for (let i = 0; i < markers.length; i++) {
     if (i > 0) out += "\x1e";
     const m = markers[i];
-    out += `${m.id}\x1f${m.kind}\x1f${m.color ?? ""}\x1f${m.icon ?? ""}\x1f${m.size ?? ""}\x1f${m.image ? 1 : 0}`;
+    out += `${m.id}\x1f${m.kind}\x1f${m.color ?? ""}\x1f${m.icon ?? ""}\x1f${m.size ?? ""}\x1f${m.pill ? 1 : 0}\x1f${m.side ?? ""}\x1f${m.image ? `${m.image.width()}x${m.image.height()}` : ""}`;
   }
   return out;
 }

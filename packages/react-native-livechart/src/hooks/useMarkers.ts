@@ -1,11 +1,6 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo } from "react";
 import { Gesture } from "react-native-gesture-handler";
-import {
-  useAnimatedReaction,
-  useFrameCallback,
-  useSharedValue,
-  type SharedValue,
-} from "react-native-reanimated";
+import { useSharedValue, type SharedValue } from "react-native-reanimated";
 import { runOnJS } from "react-native-worklets";
 import type { MarkerEngineLayout } from "../core/useLiveChartEngine";
 import type { ChartPadding } from "../draw/line";
@@ -37,10 +32,13 @@ const ANCHORED_CLUSTER: ResolvedMarkerCluster = {
 };
 
 /**
- * Projects markers to screen positions each frame and builds a tap gesture that
- * hit-tests against them, firing `onMarkerPress` (or `null` on a miss). Applies
- * the {@link clusterMarkers} collision pass each frame so hit-testing matches the
- * drawn (stacked / collapsed) positions.
+ * Builds a tap gesture that hit-tests the markers and fires `onMarkerPress` (or
+ * `null` on a miss).
+ *
+ * Markers are projected when a touch asks, not every frame. The touch then sees
+ * the same markers and viewport the overlay draws from, so an index can never
+ * refer to an older list, and an idle chart does no marker work here. The
+ * {@link clusterMarkers} pass runs too, so hits match stacked / collapsed glyphs.
  */
 export function useMarkers(
   engine: MarkerEngineLayout,
@@ -51,140 +49,117 @@ export function useMarkers(
   onMarkerPress?: (event: MarkerPressEvent | null) => void,
   seriesSV?: SharedValue<SeriesConfig[]>,
   lineData?: SharedValue<LiveChartPoint[]>,
-  /** Static charts run no loops: register without starting. Default `true`. */
-  autostart = true,
   /** Single-series line is drawn linear (`line.curve === "linear"`) — anchor
    *  `lineData` markers on the straight chord rather than the spline. */
   lineLinear = false,
   /** Collision config; default `"anchored"` (no stacking). */
   cluster: ResolvedMarkerCluster = ANCHORED_CLUSTER,
-  /** Runtime gate shared with the chart engine. */
-  isFrameLoopActive?: SharedValue<boolean>,
-  /** Experimental input-driven projection instead of continuous frames; defaults to false. */
-  autoSleep = false,
 ): {
-  projected: SharedValue<ProjectedMarker[]>;
   tapGesture: ReturnType<typeof Gesture.Tap>;
-  /** Worklet hit-test: true when (x, y) lands on a projected marker. */
+  /** Worklet hit-test: true when (x, y) lands on a marker. */
   hitTest: (x: number, y: number) => boolean;
 } {
-  const projected = useSharedValue<ProjectedMarker[]>([]);
-  const cacheRef = useRef<{
-    a: ProjectedMarker[];
-    b: ProjectedMarker[];
-    tick: boolean;
-  } | null>(null);
-  if (cacheRef.current === null) {
-    cacheRef.current = { a: [] as ProjectedMarker[], b: [] as ProjectedMarker[], tick: false };
-  }
+  const emitPress = useLatestCallback((event: MarkerPressEvent | null) => {
+    onMarkerPress?.(event);
+  });
 
-  const emitPress = useLatestCallback(
-    /* istanbul ignore next -- invoked only from the UI-thread tap worklet */
-    (event: MarkerPressEvent | null) => {
-      onMarkerPress?.(event);
-    },
-  );
+  // Layout options go through a SharedValue so a layout change does not replace
+  // the gesture, which could be mid-touch.
+  const options = useSharedValue({ active, hitRadius, padding, lineLinear, cluster });
+  useLayoutEffect(() => {
+    options.set({ active, hitRadius, padding, lineLinear, cluster });
+  }, [options, active, hitRadius, padding, lineLinear, cluster]);
+  const {
+    canvasWidth,
+    canvasHeight,
+    timestamp,
+    tipTime,
+    displaySeriesValues,
+    smoothRecordedTail,
+    displayWindow,
+    displayMin,
+    displayMax,
+  } = engine;
 
-  const project =
-    /* istanbul ignore next -- worklet runs on UI thread, not in Jest */ () => {
+  const { tapGesture, hitTest } = useMemo(() => {
+    /** Project and cluster the current markers. Empty while inactive. */
+    const project = (): ProjectedMarker[] => {
       "worklet";
-      if (isFrameLoopActive?.get() === false) return;
-      const cache = cacheRef.current!;
-      if (!active) {
-        if (projected.get().length > 0) projected.set([]);
-        return;
-      }
-      cache.tick = !cache.tick;
-      const buf = cache.tick ? cache.a : cache.b;
-      projectMarkers(markers.get(), buf, {
-        canvasWidth: engine.canvasWidth.get(),
-        canvasHeight: engine.canvasHeight.get(),
+      const { active, padding, lineLinear, cluster } = options.get();
+      const buf: ProjectedMarker[] = [];
+      if (!active) return buf;
+      const ms = markers.get();
+      projectMarkers(ms, buf, {
+        canvasWidth: canvasWidth.get(),
+        canvasHeight: canvasHeight.get(),
         padTop: padding.top,
         padBottom: padding.bottom,
         padLeft: padding.left,
         padRight: padding.right,
-        timestamp: engine.timestamp.get(),
-        tipTime: engine.tipTime?.get(),
-        displaySeriesValues: engine.displaySeriesValues?.get(),
-        smoothRecordedTail: engine.smoothRecordedTail?.get(),
-        displayWindow: engine.displayWindow.get(),
-        displayMin: engine.displayMin.get(),
-        displayMax: engine.displayMax.get(),
+        timestamp: timestamp.get(),
+        tipTime: tipTime?.get(),
+        displaySeriesValues: displaySeriesValues?.get(),
+        smoothRecordedTail: smoothRecordedTail?.get(),
+        displayWindow: displayWindow.get(),
+        displayMin: displayMin.get(),
+        displayMax: displayMax.get(),
         series: seriesSV?.get(),
         lineData: lineData?.get(),
         lineLinear,
       });
-      clusterMarkers(markers.get(), buf, {
+      clusterMarkers(ms, buf, {
         config: cluster,
         minY: 0,
-        maxY: engine.canvasHeight.get(),
+        maxY: canvasHeight.get(),
       });
-      projected.set(buf);
+      return buf;
     };
-  const legacyActive = autostart && !autoSleep;
-  const markerFrameCallback = useFrameCallback(project, legacyActive);
-  useAnimatedReaction(
-    () => {
-      if (!autoSleep || !autostart) return null;
-      return [active, markers.get(), engine.canvasWidth.get(), engine.canvasHeight.get(),
-        engine.timestamp.get(), engine.tipTime?.get(), engine.displayWindow.get(), engine.displayMin.get(),
-        engine.displayMax.get(), engine.displaySeriesValues?.get(), engine.smoothRecordedTail?.get(), seriesSV?.get(), lineData?.get(), isFrameLoopActive?.get()];
-    },
-    (inputs) => {
-      if (inputs !== null) project();
-    },
-  );
-  useEffect(() => {
-    // Reanimated does not reactively apply later `autostart` values.
-    markerFrameCallback.setActive(legacyActive);
-  }, [legacyActive, markerFrameCallback]);
 
-  const { tapGesture, hitTest } = useMemo(() => {
-    const tapGesture = Gesture.Tap().onEnd(
-      /* istanbul ignore next -- gesture worklet runs on UI thread, not in Jest */ (
-        e,
-      ) => {
-        "worklet";
-        const proj = projected.get();
-        const idx = nearestMarkerIndex(proj, e.x, e.y, hitRadius);
-        if (idx < 0) {
-          runOnJS(emitPress)(null);
-          return;
-        }
-        const ms = markers.get();
-        const m = ms[idx];
-        const p = proj[idx];
-        const isGrouped = p.isGrouped;
+    const tapGesture = Gesture.Tap().onEnd((e) => {
+      "worklet";
+      const proj = project();
+      const idx = nearestMarkerIndex(proj, e.x, e.y, options.get().hitRadius);
+      if (idx < 0) {
+        runOnJS(emitPress)(null);
+        return;
+      }
+      const ms = markers.get();
+      const p = proj[idx];
+      const isGrouped = p.isGrouped;
+      runOnJS(emitPress)({
+        marker: ms[idx],
+        point: { x: p.x, y: p.y },
+        index: idx,
+        isGrouped,
         // Collapsed cluster: surface the whole bucket so the consumer can list it.
-        const members = isGrouped ? clusterMembers(ms, proj, idx) : undefined;
-        runOnJS(emitPress)({
-          marker: m,
-          point: { x: p.x, y: p.y },
-          index: idx,
-          isGrouped,
-          members,
-        });
-      },
-    );
+        members: isGrouped ? clusterMembers(ms, proj, idx) : undefined,
+      });
+    });
 
     // Lets a coexisting gesture (e.g. the scrub-action tap) defer to a marker
     // under the finger instead of acting on it.
-    const hitTest =
-      /* istanbul ignore next -- worklet, runs on the UI thread, not in Jest */ (
-        x: number,
-        y: number,
-      ) => {
-        "worklet";
-        return nearestMarkerIndex(projected.get(), x, y, hitRadius) >= 0;
-      };
+    const hitTest = (x: number, y: number) => {
+      "worklet";
+      return nearestMarkerIndex(project(), x, y, options.get().hitRadius) >= 0;
+    };
 
     return { tapGesture, hitTest };
   }, [
     emitPress,
-    hitRadius,
+    options,
     markers,
-    projected,
+    seriesSV,
+    lineData,
+    canvasWidth,
+    canvasHeight,
+    timestamp,
+    tipTime,
+    displaySeriesValues,
+    smoothRecordedTail,
+    displayWindow,
+    displayMin,
+    displayMax,
   ]);
 
-  return { projected, tapGesture, hitTest };
+  return { tapGesture, hitTest };
 }
