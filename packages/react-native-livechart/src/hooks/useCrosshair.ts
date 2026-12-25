@@ -442,6 +442,7 @@ export function useCrosshair(
         canvasHeight,
         padding.top,
         padding.bottom,
+        engine.isLog,
       );
       const layout = isCandleMode
         ? computeCandleTooltipLayout(
@@ -567,6 +568,7 @@ export function useCrosshair(
             canvasHeight,
             padding.top,
             padding.bottom,
+            lockEngine.isLog,
           ),
           padding.top,
           canvasHeight,
@@ -715,6 +717,7 @@ export function useCrosshair(
         reportEngine.canvasHeight.get(),
         padding.top,
         padding.bottom,
+        reportEngine.isLog,
       );
       let candleJson: string | null = null;
       if (isCandleMode) {
@@ -797,6 +800,7 @@ export function useCrosshair(
     canvasHeight: canvasHeightSV,
     displayMin: displayMinSV,
     displayMax: displayMaxSV,
+    isLog,
     timestamp: timestampSV,
     displayWindow: displayWindowSV,
   } = engine;
@@ -917,6 +921,7 @@ export function useCrosshair(
                 canvasHeightSV.get(),
                 padding.top,
                 padding.bottom,
+                isLog,
               );
               if (p !== null) lockPriceValue.set(p);
             }
@@ -973,6 +978,7 @@ export function useCrosshair(
                 canvasHeightSV.get(),
                 padding.top,
                 padding.bottom,
+                isLog,
               );
               if (p !== null) lockPriceValue.set(p);
             }
@@ -1132,6 +1138,7 @@ export function useCrosshair(
         canvasHeightSV.get(),
         padding.top,
         padding.bottom,
+        isLog,
       );
       if (placedPrice === null) return;
       lockPriceValue.set(placedPrice);
@@ -1183,6 +1190,7 @@ export function useCrosshair(
     dismissOnTapOutside,
     displayMaxSV,
     displayMinSV,
+    isLog,
     displayWindowSV,
     downAtMs,
     downX,

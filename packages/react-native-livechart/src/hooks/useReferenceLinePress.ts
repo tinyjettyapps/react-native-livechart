@@ -72,7 +72,7 @@ export function useReferenceLinePress(
     [lines, font, fontProp],
   );
   // With a tag stack the rects come from it, which already follows the engine.
-  const { canvasWidth, canvasHeight, displayMin, displayMax } = engineWhen(
+  const { canvasWidth, canvasHeight, displayMin, displayMax, isLog } = engineWhen(
     active && lines.length > 0 && !tagStack,
     engine,
   );
@@ -113,6 +113,9 @@ export function useReferenceLinePress(
         font,
         fonts[i].value,
         valueAxis,
+        undefined,
+        undefined,
+        isLog,
       );
       if (offAxisCustom?.[i] && layout.offAxis) {
         out.push([]);

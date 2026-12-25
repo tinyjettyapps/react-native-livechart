@@ -13,6 +13,7 @@ import {
 } from "../hooks/crosshairShared";
 import type { BadgeMetrics, LiveChartPalette } from "../types";
 import { ScrubActionOverlay } from "./ScrubActionOverlay";
+import { formatAxisPrice, type AxisUnits } from "../hooks/useAxisUnits";
 
 const SOLID: number[] = [];
 
@@ -20,7 +21,7 @@ const SOLID: number[] = [];
  * vertical guide and applies the same visible opacity to the whole crosshair. */
 export function FreeCrosshairOverlay({
   active, x, y, time, engine, padding, volumeBandHeight, side,
-  font, metrics, palette, scrub, formatValue, formatTime,
+  font, metrics, palette, scrub, formatValue, formatTime, axisUnits,
 }: {
   active: SharedValue<boolean>;
   x: SharedValue<number>;
@@ -36,21 +37,22 @@ export function FreeCrosshairOverlay({
   scrub: ResolvedScrubConfig;
   formatValue: (value: number) => string;
   formatTime: (time: number) => string;
+  axisUnits?: AxisUnits;
 }) {
-  const { canvasHeight, canvasWidth, displayMin, displayMax } = engine;
+  const { canvasHeight, canvasWidth, displayMin, displayMax, isLog } = engine;
   const { padX, padY, marginEdge } = metrics;
   const priceBadge = useDerivedValue(() => {
     const pointerY = y.get();
     if (!active.get() || pointerY < 0) return HIDDEN_ACTION_BADGE;
     const price = computeValueAtY(
       pointerY, displayMin.get(), displayMax.get(), canvasHeight.get(),
-      padding.top, padding.bottom,
+      padding.top, padding.bottom, isLog,
     );
     if (price === null) return HIDDEN_ACTION_BADGE;
     const width = canvasWidth.get();
     const plotEdge = side === "left" ? padding.left : width - padding.right;
     return computeActionBadgeLayout(
-      true, pointerY, formatValue(price), "", width, plotEdge,
+      true, pointerY, formatAxisPrice(price, formatValue, axisUnits), "", width, plotEdge,
       font, marginEdge, padX, padY, side,
     );
   });

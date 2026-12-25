@@ -30,6 +30,8 @@ export interface MultiSeriesEngineConfig {
   referenceValue?: number;
   referenceValues?: number[];
   nonNegative?: boolean;
+  /** Logarithmic price axis. */
+  isLog?: boolean;
   maxValue?: number;
   minRange?: number;
   /** Positive, finite live Y-range multiplier (1 = auto-fit); read each frame. */
@@ -96,6 +98,7 @@ export interface MultiEngineFrameRefs {
   referenceValue: FrameParameter<number | undefined>;
   referenceValues?: FrameParameter<number[] | undefined>;
   nonNegativeSV?: FrameParameter<boolean>;
+  isLogSV?: FrameParameter<boolean>;
   maxValueSV?: FrameParameter<number | undefined>;
   minRangeSV?: FrameParameter<number | undefined>;
   yRangeScaleSV?: SharedValue<number>;
@@ -290,6 +293,7 @@ export function applyLiveChartSeriesEngineFrame(
   input.referenceValue = sv.referenceValue.value;
   input.referenceValues = sv.referenceValues?.value;
   input.nonNegative = sv.nonNegativeSV?.value ?? false;
+  input.isLog = sv.isLogSV?.value ?? false;
   input.maxValue = sv.maxValueSV?.value;
   input.minRange = sv.minRangeSV?.value;
   input.yRangeScale = sv.yRangeScaleSV?.value ?? 1;
@@ -391,6 +395,7 @@ export function useLiveChartSeriesEngine(
   const referenceValue = { value: config.referenceValue };
   const referenceValues = { value: config.referenceValues };
   const nonNegativeSV = { value: config.nonNegative ?? false };
+  const isLogSV = { value: config.isLog ?? false };
   const maxValueSV = { value: config.maxValue };
   const minRangeSV = { value: config.minRange };
   const nowOverrideSV = { value: config.nowOverride };
@@ -492,6 +497,7 @@ export function useLiveChartSeriesEngine(
     referenceValue,
     referenceValues,
     nonNegativeSV,
+    isLogSV,
     maxValueSV,
     minRangeSV,
     yRangeScaleSV: config.yRangeScale,
@@ -562,6 +568,7 @@ export function useLiveChartSeriesEngine(
     displayValue,
     displayMin,
     displayMax,
+    isLog: config.isLog,
     displayWindow,
     navigationWindow,
     navigationEnd,

@@ -1,4 +1,5 @@
 import type { ChartScale } from "../types";
+import { fractionToPrice, priceToFraction } from "../math/priceScale";
 
 /**
  * Pure worklet projections for the `renderOverlay` bridge ({@link ChartOverlayContext}).
@@ -17,7 +18,7 @@ export function priceToY(price: number, scale: ChartScale): number {
   if (chartH <= 0) return -1;
   const range = scale.max - scale.min;
   if (range === 0) return top + chartH / 2;
-  return top + ((scale.max - price) / range) * chartH;
+  return top + priceToFraction(price, scale.min, scale.max, scale.isLog ?? false) * chartH;
 }
 
 /**
@@ -34,7 +35,7 @@ export function yToPrice(y: number, scale: ChartScale): number | null {
   if (range === 0) return scale.min;
   const clampedY = Math.min(bottom, Math.max(top, y));
   const frac = (clampedY - top) / chartH; // 0 at top, 1 at bottom
-  return scale.max - frac * range;
+  return fractionToPrice(frac, scale.min, scale.max, scale.isLog ?? false);
 }
 
 /** Maps a unix-seconds timestamp to its canvas X pixel. -1 when not laid out. */

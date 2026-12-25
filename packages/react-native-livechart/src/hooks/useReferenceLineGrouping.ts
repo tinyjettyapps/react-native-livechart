@@ -36,6 +36,7 @@ export function useReferenceLineGrouping({
     canvasHeight: canvasHeightSV,
     displayMin: displayMinSV,
     displayMax: displayMaxSV,
+    isLog,
   } = engineWhen(radius != null, engine);
   const result = useDerivedValue<ReferenceGrouping>(() => {
     if (radius == null) return EMPTY_GROUPING;
@@ -70,6 +71,7 @@ export function useReferenceLineGrouping({
           canvasHeight,
           top,
           padding.bottom,
+          isLog,
         ),
       );
     }

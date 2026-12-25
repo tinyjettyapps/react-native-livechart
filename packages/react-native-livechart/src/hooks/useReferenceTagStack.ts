@@ -33,7 +33,7 @@ export function useReferenceTagStack({
   })) : [], [enabled, lines, font, fontProp]);
   const caches = useRef<TextWidthCache[]>([]);
   const valueCaches = useRef<TextWidthCache[]>([]);
-  const { canvasWidth, canvasHeight, displayMin, displayMax } = engineWhen(enabled, engine);
+  const { canvasWidth, canvasHeight, displayMin, displayMax, isLog } = engineWhen(enabled, engine);
   useAnimatedReaction(() => {
     if (!enabled) return EMPTY_TAG_STACK;
     const w = canvasWidth.get(), h = canvasHeight.get();
@@ -52,7 +52,7 @@ export function useReferenceTagStack({
         if (!size || w <= 0 || h - padding.top - padding.bottom <= 0) continue;
         const anchor = resolveReferenceBadge(line)?.position ?? line.labelPosition ?? "left";
         const y = Math.min(h - padding.bottom - 12, Math.max(padding.top + 12,
-          computeScrubDotY(value, min, max, h, padding.top, padding.bottom)));
+          computeScrubDotY(value, min, max, h, padding.top, padding.bottom, isLog)));
         const x = anchor === "right" ? w - padding.right - 2 - size.width
           : anchor === "center" ? (padding.left + w - padding.right - size.width) / 2 : padding.left + 2;
         tags.push({ index: i, lineId: line.id, key: keys[i] + ":custom", kind: "custom", x, y: y - size.height / 2, w: size.width, h: size.height, lineY: y });
@@ -61,7 +61,7 @@ export function useReferenceTagStack({
       const nameCache = caches.current[i] ?? (caches.current[i] = {});
       const valueCache = valueCaches.current[i] ?? (valueCaches.current[i] = {});
       const layout = computeReferenceLineLayout(w, h, padding, line, formatValue, fonts[i].name,
-        min, max, 0, 1, value, undefined, undefined, 0, font, fonts[i].value, valueAxis, nameCache, valueCache);
+        min, max, 0, 1, value, undefined, undefined, 0, font, fonts[i].value, valueAxis, nameCache, valueCache, isLog);
       if (!layout.visible) continue;
       let name = referenceBadgeRect(layout, fonts[i].name, line);
       if (!name && layout.label) {

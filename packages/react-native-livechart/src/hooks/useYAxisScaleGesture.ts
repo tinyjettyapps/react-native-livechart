@@ -17,6 +17,7 @@ import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import { rightAnchoredYAxisColumnLayout, type YAxisEntry } from "../draw/grid";
 import type { ChartPadding } from "../draw/line";
 import type { ChartScale } from "../types";
+import { scaleRange } from "../math/priceScale";
 
 /** Preserve private scale state across gesture/axis toggles on a mounted chart. */
 export function useYAxisScaleValue(external?: SharedValue<number>) {
@@ -90,19 +91,17 @@ export function draggedYAxisScale(
 export function scaledPriceRange(
   range: Pick<ChartScale, "min" | "max">,
   factor: number,
+  isLog = false,
 ): Pick<ChartScale, "min" | "max"> {
   "worklet";
-  const mid = range.min / 2 + range.max / 2;
-  const half = ((range.max - range.min) / 2) * factor;
-  const min = mid - half;
-  const max = mid + half;
+  const [min, max] = scaleRange(range.min, range.max, factor, isLog);
   return Number.isFinite(min) && Number.isFinite(max) && min < max
     ? { min, max }
     : range;
 }
 
 type Options = {
-  engine: Pick<ChartEngineLayout, "canvasWidth" | "canvasHeight"> & {
+  engine: Pick<ChartEngineLayout, "canvasWidth" | "canvasHeight" | "isLog"> & {
     wake?: () => void;
   };
   padding: ChartPadding;
@@ -147,7 +146,7 @@ export function useYAxisScaleGesture({
   const startRange = useSharedValue<Pick<ChartScale, "min" | "max"> | null>(null);
   const startY = useSharedValue(0);
   const armed = useSharedValue(false);
-  const { canvasWidth, canvasHeight, wake } = engine;
+  const { canvasWidth, canvasHeight, isLog, wake } = engine;
   const { left, right, top, bottom } = padding;
   const side = axis?.side ?? "right";
   const labelRightMargin = axis?.labelRightMargin;
@@ -231,7 +230,7 @@ export function useYAxisScaleGesture({
           writeGestureRange(
             range,
             rangeGestureOwned,
-            scaledPriceRange(fromRange, nextScale / validFrom),
+            scaledPriceRange(fromRange, nextScale / validFrom, isLog),
           );
         }
         scale.set(nextScale);
@@ -288,6 +287,7 @@ export function useYAxisScaleGesture({
     enabled,
     canvasWidth,
     canvasHeight,
+    isLog,
     left,
     right,
     top,

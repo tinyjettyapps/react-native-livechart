@@ -14,6 +14,7 @@ import type {
   ResolvedPulseConfig,
 } from "../core/resolveConfig";
 import type { MultiEngineState } from "../core/useLiveChartEngine";
+import { priceToFraction } from "../math/priceScale";
 
 const MIN_PULSE_RADIUS = 6;
 const PULSE_STAGGER_MS = 200;
@@ -65,7 +66,7 @@ function SeriesDotAtIndex({
     const valRange = dMax - dMin;
     const v = displays[index] ?? s[index].value;
     if (valRange === 0) return padding.top + chartH / 2;
-    return padding.top + ((dMax - v) / valRange) * chartH;
+    return padding.top + priceToFraction(v, dMin, dMax, engine.isLog) * chartH;
   });
 
   const opacity = useDerivedValue(() => {

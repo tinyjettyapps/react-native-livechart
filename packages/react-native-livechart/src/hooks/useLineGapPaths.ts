@@ -30,6 +30,7 @@ export function useLineGapPaths(
       config.styles["no-trades"].bridge !== null,
       config.styles.unavailable.bridge !== null,
       config.styles.unknown.bridge !== null,
+      engine.isLog,
     ),
   );
 

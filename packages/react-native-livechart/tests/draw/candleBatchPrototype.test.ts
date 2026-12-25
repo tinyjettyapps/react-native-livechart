@@ -61,7 +61,7 @@ it("matches every emitted command across clipping, rounding, dojis, live updates
       bodyRadius: step % 4 === 0 ? 0 : 3,
       minBodyPx: (step % 3) + 1,
     };
-    const args: Parameters<typeof buildCandleGeometry> = [
+    const args: Parameters<typeof buildCandleBatch> extends [unknown, ...infer A] ? A : never = [
       step % 19 === 0 ? [] : candles,
       step % 5 === 0
         ? null

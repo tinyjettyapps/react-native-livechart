@@ -153,6 +153,7 @@ export function useCrosshairSeries(
       engine.canvasHeight.get(),
       padding.top,
       padding.bottom,
+      engine.isLog,
     ),
   );
 
@@ -181,6 +182,7 @@ export function useCrosshairSeries(
       tooltip.formatTime,
       tooltip.font,
       tooltip.config,
+      engine.isLog,
     );
   });
 
@@ -223,6 +225,7 @@ export function useCrosshairSeries(
         engine.canvasHeight.get(),
         padding.top,
         padding.bottom,
+        engine.isLog,
       );
       return {
         point: JSON.stringify({

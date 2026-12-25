@@ -201,6 +201,7 @@ export function CustomMarkerOverlay({
       displayWindow: engine.displayWindow.get(),
       displayMin: engine.displayMin.get(),
       displayMax: engine.displayMax.get(),
+      isLog: engine.isLog,
       series: series?.get(),
       lineData: lineData?.get(),
       lineLinear,

@@ -143,6 +143,7 @@ export function useCandlePaths(
     displayWindow,
     displayMin,
     displayMax,
+    isLog,
   } = engine;
   const upBodiesBuilder = usePathBuilder();
   const downBodiesBuilder = usePathBuilder();
@@ -163,6 +164,7 @@ export function useCandlePaths(
       displayMax.get(),
       displayCandleWidth.get(),
       candleMetrics,
+      isLog,
     );
     return {
       upBodies: buildCandleBodyPath(upBodiesBuilder.get(), bodies, true, bodyRadius),
@@ -185,6 +187,7 @@ export function useCandlePaths(
       displayMax.get(),
       displayCandleWidth.get(),
       candleMetrics,
+      isLog,
     ),
   );
 

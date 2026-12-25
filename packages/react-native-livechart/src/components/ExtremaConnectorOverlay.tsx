@@ -16,6 +16,7 @@ import {
   EXTREMA_LABEL_FONT_SIZE,
   extremaPointsCoincide,
 } from "./AxisLabelOverlay";
+import { priceToFraction } from "../math/priceScale";
 
 /** How far off-plot (px) the extremum may sit before the connector is dropped. */
 const CONNECTOR_CULL = 24;
@@ -120,7 +121,7 @@ function ConnectorLine({
     if (px < chartLeft - CONNECTOR_CULL || px > chartRight + CONNECTOR_CULL) {
       return b.detach();
     }
-    const py = chartTop + ((displayMax - value) / valRange) * chartH;
+    const py = chartTop + priceToFraction(value, displayMin, displayMax, engine.isLog) * chartH;
 
     // Stop the line just shy of the value label (which sits on the rail), not at
     // the plot edge — so it never runs through the text. The label's inner edge

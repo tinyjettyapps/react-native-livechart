@@ -16,6 +16,7 @@ import {
 } from "../math/referenceLines";
 import { axisBadgeBounds, type AxisBadgeConfig } from "../math/axisBadgeLayout";
 import type { ReferenceLine } from "../types";
+import { priceToFraction } from "../math/priceScale";
 
 /** Screen-space geometry for one reference line / band, recomputed each frame. */
 export interface ReferenceLineLayout {
@@ -284,6 +285,7 @@ export function useReferenceLine(
       valueAxis,
       textWidthCacheRef.current,
       valueWidthCacheRef.current,
+      engine.isLog,
     ),
   );
 }
@@ -305,6 +307,7 @@ function computeBaseReferenceLineLayout(
   gridEndGap = 0,
   yAxisFont: SkFont = font,
   textWidthCache?: TextWidthCache,
+  isLog = false,
 ): ReferenceLineLayout {
   "worklet";
   const form = line ? referenceLineForm(line) : "none";
@@ -382,7 +385,7 @@ function computeBaseReferenceLineLayout(
   // Forms A / B project values onto y, so they need a non-degenerate range.
   const valRange = dMax - dMin;
   if (valRange <= 0) return INVISIBLE;
-  const toY = (v: number) => chartTop + ((dMax - v) / valRange) * chartH;
+  const toY = (v: number) => chartTop + priceToFraction(v, dMin, dMax, isLog) * chartH;
 
   // ── Form C — horizontal value band ───────────────────────────────────────
   if (form === "value-band") {
@@ -567,6 +570,7 @@ export function computeReferenceLineLayout(
   valueAxis?: AxisBadgeConfig,
   textWidthCache?: TextWidthCache,
   valueWidthCache?: TextWidthCache,
+  isLog = false,
 ): ReferenceLineLayout {
   "worklet";
   const base = computeBaseReferenceLineLayout(
@@ -586,6 +590,7 @@ export function computeReferenceLineLayout(
     gridEndGap,
     yAxisFont,
     textWidthCache,
+    isLog,
   );
   if (!line?.valueBadge || referenceLineForm(line) !== "line" || !base.visible)
     return base;

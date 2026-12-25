@@ -1,5 +1,6 @@
 import type { CandleGap, CandleGapKind, LiveChartPoint } from "../types";
 import type { ChartPadding } from "./line";
+import { priceToFraction } from "../math/priceScale";
 
 export interface LineGapBridge {
   x1: number;
@@ -132,6 +133,7 @@ export function buildLineGapGeometry(
   bridgeNoTrades: boolean,
   bridgeUnavailable: boolean,
   bridgeUnknown: boolean,
+  isLog = false,
 ): LineGapGeometry {
   "worklet";
   const plotWidth = canvasW - padding.left - padding.right;
@@ -172,7 +174,7 @@ export function buildLineGapGeometry(
     bridges.push({
       x1: Math.max(padding.left, x1),
       x2: Math.min(plotRight, x2),
-      y: padding.top + ((displayMax - previousValue) / valueRange) * plotHeight,
+      y: padding.top + priceToFraction(previousValue, displayMin, displayMax, isLog) * plotHeight,
       kind: gap.kind,
     });
   }

@@ -79,6 +79,7 @@ export function useMarkers(
     displayWindow,
     displayMin,
     displayMax,
+    isLog,
   } = engine;
 
   const { tapGesture, hitTest } = useMemo(() => {
@@ -103,6 +104,7 @@ export function useMarkers(
         displayWindow: displayWindow.get(),
         displayMin: displayMin.get(),
         displayMax: displayMax.get(),
+        isLog,
         series: seriesSV?.get(),
         lineData: lineData?.get(),
         lineLinear,
@@ -159,6 +161,7 @@ export function useMarkers(
     displayWindow,
     displayMin,
     displayMax,
+    isLog,
   ]);
 
   return { tapGesture, hitTest };

@@ -5,6 +5,7 @@ import type {
   SingleEngineState,
 } from "../core/useLiveChartEngine";
 import type { ChartPadding } from "../draw/line";
+import { priceToFraction } from "../math/priceScale";
 
 /**
  * Derive the live dot position (right edge of the chart, mapped to current value).
@@ -33,7 +34,7 @@ export function useLiveDot(
   /** Keep the dot on recorded geometry when the viewport includes future space. */
   shouldOmitTipBeyondData = false,
 ) {
-  const { canvasWidth, canvasHeight, displayMin, displayMax, displayValue } =
+  const { canvasWidth, canvasHeight, displayMin, displayMax, displayValue, isLog } =
     engine;
   // By default the dot sits at the right edge at the eased live value. Only a
   // recorded or parked tip needs its position in the window, so only then connect
@@ -121,7 +122,7 @@ export function useLiveDot(
     const dMax = displayMax.value;
     const valRange = dMax - dMin;
     if (valRange === 0) return padding.top + chartH / 2;
-    return padding.top + ((dMax - indicatorValue.value) / valRange) * chartH;
+    return padding.top + priceToFraction(indicatorValue.value, dMin, dMax, isLog) * chartH;
   });
 
   return { dotX, dotY, indicatorValue, isFollowingViewEdge } as const;

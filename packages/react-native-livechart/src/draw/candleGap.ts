@@ -11,6 +11,7 @@ import type {
   CandlePoint,
 } from "../types";
 import type { ChartPadding } from "./line";
+import { priceToFraction } from "../math/priceScale";
 
 export interface CandleGapMark {
   x1: number;
@@ -40,6 +41,7 @@ export function buildCandleGapGeometry(
   bridgeUnavailable: boolean,
   bridgeUnknown: boolean,
   metrics: CandleMetrics = CANDLE_METRICS_DEFAULTS,
+  isLog = false,
 ): CandleGapGeometry {
   "worklet";
   const chartW = canvasW - padding.left - padding.right;
@@ -118,7 +120,7 @@ export function buildCandleGapGeometry(
         continue;
       }
       const y =
-        padding.top + ((displayMax - close) / valueRange) * chartH;
+        padding.top + priceToFraction(close, displayMin, displayMax, isLog) * chartH;
       marks.push({
         x1: Math.max(chartLeft, centerX - bodyW / 2),
         x2: Math.min(chartRight, centerX + bodyW / 2),

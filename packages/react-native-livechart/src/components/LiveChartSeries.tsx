@@ -105,6 +105,7 @@ import type {
   LiveChartHandle,
   LiveChartSeriesProps,
   Marker,
+  PriceScaleMode,
   SeriesConfig,
 } from "../types";
 import { usePinnedReferenceBounds } from "../hooks/usePinnedReferenceBounds";
@@ -134,6 +135,13 @@ import { SeriesToggleChipsView } from "./SeriesToggleChips";
 import { useSeriesPresentation } from "../hooks/useSeriesPresentation";
 import { XAxisGridLines, XAxisOverlay } from "./XAxisOverlay";
 import { YAxisOverlay } from "./YAxisOverlay";
+import { useRebasedSeries } from "../hooks/useRebasedSeries";
+import { formatIndexed, formatPercent, isRebased } from "../math/priceScale";
+
+function defaultSeriesFormat(scale: PriceScaleMode) {
+  if (scale === "percentage") return formatPercent;
+  return scale === "indexedTo100" ? formatIndexed : defaultFormatValue;
+}
 
 /**
  * Resolves props → configs → theme/layout → engine → per-frame derived values,
@@ -161,6 +169,7 @@ function resolveLiveChartSeriesInputs({
   nonNegative = false,
   maxValue,
   minRange,
+  priceScale = "linear",
   yRangeScale,
   windowBuffer = 0,
   windowBufferSeconds = 0,
@@ -170,7 +179,7 @@ function resolveLiveChartSeriesInputs({
   accessibilityLabel,
   accessibilityRole = "image",
   emptyText = "No data",
-  formatValue = defaultFormatValue,
+  formatValue = defaultSeriesFormat(priceScale),
   formatTime = defaultFormatTime,
   yAxis = true,
   xAxis = true,
@@ -287,6 +296,7 @@ function resolveLiveChartSeriesInputs({
     nonNegative,
     maxValue,
     minRange,
+    priceScale,
     yRangeScale,
     windowBuffer,
     windowBufferSeconds,
@@ -419,7 +429,7 @@ function useSeriesHistoryBounds(
 
 function useLiveChartSeriesController(props: LiveChartSeriesProps) {
   const {
-    series,
+    series: sourceSeries,
     lineProp,
     fontProp,
     insets,
@@ -437,6 +447,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     nonNegative,
     maxValue,
     minRange,
+    priceScale,
     yRangeScale,
     windowBuffer,
     windowBufferSeconds,
@@ -495,6 +506,9 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     renderReferenceLine,
     renderOffAxisReferenceLine,
   } = resolveLiveChartSeriesInputs(props);
+  // Percentages are measured in front of everything else, so the rest of the
+  // chart needs no knowledge of them.
+  const series = useRebasedSeries(sourceSeries, priceScale);
   const fullSeriesOpacity = useSharedValue(1);
   const resolvedSeriesOpacity = seriesOpacity ?? fullSeriesOpacity;
   const emptyMarkers = useSharedValue<Marker[]>([]);
@@ -589,7 +603,8 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     series: effectiveSeries,
     timeWindow,
     paused,
-    snapKey,
+    // Switching units moves every value; easing there would sweep the chart.
+    snapKey: isRebased(priceScale) ? `${priceScale}:${snapKey}` : snapKey,
     scrollEnabled: timeScrollEnabled,
     allowFutureViewEnd: timeScrollOverscroll > 0,
     returnToLiveMs,
@@ -601,6 +616,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     nonNegative,
     maxValue,
     minRange,
+    isLog: priceScale === "logarithmic",
     yRangeScale: effectiveYRangeScale,
     windowBuffer,
     windowBufferSeconds,
@@ -805,7 +821,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
   return {
     effectiveYRangeScale,
     // passthrough props the render needs
-    series,
+    series: sourceSeries,
     seriesOpacity: resolvedSeriesOpacity,
     seriesIndicatorOpacity,
     style,

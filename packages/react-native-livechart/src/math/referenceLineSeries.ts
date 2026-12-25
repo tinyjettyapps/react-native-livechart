@@ -24,6 +24,7 @@ export function buildReferenceLineSeriesPoints(
   extendToNow: boolean,
   out?: number[],
   headTime = viewportEnd,
+  isLog = false,
 ): number[] {
   "worklet";
   const result = out ?? [];
@@ -74,6 +75,7 @@ export function buildReferenceLineSeriesPoints(
       canvasHeight,
       padding.top,
       padding.bottom,
+      isLog,
     );
 
   result.push(toX(startTime), toY(startValue));

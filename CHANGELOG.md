@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `priceScale` on `LiveChart` and `LiveChartSeries`: `"logarithmic"` gives equal
+  percentage moves equal height, `"percentage"` and `"indexedTo100"` show change
+  since a reference price. `LiveChart` takes `{ mode, base, format }` to set that
+  reference, such as yesterday's close. `LiveChartSeries` measures each series from
+  its own first point or `SeriesConfig.base`, so assets with different prices can
+  be compared. `ChartScale.isLog` tells custom overlays about a log axis. The
+  default `"linear"` draws exactly as before.
 - `scrub.latch` keeps the crosshair on screen after the finger lifts, and a tap
   on the plot clears it. The latch holds the scrubbed time rather than the pixel,
   so the reading stays on its candle as the chart scrolls and hides itself while

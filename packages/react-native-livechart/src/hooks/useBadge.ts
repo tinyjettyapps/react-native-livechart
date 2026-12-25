@@ -31,6 +31,8 @@ import type {
   Momentum,
 } from "../types";
 import { usePathBuilder } from "./usePathBuilder";
+import { priceToFraction } from "../math/priceScale";
+import { formatAxisPrice, type AxisUnits } from "./useAxisUnits";
 
 export function useBadge(
   engine: ChartEngineWithLiveValue,
@@ -80,6 +82,8 @@ export function useBadge(
   labelRightMargin?: number,
   /** Font the Y-axis labels are measured with; a badge font override must not move the column. */
   yAxisFont: SkFont = font,
+  /** Set when the axis shows percentages or an index instead of prices. */
+  axisUnits?: AxisUnits,
 ) {
   const colorR = useSharedValue(0);
   const colorG = useSharedValue(0);
@@ -121,9 +125,9 @@ export function useBadge(
     const dotY =
       valRange === 0
         ? padding.top + chartH / 2
-        : padding.top + ((dMax - liveVal) / valRange) * chartH;
+        : padding.top + priceToFraction(liveVal, dMin, dMax, engine.isLog) * chartH;
 
-    const text = formatValue(liveVal);
+    const text = formatAxisPrice(liveVal, formatValue, axisUnits);
     const textW = measureFontTextWidth(font, text, textWidthCacheRef.current);
 
     const pillH = font.getSize() + badgeMetrics.padY * 2;

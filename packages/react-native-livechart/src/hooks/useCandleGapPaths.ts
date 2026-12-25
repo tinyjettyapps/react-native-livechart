@@ -38,6 +38,7 @@ export function useCandleGapPaths(
       config.styles.unavailable.bridge !== null,
       config.styles.unknown.bridge !== null,
       metrics,
+      engine.isLog,
     ),
   );
 

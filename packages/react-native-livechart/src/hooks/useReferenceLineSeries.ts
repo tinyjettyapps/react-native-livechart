@@ -63,6 +63,7 @@ export function useReferenceLineSeries(
       extendToNow,
       cache.tick ? cache.a : cache.b,
       headTime.get(),
+      engine.isLog,
     );
   });
 
@@ -86,6 +87,7 @@ export function useReferenceLineSeries(
       engine.canvasHeight.get(),
       padding.top,
       padding.bottom,
+      engine.isLog,
     ),
   );
   const currentVisible = useDerivedValue(() => {

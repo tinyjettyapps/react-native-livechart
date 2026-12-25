@@ -1,0 +1,92 @@
+---
+title: Price scale
+icon: "chart-line"
+description: "Logarithmic, percentage and indexed price axes."
+---
+
+`priceScale` chooses how the Y-axis spaces and labels prices. It works on `LiveChart` (line and
+candles) and `LiveChartSeries`. The default, `"linear"`, leaves existing charts unchanged.
+
+<Note>
+  **Live example:**
+  [`app/demo/price-scale.tsx`](https://github.com/brandtnewlabs/react-native-livechart/blob/main/app/demo/price-scale.tsx)
+  switches one fast-growing coin and a three-asset comparison between all four scales.
+</Note>
+
+| `priceScale`      | Shows                                    | Use it for                                    |
+| ----------------- | ---------------------------------------- | --------------------------------------------- |
+| `"linear"`        | Prices, evenly spaced                    | Short windows and small moves                 |
+| `"logarithmic"`   | Prices, spaced by ratio                  | Assets that multiplied in value               |
+| `"percentage"`    | Change since a reference price: `+1.25%` | Performance, and comparing assets             |
+| `"indexedTo100"`  | The reference price as 100               | Comparing assets without plus and minus signs |
+
+## Logarithmic
+
+On a linear axis, a coin that went from $10 to $300 shows its first doubling as a flat line. On a
+logarithmic axis, every doubling is equally tall.
+
+```tsx
+<LiveChart data={data} value={value} priceScale="logarithmic" />
+```
+
+Grid labels stay in prices and their spacing grows with the price: 10, 20, 50, 100, 200. Dragging the
+price axis, price panning, draggable reference lines and `renderOverlay` helpers all follow the scale.
+
+A logarithm needs positive prices. While the visible range reaches zero or below, the chart is drawn
+linearly. A reference line at or below zero doesn't stretch the axis.
+
+<Note>
+  An interpolated reading (a scrub or a marker between two samples) uses the same value as on a linear
+  axis. Where two neighbouring samples are far apart in price, it can sit slightly off the drawn line.
+</Note>
+
+## Percentage and index
+
+```tsx
+// Change since the first point of `data`, or the first candle's open.
+<LiveChart data={data} value={value} priceScale="percentage" />;
+
+// Change since yesterday's close, with your own label format.
+<LiveChart
+  data={data}
+  value={value}
+  priceScale={{
+    mode: "percentage",
+    base: previousClose,
+    format: (percent, tickStep) => {
+      "worklet";
+      return `${percent.toFixed(1)} %`;
+    },
+  }}
+/>;
+```
+
+On `LiveChart` this changes the grid labels, the live badge and the free crosshair's price label.
+The shape of the chart stays the same. Tooltips, reference lines, callbacks and the values you pass in
+stay in prices, and `formatValue` keeps formatting prices.
+
+The reference stays put while the chart scrolls, so labels don't shift with every new point. Set `base`
+if you trim old points from `data`; otherwise the reference moves to the new first point. A `base` of
+zero can't be a reference, so the labels show prices.
+
+## Comparing assets
+
+`LiveChartSeries` measures each series from its own reference price, so assets with very different
+prices share one readable axis.
+
+```tsx
+<LiveChartSeries series={series} priceScale="percentage" referenceLines={[{ value: 0 }]} />
+```
+
+The reference is the first point of each series' `data`, or its `base`:
+
+```tsx
+const series = useSharedValue<SeriesConfig[]>([
+  { id: "BTC", data: btc, value: btcPrice, base: btcPreviousClose },
+  { id: "ETH", data: eth, value: ethPrice, base: ethPreviousClose },
+]);
+```
+
+Every value on such a chart is a percentage (or index): `formatValue`, reference lines, marker values,
+`minRange` and the values `onScrub` reports. Leave `value` out of a series marker to pin it to its line.
+Your own `series` data is never changed.

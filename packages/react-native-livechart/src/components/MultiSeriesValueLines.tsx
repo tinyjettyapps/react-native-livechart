@@ -5,6 +5,7 @@ import { lineTipX, type ChartPadding } from "../draw/line";
 import type { ResolvedValueLineConfig } from "../core/resolveConfig";
 import type { MultiEngineState } from "../core/useLiveChartEngine";
 import { usePathBuilder } from "../hooks/usePathBuilder";
+import { priceToFraction } from "../math/priceScale";
 
 function SeriesValueLineAtIndex({
   index,
@@ -35,7 +36,7 @@ function SeriesValueLineAtIndex({
       const y =
         valRange === 0
           ? padding.top + chartH / 2
-          : padding.top + ((dMax - v) / valRange) * chartH;
+          : padding.top + priceToFraction(v, dMin, dMax, engine.isLog) * chartH;
 
       if (y >= 0) {
         b.moveTo(padding.left, y);

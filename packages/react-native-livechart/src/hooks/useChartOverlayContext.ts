@@ -30,6 +30,7 @@ export function useChartOverlayContext(
     return {
       min: engine.displayMin.get(),
       max: engine.displayMax.get(),
+      isLog: engine.isLog,
       window: engine.displayWindow.get(),
       now: engine.timestamp.get(),
       plot: {

@@ -1,6 +1,7 @@
 import { CANDLE_METRICS_DEFAULTS } from "../constants";
 import type { CandleMetrics, CandlePoint } from "../types";
 import type { ChartPadding } from "./line";
+import { priceToFraction } from "../math/priceScale";
 
 export interface CandleRect {
   x: number;
@@ -66,12 +67,13 @@ function candleTimeToX(
 function candleValueToY(
   v: number,
   padTop: number,
+  displayMin: number,
   displayMax: number,
-  valRange: number,
   chartH: number,
+  isLog: boolean,
 ): number {
   "worklet";
-  return padTop + ((displayMax - v) / valRange) * chartH;
+  return padTop + priceToFraction(v, displayMin, displayMax, isLog) * chartH;
 }
 
 /**
@@ -134,8 +136,9 @@ function appendCandleShapes(
   chartRight: number,
   padTop: number,
   padLeft: number,
+  displayMin: number,
   displayMax: number,
-  valRange: number,
+  isLog: boolean,
   candleWidthSecs: number,
   bodyW: number,
   minBodyPx: number,
@@ -160,16 +163,18 @@ function appendCandleShapes(
   const bodyTop = candleValueToY(
     up ? c.close : c.open,
     padTop,
+    displayMin,
     displayMax,
-    valRange,
     chartH,
+    isLog,
   );
   const bodyBot = candleValueToY(
     up ? c.open : c.close,
     padTop,
+    displayMin,
     displayMax,
-    valRange,
     chartH,
+    isLog,
   );
   const bodyH = Math.max(minBodyPx, bodyBot - bodyTop);
 
@@ -189,8 +194,8 @@ function appendCandleShapes(
   bodies.push({ x: bx, y: bodyTop, w: bw, h: bodyH, up });
 
   const wickX = Math.max(chartLeft, Math.min(xCenter, chartRight));
-  const wickTop = candleValueToY(c.high, padTop, displayMax, valRange, chartH);
-  const wickBot = candleValueToY(c.low, padTop, displayMax, valRange, chartH);
+  const wickTop = candleValueToY(c.high, padTop, displayMin, displayMax, chartH, isLog);
+  const wickBot = candleValueToY(c.low, padTop, displayMin, displayMax, chartH, isLog);
   wicks.push({ x: wickX, y1: wickTop, y2: wickBot, up });
 }
 
@@ -210,13 +215,13 @@ export function buildCandleGeometry(
   displayMax: number,
   candleWidthSecs: number,
   metrics: CandleMetrics = CANDLE_METRICS_DEFAULTS,
+  isLog = false,
 ): CandleGeometry {
   "worklet";
   const chartW = canvasW - padding.left - padding.right;
   const chartH = canvasH - padding.top - padding.bottom;
-  const valRange = displayMax - displayMin;
 
-  if (valRange === 0 || chartW <= 0 || chartH <= 0)
+  if (displayMax === displayMin || chartW <= 0 || chartH <= 0)
     return { bodies: [], wicks: [] };
 
   const slotPx = (candleWidthSecs / windowSecs) * chartW;
@@ -261,8 +266,9 @@ export function buildCandleGeometry(
       chartRight,
       padTop,
       padLeft,
+      displayMin,
       displayMax,
-      valRange,
+      isLog,
       candleWidthSecs,
       bodyW,
       metrics.minBodyPx,
@@ -283,8 +289,9 @@ export function buildCandleGeometry(
       chartRight,
       padTop,
       padLeft,
+      displayMin,
       displayMax,
-      valRange,
+      isLog,
       candleWidthSecs,
       bodyW,
       metrics.minBodyPx,

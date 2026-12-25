@@ -199,6 +199,11 @@ const SECTIONS: DemoSection[] = [
         blurb: "Hide X/Y, minGap, insets; LiveChart vs LiveChartSeries.",
       },
       {
+        href: "/demo/price-scale" as Href,
+        title: "Price scale",
+        blurb: "priceScale: logarithmic, percentage and indexed axes; compare assets from a common start.",
+      },
+      {
         href: "/demo/minimum-range" as Href,
         title: "Minimum Y range",
         blurb: "Keep rounded prices distinct on near-flat data; compare minimum spans, bounds, and chart types.",

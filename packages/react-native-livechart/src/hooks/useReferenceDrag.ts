@@ -60,6 +60,7 @@ function dragValueAtY(
   padTop: number,
   padBottom: number,
   atFinger: boolean,
+  isLog = false,
 ): number | null {
   "worklet";
   const raw = computeValueAtY(
@@ -69,6 +70,7 @@ function dragValueAtY(
     canvasHeight,
     padTop,
     padBottom,
+    isLog,
   );
   if (raw === null) return null;
   const snapped = atFinger
@@ -139,7 +141,7 @@ export function useReferenceDrag(
       (l.onDragIn != null || l.onDragOut != null),
   );
 
-  const { displayMin, displayMax, canvasHeight } = engineWhen(
+  const { displayMin, displayMax, canvasHeight, isLog } = engineWhen(
     anyDraggable || anyDragInOut,
     engine,
   );
@@ -172,7 +174,7 @@ export function useReferenceDrag(
         continue;
       }
       const v = dragValues.get()[i] ?? l.value;
-      out.push(pinnedPlotY(v, dMin, dMax, ch, top, padding.bottom));
+      out.push(pinnedPlotY(v, dMin, dMax, ch, top, padding.bottom, isLog));
     }
     return out;
   });
@@ -232,6 +234,7 @@ export function useReferenceDrag(
       padding.top,
       padding.bottom,
       false,
+      isLog,
     );
     if (v === null || v === values[i]) return values;
     const out = values.slice();
@@ -440,6 +443,7 @@ export function useReferenceDrag(
         padding.top,
         padding.bottom,
         true,
+        isLog,
       );
       if (v === null) return;
       const arr = dragValues.get().slice();
@@ -471,6 +475,7 @@ export function useReferenceDrag(
               padding.top,
               padding.bottom,
               false,
+              isLog,
             ) ??
             dragValues.get()[i] ??
             l.value ??
@@ -538,6 +543,7 @@ export function useReferenceDrag(
     clearDrag,
     displayMax,
     displayMin,
+    isLog,
     dragActive,
     dragIndex,
     dragValues,

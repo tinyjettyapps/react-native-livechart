@@ -183,6 +183,7 @@ function CustomReferenceLineView({
       ch,
       padding.top,
       padding.bottom,
+      engine.isLog,
     );
     const top = padding.top + EDGE_INSET;
     const bottom = ch - padding.bottom - EDGE_INSET;

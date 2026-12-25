@@ -6,6 +6,7 @@
 
 import { interpolateAtTime } from "./interpolate";
 import type { LiveChartPoint } from "../types";
+import { priceToFraction } from "./priceScale";
 
 /**
  * Sample resolution for the time-varying split shader: the threshold series is
@@ -30,12 +31,13 @@ export function thresholdLineY(
   canvasHeight: number,
   paddingTop: number,
   paddingBottom: number,
+  isLog = false,
 ): number {
   "worklet";
   const range = displayMax - displayMin;
   const chartH = canvasHeight - paddingTop - paddingBottom;
   if (canvasHeight <= 0 || range <= 0 || chartH <= 0) return NaN;
-  return paddingTop + ((displayMax - value) / range) * chartH;
+  return paddingTop + priceToFraction(value, displayMin, displayMax, isLog) * chartH;
 }
 
 /** True when the threshold's Y sits within the plot area (i.e. on-screen). */
@@ -150,6 +152,7 @@ export function sampleThresholdY(
   paddingBottom: number,
   count: number,
   out?: number[],
+  isLog = false,
 ): number[] {
   "worklet";
   const arr: number[] = out ?? [];
@@ -175,6 +178,7 @@ export function sampleThresholdY(
       canvasHeight,
       paddingTop,
       paddingBottom,
+      isLog,
     );
     // A NaN series value degrades per-sample to the solid-above fallback
     // instead of leaking NaN into the shader uniform / band vertices.

@@ -69,6 +69,7 @@ interface SeriesConfig {
                            // newest drawn sample together, even when recorded.
                            // Source history stays unchanged. An explicit
                            // presentationTime uses already-recorded values immediately.
+  base?: number;            // reference price for a percentage/indexed priceScale; default: first point
   color?: string;
   label?: string;
   visible?: boolean;        // default true
@@ -80,6 +81,19 @@ interface SeriesConfig {
   glow?: boolean;
   kind?: "outcome" | "derived";
   valueLabel?: string;
+}
+```
+
+`priceScale` on both chart components takes a mode; `LiveChart` also takes the object form. See
+[Price scale](/guides/price-scale).
+
+```ts
+type PriceScaleMode = "linear" | "logarithmic" | "percentage" | "indexedTo100";
+
+interface PriceScaleConfig {
+  mode: PriceScaleMode;
+  base?: number;      // reference price; default: first data point (first candle's open)
+  format?: (value: number, tickStep?: number) => string; // worklet; axis labels only
 }
 ```
 
@@ -997,6 +1011,7 @@ interface ChartScale {
   max: number;        // live Y-axis upper bound (price at the plot top)
   window: number;     // visible time window in seconds
   now: number;        // right-edge timestamp (unix seconds)
+  isLog?: boolean;    // prices are spaced by ratio (priceScale="logarithmic")
   plot: ChartPlotRect;
 }
 

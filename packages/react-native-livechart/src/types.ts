@@ -1460,6 +1460,40 @@ export interface ChartPlotRect {
 }
 
 /**
+ * How the Y-axis spaces and labels prices.
+ *
+ * - `"linear"`: equal price steps are equally tall (the default).
+ * - `"logarithmic"`: equal *percentage* moves are equally tall, so a rise from 10
+ *   to 20 looks like one from 100 to 200. Grid labels stay in prices. Needs
+ *   positive prices: while the visible range reaches zero or below, the chart is
+ *   drawn linearly.
+ * - `"percentage"`: change since a reference price, such as `+1.25%`.
+ * - `"indexedTo100"`: the reference price reads 100 and everything else follows.
+ */
+export type PriceScaleMode =
+  | "linear"
+  | "logarithmic"
+  | "percentage"
+  | "indexedTo100";
+
+/** Object form of {@link LiveChartProps.priceScale}. */
+export interface PriceScaleConfig {
+  mode: PriceScaleMode;
+  /**
+   * Reference price for `"percentage"` and `"indexedTo100"`, such as yesterday's
+   * close. Defaults to the first data point (the first candle's open). Zero and
+   * non-finite prices can't be a reference; the labels then show plain prices.
+   */
+  base?: number;
+  /**
+   * Formats percentage and indexed axis labels. Receives the converted value
+   * (`1.25` for `+1.25%`) and, for grid labels, the spacing between them.
+   * Must be a worklet.
+   */
+  format?: (value: number, tickStep?: number) => string;
+}
+
+/**
  * A snapshot of the chart's live scale — the value range, time window, and plot
  * rect at one frame. Carried by {@link ChartOverlayContext.scale} (a `SharedValue`
  * recomputed each frame) and consumed by the pure mapping functions. Reading
@@ -1471,6 +1505,8 @@ export interface ChartScale {
   min: number;
   /** Live Y-axis upper bound (price at the plot top). */
   max: number;
+  /** Prices are spaced by ratio ({@link PriceScaleMode} `"logarithmic"`). */
+  isLog?: boolean;
   /** Visible time window in seconds. */
   window: number;
   /** Right-edge timestamp (unix seconds) — "now". */
@@ -1987,6 +2023,11 @@ export interface SeriesConfig {
    * already-recorded presented value immediately.
    */
   value: number;
+  /**
+   * Reference price for a percentage or indexed `priceScale`, such as yesterday's
+   * close. Defaults to the first point in `data`.
+   */
+  base?: number;
   /** Line color. Defaults to the built-in series color palette. */
   color?: string;
   /** Display label shown in toggle chips. */
@@ -3032,6 +3073,14 @@ export interface ResetButtonRenderProps {
 /** Props for the single-series `LiveChart` component. */
 export interface LiveChartProps extends LiveChartCoreProps {
   /**
+   * Y-axis scale: `"linear"` (default), `"logarithmic"`, `"percentage"` or
+   * `"indexedTo100"`; see {@link PriceScaleMode}. Percentage and indexed modes
+   * change the axis labels, the live badge and the free crosshair's price label.
+   * Tooltips, reference lines, callbacks and every value you pass in stay in
+   * prices.
+   */
+  priceScale?: PriceScaleMode | PriceScaleConfig;
+  /**
    * Adopt external UI-thread scroll/zoom state. Pan and pinch write the supplied
    * values; resetZoom() clears both. Non-null overrides survive timeWindow changes
    * and timeScroll being disabled. External writes work without enabling gestures
@@ -3321,6 +3370,15 @@ export interface LiveChartProps extends LiveChartCoreProps {
 
 /** Props for the multi-series `LiveChartSeries` component. */
 export interface LiveChartSeriesProps extends LiveChartCoreProps {
+  /**
+   * Y-axis scale; see {@link PriceScaleMode}. `"percentage"` and
+   * `"indexedTo100"` measure each series from its own reference price
+   * ({@link SeriesConfig.base}, else its first point), so assets with very
+   * different prices can be compared. Every value on the chart is then in those
+   * units: `formatValue`, reference lines, marker values, `minRange` and the
+   * values `onScrub` reports. Default `"linear"`.
+   */
+  priceScale?: PriceScaleMode;
   /**
    * UI-thread presentation clock in Unix seconds. Each frame reads this head;
    * undefined falls back to nowOverride or wall time. Paths/dots end at the

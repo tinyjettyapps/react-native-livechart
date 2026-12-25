@@ -14,6 +14,7 @@ import { lineTipX, type ChartPadding } from "../draw/line";
 import { computeShake, spawnBurst, tickParticles } from "../math/degenTick";
 import { detectMomentum } from "../math/momentum";
 import type { DegenShakePayload } from "../types";
+import { priceToFraction } from "../math/priceScale";
 
 /**
  * Multi-series degen: **every** visible series sparks a burst off its own
@@ -195,7 +196,7 @@ export function useMultiSeriesDegen(
         const oy =
           valRange === 0
             ? padding.top + chartH / 2
-            : padding.top + ((dMax - v) / valRange) * chartH;
+            : padding.top + priceToFraction(v, dMin, dMax, engine.isLog) * chartH;
         writeRot.set(
           spawnBurst(buf, {
             ox,

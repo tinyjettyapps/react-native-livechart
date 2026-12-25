@@ -7,6 +7,7 @@ import { useDerivedValue } from "react-native-reanimated";
 
 import { lineTipX, type ChartPadding } from "../draw/line";
 import type { MultiEngineState } from "../core/useLiveChartEngine";
+import { priceToFraction } from "../math/priceScale";
 
 const LABEL_GAP = 8;
 
@@ -45,7 +46,7 @@ function SeriesValueLabelAtIndex({
     const y =
       valRange === 0
         ? padding.top + chartH / 2
-        : padding.top + ((dMax - v) / valRange) * chartH;
+        : padding.top + priceToFraction(v, dMin, dMax, engine.isLog) * chartH;
 
     const fm = font.getMetrics();
     return y - (fm.ascent + fm.descent) / 2;

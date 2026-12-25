@@ -102,6 +102,8 @@ export type {
   MultiSeriesDotConfig,
   PerSeriesTooltipConfig,
   PriceScrollConfig,
+  PriceScaleConfig,
+  PriceScaleMode,
   PulseConfig,
   RangeAnimationConfig,
   SeriesRangeAnimationConfig,

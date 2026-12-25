@@ -9,6 +9,7 @@ import {
   HIDDEN_TOOLTIP,
   type TooltipLayout,
 } from "./crosshairShared";
+import { priceToFraction } from "../math/priceScale";
 
 const TOOLTIP_EDGE_GAP = 4;
 const TOOLTIP_SIDE_GAP = 8;
@@ -122,6 +123,7 @@ export function computePerSeriesTooltipLayout(
   formatTime: (time: number) => string,
   font: SkFont,
   config: ResolvedPerSeriesTooltipConfig,
+  isLog = false,
 ): TooltipLayout {
   "worklet";
   const pinned = !scrubActive && config.alwaysShow;
@@ -194,7 +196,7 @@ export function computePerSeriesTooltipLayout(
       valRange === 0
         ? plotTop + chartH / 2
         : clamp(
-            plotTop + ((displayMax - value) / valRange) * chartH,
+            plotTop + priceToFraction(value, displayMin, displayMax, isLog) * chartH,
             plotTop,
             plotBottom,
           );

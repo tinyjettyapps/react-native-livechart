@@ -168,6 +168,9 @@ export function useChartPaths(
       // controlled or parked windows end at their last real point rather than
       // fabricating a flat line into dataless space.
       shouldOmitTipBeyondData || engine.viewEnd.get() != null,
+      undefined,
+      undefined,
+      engine.isLog,
     );
     const chartWidth = canvasWidth - padding.left - padding.right;
     const absoluteXOffset =

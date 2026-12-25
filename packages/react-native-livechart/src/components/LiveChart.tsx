@@ -227,6 +227,7 @@ import { TradeStreamOverlay } from "./TradeStreamOverlay";
 import { ValueLineOverlay } from "./ValueLineOverlay";
 import { XAxisGridLines, XAxisOverlay } from "./XAxisOverlay";
 import { YAxisOverlay } from "./YAxisOverlay";
+import { resolvePriceScale, useAxisUnits, type AxisUnits } from "../hooks/useAxisUnits";
 
 /** Stable empty number array so the live-reference-values worklet stays
  *  referentially stable (no engine re-fit) when no line is draggable. */
@@ -1315,6 +1316,7 @@ function useLiveChartLayoutResources({
   referenceAxisBadge,
   xAxisCfg,
   formatValue,
+  axisUnits,
   pulseConfig,
   dotCfg,
   dotOuterRadius,
@@ -1338,6 +1340,7 @@ function useLiveChartLayoutResources({
   referenceAxisBadge: boolean;
   xAxisCfg: ReturnType<typeof resolveXAxis>;
   formatValue: (value: number) => string;
+  axisUnits: AxisUnits | undefined;
   pulseConfig: { maxRadius: number; strokeWidth: number } | null;
   dotCfg: ReturnType<typeof resolveDot>;
   dotOuterRadius: number;
@@ -1373,6 +1376,15 @@ function useLiveChartLayoutResources({
   const effectiveYAxisFloat =
     yAxisFloat && (!timeScrollEnabled || scrolledBack);
   const measureYAxisLabels = shouldMeasureYAxisLabels(yAxisCfg, insets?.right, effectiveYAxisFloat);
+  // The gutter fits whichever text is longer: reference lines still show prices.
+  const formatForWidth = useCallback(
+    (price: number) => {
+      const text = formatValue(price);
+      const shown = axisUnits?.format(axisUnits.mode === "percentage" ? -10 : 100) ?? "";
+      return shown.length > text.length ? shown : text;
+    },
+    [axisUnits, formatValue],
+  );
   const layout = useMemo(() => resolveChartLayout({
     palette,
     lineWidthOverride: lineProp?.width,
@@ -1388,7 +1400,7 @@ function useLiveChartLayoutResources({
     badgeShowTail: badgeCfg?.tail ?? true,
     xAxis: xAxisCfg !== null,
     font: skiaFont,
-    formatValue,
+    formatValue: formatForWidth,
     currentValue: valueLayoutSample,
     pulse: pulseConfig,
     dotGlow: dotCfg.glow,
@@ -1402,7 +1414,7 @@ function useLiveChartLayoutResources({
     measureYAxisLabels,
     yAxisLabelWidth,
     effectiveYAxisFloat,
-    formatValue,
+    formatForWidth,
     insets,
     lineProp?.width,
     metricsCfg.badge,
@@ -1522,6 +1534,7 @@ function useLiveChartController({
   nonNegative = false,
   maxValue,
   minRange,
+  priceScale,
   yRangeScale,
   windowBuffer = 0,
   windowBufferSeconds = 0,
@@ -1781,6 +1794,15 @@ function useLiveChartController({
   const priceScrollCfg = useMemo(() => resolvePriceScroll(priceScroll), [priceScroll]);
   const resetButtonCfg = useMemo(() => resolveResetButton(resetButton), [resetButton]);
 
+  const { mode: priceScaleMode, base, format } = resolvePriceScale(priceScale);
+  const axisUnits = useAxisUnits(
+    priceScaleMode,
+    base,
+    format,
+    data,
+    isCandle ? candles : undefined,
+  );
+
   const {
     skiaFont,
     valueFont,
@@ -1811,6 +1833,7 @@ function useLiveChartController({
     referenceAxisBadge: allRefLines.some(line => typeof line.valueBadge === "object" && line.valueBadge.position === "axis"),
     xAxisCfg,
     formatValue,
+    axisUnits,
     pulseConfig,
     dotCfg,
     dotOuterRadius,
@@ -1914,6 +1937,7 @@ function useLiveChartController({
     nonNegative,
     maxValue,
     minRange,
+    isLog: priceScaleMode === "logarithmic",
     yRangeScale: effectiveYRangeScale,
     windowBuffer,
     windowBufferSeconds,
@@ -2487,6 +2511,7 @@ function useLiveChartController({
     lineProp,
     seriesOpacity: resolvedSeriesOpacity,
     formatValue,
+    axisUnits,
     formatTime,
     isCandle,
     isStatic,
@@ -2755,6 +2780,7 @@ function ChartWithYAxis({
     metricsCfg.grid,
     yAxisCfg?.count ?? 0,
     yAxisCfg?.intervalScale ?? 1,
+    model.axisUnits,
   );
   useYAxisLabelWidth(yAxisEntries, skiaFont, model.measureYAxisLabels, model.setYAxisLabelWidth);
   if (model.degenCfg) {
@@ -3805,6 +3831,7 @@ function ChartScrubLayer({
       palette={palette}
       scrub={scrubCfg}
       formatValue={model.formatValue}
+      axisUnits={model.axisUnits}
       formatTime={scrubCfg.freeCrosshair?.formatTime ?? model.formatTime}
     />
   ) : null;
@@ -3992,6 +4019,7 @@ function ChartBadgeLayer({
     labelColumn?.entries,
     labelColumn?.labelRightMargin,
     labelColumn?.font,
+    model.axisUnits,
   );
   const { refStackEnabled, refStackAvoidValueBadge, refLiveBadgeRect } = model;
   useAnimatedReaction(() => {

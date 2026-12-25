@@ -25,6 +25,7 @@ import type {
 } from "../core/useLiveChartEngine";
 import type { ChartPadding } from "../draw/line";
 import type { FontWeight } from "../types";
+import { priceToFraction } from "../math/priceScale";
 
 /** Resolved text-styling knobs shared by the edge and extrema built-in labels. */
 interface LabelFontStyle {
@@ -267,7 +268,7 @@ function ExtremaAxisLabel({
 
     const winStart = ts - win;
     const px = chartLeft + ((time + timeOffset - winStart) / win) * chartW;
-    const py = chartTop + ((displayMax - value) / valRange) * chartH;
+    const py = chartTop + priceToFraction(value, displayMin, displayMax, engine.isLog) * chartH;
     // Scrolled out of view — hide rather than clamp it to the edge.
     const visible = px >= chartLeft - EXTREMA_CULL && px <= chartRight + EXTREMA_CULL;
     return { px, py, visible };

@@ -3,6 +3,7 @@ import { lerp } from "../math/lerp";
 import { rangeAnimationSpeed } from "../math/rangeAnimation";
 import { smoothstep } from "../math/squiggly";
 import type { SeriesRangeAnimationConfig, SeriesConfig } from "../types";
+import { easeLogBound, fitLogRange } from "../math/priceScale";
 
 export interface MultiEngineTickMutable {
   displayMin: number;
@@ -67,6 +68,8 @@ export interface MultiEngineTickInput {
   minRange?: number;
   /** Positive, finite Y-range multiplier around the fitted midpoint (1 = auto-fit). */
   yRangeScale?: number;
+  /** Logarithmic price scale: fit and ease the range by ratio, not difference. */
+  isLog?: boolean;
   series: SeriesConfig[];
   nowSeconds?: number;
   /** Override the engine's "now" (unix seconds). */
@@ -333,8 +336,10 @@ export function tickLiveChartSeriesEngineFrame(
   state.extremaMinTime = hasMin ? minTime : NaN;
   state.extremaMaxTime = hasMax ? maxTime : NaN;
 
+  // A log axis has no place for zero or below, so such levels stay off it.
+  const lowestLevel = input.isLog ? Number.MIN_VALUE : -Infinity;
   const ref = input.referenceValue;
-  if (ref !== undefined) {
+  if (ref !== undefined && ref >= lowestLevel) {
     if (ref < tMin) tMin = ref;
     if (ref > tMax) tMax = ref;
   }
@@ -343,6 +348,7 @@ export function tickLiveChartSeriesEngineFrame(
   if (refs !== undefined) {
     for (let i = 0; i < refs.length; i++) {
       const rv = refs[i];
+      if (rv < lowestLevel) continue;
       if (rv < tMin) tMin = rv;
       if (rv > tMax) tMax = rv;
     }
@@ -350,56 +356,6 @@ export function tickLiveChartSeriesEngineFrame(
 
   const isExaggerate = input.exaggerate;
   if (tMin !== Infinity && tMax !== -Infinity) {
-    const rawRange = tMax - tMin;
-    const marginFactor = isExaggerate ? 0.01 : 0.12;
-    const minRange =
-      rawRange * (isExaggerate ? 0.02 : 0.1) || (isExaggerate ? 0.04 : 0.4);
-
-    if (rawRange < minRange) {
-      const mid = (tMin + tMax) / 2;
-      tMin = mid - minRange / 2;
-      tMax = mid + minRange / 2;
-    } else {
-      const margin = rawRange * marginFactor;
-      tMin -= margin;
-      tMax += margin;
-    }
-
-    const floorRange = input.minRange;
-    // Compare the bounded fit: a clamp can shrink an otherwise wider range.
-    // Slide a widened fit off either bound; both hard bounds win if the floor
-    // cannot fit between them. Resolve this before the optional manual zoom.
-    if (floorRange !== undefined && floorRange > 0 && Number.isFinite(floorRange)) {
-      const boundedMin = input.nonNegative && tMin < 0 ? 0 : tMin;
-      const boundedMax =
-        input.maxValue !== undefined && tMax > input.maxValue ? input.maxValue : tMax;
-      if (floorRange > boundedMax - boundedMin) {
-        // Halve before adding so large finite prices cannot overflow the midpoint.
-        const mid = tMin / 2 + tMax / 2;
-        let nextMin = mid - floorRange / 2;
-        let nextMax = mid + floorRange / 2;
-        if (input.nonNegative && nextMin < 0) {
-          nextMax -= nextMin;
-          nextMin = 0;
-        }
-        if (input.maxValue !== undefined && nextMax > input.maxValue) {
-          nextMin -= nextMax - input.maxValue;
-          nextMax = input.maxValue;
-        }
-        if (input.nonNegative && nextMin < 0) nextMin = 0;
-        // Ignore a floor that would overflow or round the bounds onto each other.
-        if (
-          Number.isFinite(nextMin) &&
-          Number.isFinite(nextMax) &&
-          nextMin < nextMax &&
-          Number.isFinite(nextMax - nextMin)
-        ) {
-          tMin = nextMin;
-          tMax = nextMax;
-        }
-      }
-    }
-
     // Keep this behavior in parity with the single-series engine: malformed
     // gesture output must never collapse, invert, or poison the shared axis.
     const requestedYScale = input.yRangeScale ?? 1;
@@ -407,24 +363,81 @@ export function tickLiveChartSeriesEngineFrame(
       requestedYScale > 0 && Number.isFinite(requestedYScale)
         ? requestedYScale
         : 1;
-    if (yScale !== 1) {
-      const scaledMid = (tMin + tMax) / 2;
-      let scaledHalf = ((tMax - tMin) / 2) * yScale;
-      // On non-negative charts, cap the zoom-out at the point where the floor
-      // reaches 0. Letting it grow and clamping min afterwards keeps only the
-      // top expanding, which pins the data to the bottom of the plot.
-      if (input.nonNegative && scaledHalf > scaledMid) scaledHalf = scaledMid;
-      const scaledMin = scaledMid - scaledHalf;
-      const scaledMax = scaledMid + scaledHalf;
-      if (
-        Number.isFinite(scaledMin) &&
-        Number.isFinite(scaledMax) &&
-        scaledMin < scaledMax
-      ) {
-        tMin = scaledMin;
-        tMax = scaledMax;
+    const isLogFit = input.isLog === true && tMin > 0;
+    if (isLogFit) {
+      const fit = fitLogRange(tMin, tMax, isExaggerate, input.minRange, input.maxValue, yScale);
+      tMin = fit.min;
+      tMax = fit.max;
+    } else {
+      const rawRange = tMax - tMin;
+      const marginFactor = isExaggerate ? 0.01 : 0.12;
+      const minRange =
+        rawRange * (isExaggerate ? 0.02 : 0.1) || (isExaggerate ? 0.04 : 0.4);
+
+      if (rawRange < minRange) {
+        const mid = (tMin + tMax) / 2;
+        tMin = mid - minRange / 2;
+        tMax = mid + minRange / 2;
       } else {
-        yScale = 1;
+        const margin = rawRange * marginFactor;
+        tMin -= margin;
+        tMax += margin;
+      }
+
+      const floorRange = input.minRange;
+      // Compare the bounded fit: a clamp can shrink an otherwise wider range.
+      // Slide a widened fit off either bound; both hard bounds win if the floor
+      // cannot fit between them. Resolve this before the optional manual zoom.
+      if (floorRange !== undefined && floorRange > 0 && Number.isFinite(floorRange)) {
+        const boundedMin = input.nonNegative && tMin < 0 ? 0 : tMin;
+        const boundedMax =
+          input.maxValue !== undefined && tMax > input.maxValue ? input.maxValue : tMax;
+        if (floorRange > boundedMax - boundedMin) {
+          // Halve before adding so large finite prices cannot overflow the midpoint.
+          const mid = tMin / 2 + tMax / 2;
+          let nextMin = mid - floorRange / 2;
+          let nextMax = mid + floorRange / 2;
+          if (input.nonNegative && nextMin < 0) {
+            nextMax -= nextMin;
+            nextMin = 0;
+          }
+          if (input.maxValue !== undefined && nextMax > input.maxValue) {
+            nextMin -= nextMax - input.maxValue;
+            nextMax = input.maxValue;
+          }
+          if (input.nonNegative && nextMin < 0) nextMin = 0;
+          // Ignore a floor that would overflow or round the bounds onto each other.
+          if (
+            Number.isFinite(nextMin) &&
+            Number.isFinite(nextMax) &&
+            nextMin < nextMax &&
+            Number.isFinite(nextMax - nextMin)
+          ) {
+            tMin = nextMin;
+            tMax = nextMax;
+          }
+        }
+      }
+
+      if (yScale !== 1) {
+        const scaledMid = (tMin + tMax) / 2;
+        let scaledHalf = ((tMax - tMin) / 2) * yScale;
+        // On non-negative charts, cap the zoom-out at the point where the floor
+        // reaches 0. Letting it grow and clamping min afterwards keeps only the
+        // top expanding, which pins the data to the bottom of the plot.
+        if (input.nonNegative && scaledHalf > scaledMid) scaledHalf = scaledMid;
+        const scaledMin = scaledMid - scaledHalf;
+        const scaledMax = scaledMid + scaledHalf;
+        if (
+          Number.isFinite(scaledMin) &&
+          Number.isFinite(scaledMax) &&
+          scaledMin < scaledMax
+        ) {
+          tMin = scaledMin;
+          tMax = scaledMax;
+        } else {
+          yScale = 1;
+        }
       }
     }
     // Track a changing multiplier without frame-lag. Once parked (including a
@@ -436,9 +449,18 @@ export function tickLiveChartSeriesEngineFrame(
     const maxV = input.maxValue;
     if (maxV !== undefined && tMax > maxV) tMax = maxV;
 
+    const logUnitsPerPixel = isLogFit ? Math.log(tMax / tMin) / input.canvasHeight : 0;
     const disjoint = tMin >= state.displayMax || tMax <= state.displayMin;
     if (snap || yScaleDragging) {
       state.displayMin = tMin;
+    } else if (isLogFit) {
+      state.displayMin = easeLogBound(
+        state.displayMin,
+        tMin,
+        rangeAnimationSpeed(speed, input.rangeAnimation, tMin < state.displayMin, disjoint),
+        input.dt,
+        logUnitsPerPixel,
+      );
     } else {
       state.displayMin = lerp(
         state.displayMin,
@@ -450,6 +472,14 @@ export function tickLiveChartSeriesEngineFrame(
 
     if (snap || yScaleDragging) {
       state.displayMax = tMax;
+    } else if (isLogFit) {
+      state.displayMax = easeLogBound(
+        state.displayMax,
+        tMax,
+        rangeAnimationSpeed(speed, input.rangeAnimation, tMax > state.displayMax, disjoint),
+        input.dt,
+        logUnitsPerPixel,
+      );
     } else {
       state.displayMax = lerp(
         state.displayMax,

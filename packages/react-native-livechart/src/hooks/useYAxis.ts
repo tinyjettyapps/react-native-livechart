@@ -6,6 +6,8 @@ import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import { computeGridEntries } from "../draw/grid";
 import type { ChartPadding } from "../draw/line";
 import type { GridMetrics } from "../types";
+import { isUsableBase, toAxisUnits } from "../math/priceScale";
+import type { AxisUnits } from "./useAxisUnits";
 
 /**
  * Compute Y-axis grid entries (values + labels) with animated fade-in/out.
@@ -21,12 +23,14 @@ export function useYAxis(
   gridMetrics: GridMetrics = GRID_METRICS_DEFAULTS,
   count = 0,
   intervalScale = 1,
+  /** Set when the axis shows percentages or an index instead of prices. */
+  axisUnits?: AxisUnits,
 ) {
   const prevInterval = useSharedValue(0);
   const labelAlphas = useSharedValue<Record<number, number>>({});
   // Only the price range moves this axis. Capturing `engine` would also rebuild it
   // on every clock step and eased live value.
-  const { displayMin, displayMax, canvasHeight } = engine;
+  const { displayMin, displayMax, canvasHeight, isLog } = engine;
 
   const yAxisEntries = useDerivedValue(() => {
     const dt = MS_PER_FRAME_60FPS;
@@ -40,20 +44,25 @@ export function useYAxis(
       const key = Number(previousKeys[i]);
       alphas[key] = previousAlphas[key];
     }
+    // Percentages are proportional to prices, so picking round ones only needs
+    // the bounds converted; the lines land at the same heights.
+    const base = axisUnits ? axisUnits.base.get() : 0;
+    const units = axisUnits && isUsableBase(base) ? axisUnits : undefined;
     const result = computeGridEntries(
-      displayMin.get(),
-      displayMax.get(),
+      units ? toAxisUnits(displayMin.get(), base, units.mode) : displayMin.get(),
+      units ? toAxisUnits(displayMax.get(), base, units.mode) : displayMax.get(),
       canvasHeight.get(),
       padding.top,
       padding.bottom,
       prevInterval.get(),
       alphas,
-      formatValue,
+      units ? units.format : formatValue,
       dt,
       minGap,
       gridMetrics,
       count,
-      intervalScale,
+      units ? 1 : intervalScale,
+      isLog,
     );
 
     prevInterval.set(result.interval);

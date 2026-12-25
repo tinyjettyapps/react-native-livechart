@@ -47,6 +47,14 @@ when width changes. Inline labels and axis badges may need extra space;
 `insets.right` remains authoritative.
 
 
+<ParamField body="priceScale" type="PriceScaleMode" default="linear">
+  `"linear"`, `"logarithmic"`, `"percentage"` or `"indexedTo100"`. The last two
+  measure each series from `SeriesConfig.base` or its first point, so assets
+  with different prices can be compared. Every value on the chart is then in
+  those units, including `formatValue`, reference lines, marker values,
+  `minRange` and `onScrub`. See [Price scale](/guides/price-scale).
+</ParamField>
+
 ## Presentation clock
 
 <ParamField body="presentationTime" type="SharedValue<number | undefined>">

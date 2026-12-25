@@ -1,6 +1,7 @@
 import type { LiveChartPoint, Marker, SeriesConfig } from "../types";
 import { interpolateAtTime } from "./interpolate";
 import { splineValueAtTime } from "./spline";
+import { priceToFraction } from "./priceScale";
 
 /** Screen-space position for one marker, index-aligned with the marker array. */
 export interface ProjectedMarker {
@@ -33,6 +34,7 @@ export interface ProjectMarkersOpts {
   displayWindow: number;
   displayMin: number;
   displayMax: number;
+  isLog?: boolean;
   /** Last time with a presented series anchor; the viewport may extend beyond it. */
   tipTime?: number;
   displaySeriesValues?: number[];
@@ -148,7 +150,7 @@ function projectInto(
   }
   const winStart = opts.timestamp - opts.displayWindow;
   const x = chartLeft + ((time - winStart) / opts.displayWindow) * chartW;
-  const y = chartTop + ((opts.displayMax - v) / valRange) * chartH;
+  const y = chartTop + priceToFraction(v, opts.displayMin, opts.displayMax, opts.isLog ?? false) * chartH;
   target.x = x;
   target.y = y;
   // Across, a marker shows only while its anchor is on the plot: it disappears

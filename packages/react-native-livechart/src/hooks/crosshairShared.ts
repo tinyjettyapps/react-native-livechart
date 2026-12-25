@@ -11,6 +11,7 @@ import {
 } from "../math/candleGaps";
 import { pickCandleAtTime } from "../math/pickCandle";
 import type { CandleGap, CandlePoint, Marker } from "../types";
+import { fractionToPrice, priceToFraction } from "../math/priceScale";
 
 const TOOLTIP_PAD_X = 8;
 const TOOLTIP_PAD_Y = 6;
@@ -243,6 +244,7 @@ export function computeScrubDotY(
   canvasHeight: number,
   padTop: number,
   padBottom: number,
+  isLog = false,
 ): number {
   "worklet";
   if (value === null) return -1;
@@ -250,7 +252,7 @@ export function computeScrubDotY(
   if (chartH <= 0) return -1;
   const valRange = displayMax - displayMin;
   if (valRange === 0) return padTop + chartH / 2;
-  return padTop + ((displayMax - value) / valRange) * chartH;
+  return padTop + priceToFraction(value, displayMin, displayMax, isLog) * chartH;
 }
 
 /**
@@ -267,6 +269,7 @@ export function pinnedPlotY(
   canvasHeight: number,
   padTop: number,
   padBottom: number,
+  isLog = false,
 ): number {
   "worklet";
   const bottom = canvasHeight - padBottom;
@@ -278,6 +281,7 @@ export function pinnedPlotY(
     canvasHeight,
     padTop,
     padBottom,
+    isLog,
   );
   return Math.min(bottom, Math.max(padTop, y));
 }
@@ -297,6 +301,7 @@ export function computeValueAtY(
   canvasHeight: number,
   padTop: number,
   padBottom: number,
+  isLog = false,
 ): number | null {
   "worklet";
   const chartH = canvasHeight - padTop - padBottom;
@@ -305,7 +310,7 @@ export function computeValueAtY(
   if (valRange === 0) return displayMin;
   const clampedY = Math.min(padTop + chartH, Math.max(padTop, y));
   const frac = (clampedY - padTop) / chartH; // 0 at top, 1 at bottom
-  return displayMax - frac * valRange; // top → displayMax, bottom → displayMin
+  return fractionToPrice(frac, displayMin, displayMax, isLog); // top → displayMax, bottom → displayMin
 }
 
 /** Rounds `price` to the nearest `increment` (no-op when increment is falsy/≤0). */

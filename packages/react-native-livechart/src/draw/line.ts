@@ -1,5 +1,6 @@
 import { BADGE_METRICS_DEFAULTS } from "../constants";
 import type { BadgeMetrics, ChartInsets, LiveChartPoint } from "../types";
+import { priceToFraction } from "../math/priceScale";
 export {
   BADGE_DOT_GAP,
   BADGE_MARGIN_RIGHT,
@@ -281,6 +282,7 @@ export function buildLinePoints(
   tipTime = now,
   /** Present only the newest recorded sample at the live tip's eased value. */
   liveTailValue?: number,
+  isLog = false,
 ): number[] {
   "worklet";
   const pts: number[] = out ?? [];
@@ -321,7 +323,12 @@ export function buildLinePoints(
   const tailIdx = liveTailValue != null && endIdx === data.length ? endIdx - 1 : -1;
 
   const xScale = chartW / windowSecs;
-  const yScale = chartH / valRange;
+  // A log line first collects raw prices as Y, then projects them in one pass, so
+  // the linear loops below stay free of per-point branches.
+  const isLogLine = isLog && displayMin > 0;
+  const yTop = isLogLine ? 0 : padding.top;
+  const yMax = isLogLine ? 0 : displayMax;
+  const yScale = isLogLine ? -1 : chartH / valRange;
 
   // Decimate to ~2 points per horizontal pixel once the window is denser than
   // that. Drawing more points than the canvas is wide is wasted per-frame work
@@ -335,7 +342,7 @@ export function buildLinePoints(
     for (let i = startIdx; i < endIdx; i++) {
       pts.push(
         padding.left + (data[i].time - winStart) * xScale,
-        padding.top + (displayMax - (i === tailIdx ? liveTailValue! : data[i].value)) * yScale,
+        yTop + (yMax - (i === tailIdx ? liveTailValue! : data[i].value)) * yScale,
       );
     }
   } else {
@@ -357,12 +364,12 @@ export function buildLinePoints(
           const b = minIdx <= maxIdx ? maxIdx : minIdx;
           pts.push(
             padding.left + (data[a].time - winStart) * xScale,
-            padding.top + (displayMax - (a === tailIdx ? liveTailValue! : data[a].value)) * yScale,
+            yTop + (yMax - (a === tailIdx ? liveTailValue! : data[a].value)) * yScale,
           );
           if (b !== a) {
             pts.push(
               padding.left + (data[b].time - winStart) * xScale,
-              padding.top + (displayMax - (b === tailIdx ? liveTailValue! : data[b].value)) * yScale,
+              yTop + (yMax - (b === tailIdx ? liveTailValue! : data[b].value)) * yScale,
             );
           }
         }
@@ -380,12 +387,12 @@ export function buildLinePoints(
     const b = minIdx <= maxIdx ? maxIdx : minIdx;
     pts.push(
       padding.left + (data[a].time - winStart) * xScale,
-      padding.top + (displayMax - (a === tailIdx ? liveTailValue! : data[a].value)) * yScale,
+      yTop + (yMax - (a === tailIdx ? liveTailValue! : data[a].value)) * yScale,
     );
     if (b !== a) {
       pts.push(
         padding.left + (data[b].time - winStart) * xScale,
-        padding.top + (displayMax - (b === tailIdx ? liveTailValue! : data[b].value)) * yScale,
+        yTop + (yMax - (b === tailIdx ? liveTailValue! : data[b].value)) * yScale,
       );
     }
     // Min/max reduction can omit the newest sample when it is not an extremum.
@@ -394,8 +401,14 @@ export function buildLinePoints(
     if (b !== lastIdx) {
       pts.push(
         padding.left + (data[lastIdx].time - winStart) * xScale,
-        padding.top + (displayMax - (lastIdx === tailIdx ? liveTailValue! : data[lastIdx].value)) * yScale,
+        yTop + (yMax - (lastIdx === tailIdx ? liveTailValue! : data[lastIdx].value)) * yScale,
       );
+    }
+  }
+
+  if (isLogLine) {
+    for (let i = 1; i < pts.length; i += 2) {
+      pts[i] = padding.top + priceToFraction(pts[i], displayMin, displayMax, true) * chartH;
     }
   }
 
@@ -413,7 +426,7 @@ export function buildLinePoints(
   // Live tip at current time with smoothed value
   pts.push(
     lineTipX(now, windowSecs, head, canvasWidth, padding),
-    padding.top + ((displayMax - displayValue) / valRange) * chartH,
+    padding.top + priceToFraction(displayValue, displayMin, displayMax, isLog) * chartH,
   );
 
   return pts;

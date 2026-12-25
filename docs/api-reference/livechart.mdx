@@ -747,6 +747,17 @@ range written by `priceScroll` or the axis-scale gesture, gliding the right edge
   Hard upper bound for the Y-axis range.
 </ParamField>
 
+<ParamField body="priceScale" type="PriceScaleMode | PriceScaleConfig" default="linear">
+  How the Y-axis spaces and labels prices: `"linear"`, `"logarithmic"`,
+  `"percentage"` or `"indexedTo100"`. The object form
+  `{ mode, base?, format? }` sets the reference price for the last two (default:
+  the first data point, or the first candle's open) and the worklet that formats
+  their labels. Percentage and indexed scales change the grid labels, the live
+  badge and the free crosshair's price label; tooltips, reference lines and
+  callbacks stay in prices. A logarithmic axis is drawn linearly while the
+  visible range reaches zero or below. See [Price scale](/guides/price-scale).
+</ParamField>
+
 <ParamField body="minRange" type="number">
   Minimum auto-fitted Y span in data units, giving near-flat data room for
   distinct formatted labels. `nonNegative` and `maxValue` shift the span;

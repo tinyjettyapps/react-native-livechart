@@ -82,6 +82,8 @@ export interface EngineConfig {
    *  last point to "now" (`threshold.extendToNow`). Default `true`. */
   thresholdRangeExtendToNow?: boolean;
   nonNegative?: boolean;
+  /** Logarithmic price axis. */
+  isLog?: boolean;
   maxValue?: number;
   minRange?: number;
   /** Positive, finite live Y-range multiplier (1 = auto-fit); read each frame. */
@@ -147,6 +149,8 @@ export interface EngineConfig {
 export interface ChartEngineLayout {
   displayMin: SharedValue<number>;
   displayMax: SharedValue<number>;
+  /** Prices are spaced by ratio. Pass to every price-to-pixel projection. */
+  isLog?: boolean;
   /** Animating window (lerps toward {@link timeWindow}); use for positioning. */
   displayWindow: SharedValue<number>;
   /**
@@ -297,6 +301,7 @@ export interface EngineFrameRefs {
   thresholdRangeExtendToStart?: SharedValue<boolean>;
   thresholdRangeExtendToNow?: SharedValue<boolean>;
   nonNegativeSV?: SharedValue<boolean>;
+  isLogSV?: SharedValue<boolean>;
   maxValueSV?: SharedValue<number | undefined>;
   minRangeSV?: SharedValue<number | undefined>;
   yRangeScaleSV?: SharedValue<number>;
@@ -480,6 +485,7 @@ export function applyLiveChartEngineFrame(
     sv.thresholdRangeExtendToStart?.value ?? true;
   input.thresholdRangeExtendToNow = sv.thresholdRangeExtendToNow?.value ?? true;
   input.nonNegative = sv.nonNegativeSV?.value ?? false;
+  input.isLog = sv.isLogSV?.value ?? false;
   input.maxValue = sv.maxValueSV?.value;
   input.minRange = sv.minRangeSV?.value;
   input.yRangeScale = sv.yRangeScaleSV?.value ?? 1;
@@ -581,6 +587,7 @@ export function useLiveChartEngine(
     thresholdRangeExtendToNow: configuredThresholdRangeExtendToNow,
     thresholdRangeExtendToStart: configuredThresholdRangeExtendToStart,
     nonNegative,
+    isLog,
     maxValue,
     minRange,
     yRangeScale,
@@ -689,6 +696,7 @@ export function useLiveChartEngine(
     () => configuredThresholdRangeExtendToStart ?? true,
   );
   const nonNegativeSV = useDerivedValue(() => nonNegative ?? false);
+  const isLogSV = useDerivedValue(() => isLog ?? false);
   const maxValueSV = useDerivedValue(() => maxValue);
   const minRangeSV = useDerivedValue(() => minRange);
   const nowOverrideSV = useDerivedValue(() => nowOverride);
@@ -803,6 +811,7 @@ export function useLiveChartEngine(
       thresholdRangeExtendToStart,
       thresholdRangeExtendToNow,
       nonNegativeSV,
+      isLogSV,
       maxValueSV,
       minRangeSV,
       yRangeScaleSV: yRangeScale,
@@ -865,6 +874,7 @@ export function useLiveChartEngine(
       minRangeSV,
       modeSV,
       nonNegativeSV,
+      isLogSV,
       nowOverrideSV,
       pausedSV,
       referenceValue,
@@ -923,6 +933,7 @@ export function useLiveChartEngine(
         maxValueSV.get(),
         minRangeSV.get(),
         nonNegativeSV.get(),
+        isLogSV.get(),
         yRangeScale?.get(),
         referenceValue.get(),
         referenceValues.get(),
@@ -959,7 +970,7 @@ export function useLiveChartEngine(
     // Keep this mapper ahead of path consumers across React config changes.
     [snapConfiguration, timeWindow, viewWindow, viewEnd, viewRange, viewRangeGestureOwned, modeSV,
       nowOverrideSV, windowBufferSV, windowBufferSecondsSV, smoothing, maxValueSV, minRangeSV,
-      nonNegativeSV, yRangeScale, referenceValue, referenceValues,
+      nonNegativeSV, isLogSV, yRangeScale, referenceValue, referenceValues,
       rangeAnimationSV, adaptiveSpeedBoostSV, exaggerateSV,
       thresholdRangePoints, thresholdRangeExtendToStart, thresholdRangeExtendToNow,
       pausedSV, allowFutureViewEndSV, viewWindowSmoothingSV, candleGapsSV,
@@ -1007,7 +1018,7 @@ export function useLiveChartEngine(
     return [pointHistory.get(), candleHistory.get(), data.get(), value.get(), candles?.get(), liveCandle?.get(), canvasWidth.get(),
       canvasHeight.get(), timeWindow.get(), smoothing.get(), rangeAnimationSV.get(), adaptiveSpeedBoostSV.get(),
       exaggerateSV.get(), referenceValue.get(), referenceValues.get(), thresholdRangePoints.get(),
-      thresholdRangeExtendToStart.get(), thresholdRangeExtendToNow.get(), nonNegativeSV.get(),
+      thresholdRangeExtendToStart.get(), thresholdRangeExtendToNow.get(), nonNegativeSV.get(), isLogSV.get(),
       maxValueSV.get(), minRangeSV.get(), yRangeScale?.get(), nowOverrideSV.get(), windowBufferSV.get(), windowBufferSecondsSV.get(), pausedSV.get(),
       viewEnd.get(), viewWindow.get(), viewRange.get(), viewRangeGestureOwned.get(), viewWindowSmoothingSV.get(), allowFutureViewEndSV.get(), returnT.get(), returnFrom.get(),
       snapSV.get(), modeSV.get(), candleGapsSV.get(), candleGapBridgeNoTradesSV.get(),
@@ -1015,7 +1026,7 @@ export function useLiveChartEngine(
       keepAwake?.get(), wakeSignal?.get()];
   }, [pointHistory, candleHistory, data, value, candles, liveCandle, canvasWidth, canvasHeight, timeWindow, smoothing, rangeAnimationSV,
     adaptiveSpeedBoostSV, exaggerateSV, referenceValue, referenceValues, thresholdRangePoints,
-    thresholdRangeExtendToStart, thresholdRangeExtendToNow, nonNegativeSV, maxValueSV, minRangeSV, yRangeScale,
+    thresholdRangeExtendToStart, thresholdRangeExtendToNow, nonNegativeSV, isLogSV, maxValueSV, minRangeSV, yRangeScale,
     nowOverrideSV, windowBufferSV, windowBufferSecondsSV, pausedSV, viewEnd, viewWindow, viewRange, viewRangeGestureOwned, viewWindowSmoothingSV, allowFutureViewEndSV, returnT,
     returnFrom, snapSV, modeSV, candleGapsSV, candleGapBridgeNoTradesSV, candleGapBridgeUnavailableSV,
     candleGapBridgeUnknownSV, isFrameLoopActive, keepAwake, wakeSignal]);
@@ -1104,6 +1115,7 @@ export function useLiveChartEngine(
           maxValueSV.get(),
           minRangeSV.get(),
           nonNegativeSV.get(),
+          isLogSV.get(),
           yRangeScale?.get(),
           referenceValue.get(),
           ...(referenceValues.get() ?? []),
@@ -1137,6 +1149,7 @@ export function useLiveChartEngine(
     displayValue,
     displayMin,
     displayMax,
+    isLog,
     displayWindow,
     timeWindow,
     canvasWidth,

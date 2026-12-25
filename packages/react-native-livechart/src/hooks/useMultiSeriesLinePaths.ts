@@ -87,6 +87,7 @@ export function useMultiSeriesLinePaths(
         false,
         engine.tipTime?.get(),
         liveTailValue,
+        engine.isLog,
       );
       const seriesTolerance = s[i].simplify ?? simplifyTolerance;
       const pts =

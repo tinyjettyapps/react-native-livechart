@@ -62,6 +62,7 @@ export function useThreshold(
       engine.canvasHeight.get(),
       padding.top,
       padding.bottom,
+      engine.isLog,
     );
   });
 
@@ -179,6 +180,7 @@ export function useThresholdSeries(
       padding.bottom,
       THRESHOLD_SAMPLE_COUNT,
       buf,
+      engine.isLog,
     );
   });
 
@@ -280,6 +282,7 @@ export function useThresholdSeries(
       engine.canvasHeight.get(),
       padding.top,
       padding.bottom,
+      engine.isLog,
     ),
   );
 

@@ -47,6 +47,7 @@ export interface PanScrollEngineRefs {
   /** Eased display range, snapshotted into `viewRange` when a price pan begins. */
   displayMin?: SharedValue<number>;
   displayMax?: SharedValue<number>;
+  isLog?: boolean;
   /** Fitted range the pan may travel `maxOvershoot` spans past. */
   fitMin?: SharedValue<number>;
   fitMax?: SharedValue<number>;
@@ -261,8 +262,21 @@ export function nextPriceRange(
   fitMin: number,
   fitMax: number,
   maxOvershoot: number,
+  isLog = false,
 ): Pick<ChartScale, "min" | "max"> {
   "worklet";
+  // A log axis pans by ratio: the same drag, measured in logarithms.
+  if (isLog && cur.min > 0) {
+    const span = Math.log(cur.max / cur.min);
+    if (!(span > 0) || !(plotHeight > 0) || !Number.isFinite(changeY)) return cur;
+    let shift = (changeY / plotHeight) * span;
+    if (fitMin > 0 && fitMin < fitMax) {
+      const allowance = span * maxOvershoot;
+      shift = Math.max(shift, Math.log(fitMin / cur.min) - allowance);
+      shift = Math.min(shift, Math.log(fitMax / cur.max) + allowance);
+    }
+    return { min: cur.min * Math.exp(shift), max: cur.max * Math.exp(shift) };
+  }
   const span = cur.max - cur.min;
   if (!(span > 0) || !(plotHeight > 0) || !Number.isFinite(changeY)) return cur;
   let shift = (changeY / plotHeight) * span;
@@ -315,6 +329,7 @@ export function usePanScroll({
     viewRangeGestureOwned,
     displayMin,
     displayMax,
+    isLog,
     fitMin,
     fitMax,
     viewWindow,
@@ -449,6 +464,7 @@ export function usePanScroll({
               fitMin?.get() ?? NaN,
               fitMax?.get() ?? NaN,
               maxOvershoot,
+              isLog,
             ),
           );
         }
@@ -578,6 +594,7 @@ export function usePanScroll({
     canvasWidth,
     displayMax,
     displayMin,
+    isLog,
     displayWindow,
     enabled,
     fitMax,
