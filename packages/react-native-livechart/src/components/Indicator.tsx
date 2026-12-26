@@ -197,9 +197,12 @@ export function useIndicatorValues({
       // A string compares by content, so unchanged frames write nothing.
       return fromZero ? `${Math.min(min, 0)},${Math.max(max, 0)}` : `${min},${max}`;
     },
-    (range, previous) => {
-      if (range === previous) return;
-      ranges.set({ ...ranges.get(), [id]: range ? range.split(",").map(Number) : [] });
+    (range) => {
+      const all = ranges.get();
+      // Against the entry itself: the previous range outlives a hidden `Activity`,
+      // whose cleanup deletes the entry.
+      if (all[id]?.join(",") === range) return;
+      ranges.set({ ...all, [id]: range ? range.split(",").map(Number) : [] });
     },
     [points, includeInRange, fromZero, halfCandle, timestamp, displayWindow, headTime, ranges, id],
   );

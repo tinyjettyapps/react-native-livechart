@@ -1,10 +1,12 @@
+import { useRef } from "react";
 import { useDerivedValue, useSharedValue } from "react-native-reanimated";
 
 import type { SkFont } from "@shopify/react-native-skia";
 import { GRID_METRICS_DEFAULTS, MS_PER_FRAME_60FPS } from "../constants";
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
-import { computeGridEntries } from "../draw/grid";
+import { computeGridEntries, type YAxisEntry } from "../draw/grid";
 import type { ChartPadding } from "../draw/line";
+import { hasSameItems } from "../lib/hasSameItems";
 import type { GridMetrics } from "../types";
 import { isUsableBase, toAxisUnits } from "../math/priceScale";
 import type { AxisUnits } from "./useAxisUnits";
@@ -32,6 +34,7 @@ export function useYAxis(
   // on every clock step and eased live value.
   const { displayMin, displayMax, canvasHeight, isLog } = engine;
 
+  const published = useRef({ entries: [] as YAxisEntry[] });
   const yAxisEntries = useDerivedValue(() => {
     const dt = MS_PER_FRAME_60FPS;
 
@@ -76,7 +79,12 @@ export function useYAxis(
     }
     if (cacheChanged) labelAlphas.set(alphas);
 
-    return result.entries;
+    // Writing `labelAlphas` runs this once more. The same list again keeps that run
+    // from redrawing the chart.
+    if (!hasSameItems(published.current.entries, result.entries)) {
+      published.current.entries = result.entries;
+    }
+    return published.current.entries;
   });
 
   return { yAxisEntries, font };

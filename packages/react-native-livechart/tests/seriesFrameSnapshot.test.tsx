@@ -4,6 +4,8 @@ import { useFrameCallback, useSharedValue } from "react-native-reanimated";
 import { useLiveChartSeriesEngine } from "../src/core/useLiveChartSeriesEngine";
 import type { SeriesConfig } from "../src/types";
 
+// It subscribes to real shared values; the ones below are plain objects.
+jest.mock("../src/core/useHistoryRevision", () => ({ useHistoryRevision: () => undefined }));
 // Keep the real hook and frame implementation, controlling only scheduling and
 // SharedValue storage so writes between frames can be observed deterministically.
 jest.mock("react-native-reanimated", () => {

@@ -17,6 +17,7 @@ import type {
 import type { MultiEngineState } from "../core/useLiveChartEngine";
 import { priceToFraction } from "../math/priceScale";
 import type { SeriesConfig } from "../types";
+import { pulseClockTime } from "./DotOverlay";
 import { startUpdatePulse, useUpdatePulse } from "./updatePulse";
 
 const MIN_PULSE_RADIUS = 6;
@@ -227,7 +228,12 @@ export function MultiSeriesDots({
   const continuous = pulse?.mode === "onUpdate" ? null : pulse;
   const pulseClock = useFrameCallback((frame) => {
     if (!continuous || viewEnd?.get() != null) return;
-    pulseClockMs.value = frame.timestamp;
+    pulseClockMs.value = pulseClockTime(
+      frame.timestamp,
+      continuous.interval,
+      continuous.duration,
+      continuous.maxRadius,
+    );
   }, continuous != null);
   useEffect(() => {
     pulseClock.setActive(continuous != null);

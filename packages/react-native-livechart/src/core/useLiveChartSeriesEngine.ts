@@ -10,16 +10,24 @@ import {
   type SharedValue,
 } from "react-native-reanimated";
 import { MS_PER_FRAME_60FPS, RETURN_TO_LIVE_MS } from "../constants";
+import { hasSameItems } from "../lib/hasSameItems";
 import type { LiveChartSeriesProps, LiveChartPoint, SeriesRangeAnimationConfig, SeriesConfig } from "../types";
 import {
   tickLiveChartSeriesEngineFrame,
   type MultiEngineTickInput,
   type MultiEngineTickMutable,
 } from "./liveChartSeriesEngineTick";
+import type { HistoryRevision } from "./historyRangeCache";
+import { useHistoryRevision } from "./useHistoryRevision";
 import type { ChartEngineScroll, MultiEngineState } from "./useLiveChartEngine";
 
 export interface MultiSeriesEngineConfig {
   series: SharedValue<SeriesConfig[]>;
+  /**
+   * Notifies when a history changes. The reveal bridge hands `series` on as the same
+   * array, which hides in-place edits, so the chart passes the original here.
+   */
+  seriesChangeSource?: SharedValue<SeriesConfig[]>;
   timeWindow: number;
   historyStartTime?: number;
   smoothing: number;
@@ -78,6 +86,8 @@ export interface MultiEngineFrameRefs {
   series: SharedValue<SeriesConfig[]>;
   /** Drawing input published with this frame's range/tips. Optional for standalone callers. */
   renderedSeries?: SharedValue<SeriesConfig[]>;
+  /** Replaced on every write to `series`, including in-place edits of its histories. */
+  seriesRevision?: SharedValue<HistoryRevision<SeriesConfig> | undefined>;
   displaySeriesValues: SharedValue<number[]>;
   smoothRecordedTail?: SharedValue<boolean>;
   seriesOpacities: SharedValue<number[]>;
@@ -144,16 +154,17 @@ export interface MultiEngineFrameRefs {
 
 /**
  * Reusable per-frame scratch for {@link applyLiveChartSeriesEngineFrame}. The
- * output arrays ping-pong so the assigned reference still changes each frame
- * (Reanimated propagates on reference change), while the state/input containers
- * are mutated in place. Create one per engine.
+ * output arrays take turns, so a changed one gets a new reference (Reanimated
+ * propagates on reference change) and an unchanged one is not published, while the
+ * state/input containers are mutated in place. Create one per engine.
  */
 export interface MultiSeriesEngineScratch {
   dvA: number[];
   dvB: number[];
   opA: number[];
   opB: number[];
-  tick: boolean;
+  /** The {@link MultiEngineFrameRefs.seriesRevision} last drawn. */
+  drawnRevision?: HistoryRevision<SeriesConfig>;
   state: MultiEngineTickMutable;
   input: MultiEngineTickInput;
 }
@@ -169,7 +180,6 @@ export function makeMultiSeriesEngineScratch(): MultiSeriesEngineScratch {
     dvB,
     opA,
     opB,
-    tick: false,
     state: {
       displayMin: 0,
       displayMax: 1,
@@ -194,6 +204,13 @@ export function makeMultiSeriesEngineScratch(): MultiSeriesEngineScratch {
       series: [],
     },
   };
+}
+
+function hasSameNumbers(a: number[], b: number[]): boolean {
+  "worklet";
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
+  return true;
 }
 
 /**
@@ -231,9 +248,9 @@ export function applyLiveChartSeriesEngineFrame(
   let displayValues: number[];
   let opacities: number[];
   if (scratch) {
-    scratch.tick = !scratch.tick;
-    displayValues = scratch.tick ? scratch.dvA : scratch.dvB;
-    opacities = scratch.tick ? scratch.opA : scratch.opB;
+    // Never the published one: it must stay as it is to compare against.
+    displayValues = curDv === scratch.dvA ? scratch.dvB : scratch.dvA;
+    opacities = curOp === scratch.opA ? scratch.opB : scratch.opA;
     displayValues.length = curDv.length;
     for (let i = 0; i < curDv.length; i++) displayValues[i] = curDv[i];
     opacities.length = curOp.length;
@@ -265,6 +282,7 @@ export function applyLiveChartSeriesEngineFrame(
   state.displayWindow = requestedWindow ?? sv.displayWindow.value;
   state.timestamp = sv.timestamp.value;
   state.liveEdge = sv.liveEdgeSV?.value ?? 0;
+  state.currentTime = sv.currentTimeSV?.value;
   state.displayValues = displayValues;
   state.opacities = opacities;
   state.extremaMinValue = sv.extremaMinValue.value;
@@ -330,9 +348,9 @@ export function applyLiveChartSeriesEngineFrame(
   if (sv.followingSV) sv.followingSV.value = state.following!;
   if (sv.currentTimeSV) sv.currentTimeSV.value = state.currentTime!;
   if (sv.fullHistoryWindowSV) sv.fullHistoryWindowSV.value = state.fullHistoryWindow ?? null;
-  sv.displaySeriesValues.value = state.displayValues;
+  if (!hasSameNumbers(curDv, state.displayValues)) sv.displaySeriesValues.value = state.displayValues;
   if (sv.smoothRecordedTail) sv.smoothRecordedTail.value = state.smoothRecordedTail ?? false;
-  sv.seriesOpacities.value = state.opacities;
+  if (!hasSameNumbers(curOp, state.opacities)) sv.seriesOpacities.value = state.opacities;
   sv.extremaMinValue.value = state.extremaMinValue;
   sv.extremaMaxValue.value = state.extremaMaxValue;
   sv.extremaMinTime.value = state.extremaMinTime;
@@ -341,7 +359,10 @@ export function applyLiveChartSeriesEngineFrame(
   // calculated their range and tips. Publish from the same measured frame and
   // the same input read above. Copy entries because producers can mutate live
   // values in place; retain history arrays to avoid copying every point per frame.
-  if (sv.renderedSeries && input.canvasWidth !== 0 && input.canvasHeight !== 0) {
+  const revision = sv.seriesRevision?.value;
+  if (sv.renderedSeries && input.canvasWidth !== 0 && input.canvasHeight !== 0 &&
+    (revision !== scratch?.drawnRevision || !hasSameItems(sv.renderedSeries.value, seriesSnap))) {
+    if (scratch) scratch.drawnRevision = revision;
     const rendered: SeriesConfig[] = [];
     for (let i = 0; i < seriesSnap.length; i++) {
       rendered.push({ ...seriesSnap[i] });
@@ -463,6 +484,7 @@ export function useLiveChartSeriesEngine(
   }, [config.snapKey, snapSV]);
 
   const { series } = config;
+  const seriesRevision = useHistoryRevision(series, config.seriesChangeSource);
 
   // Reused per-frame output buffers (ping-ponged) — see applyLiveChartSeriesEngineFrame.
   const scratchRef = useRef<MultiSeriesEngineScratch | null>(null);
@@ -475,6 +497,7 @@ export function useLiveChartSeriesEngine(
   const frameRefs: MultiEngineFrameRefs = {
     series,
     renderedSeries,
+    seriesRevision,
     displaySeriesValues,
     smoothRecordedTail,
     seriesOpacities,

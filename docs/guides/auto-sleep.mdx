@@ -67,3 +67,20 @@ supported, including on native Reanimated 4.7.
 Use `static` for a historical chart. To gate live engine ticks from the UI thread,
 keep `static={false}` and pass an `isFrameLoopActive` shared value instead.
 Neither option stops your external data source.
+
+## What keeps a phone busy
+
+Every frame that draws costs battery and heat. A chart draws only when something on
+it moves, so these decide how often that is:
+
+| What | When it draws |
+| --- | --- |
+| A new price | Until the line, range and badge have eased to it, under a second or two |
+| Time passing | Once per half pixel: about 13 times a second on a 400 px chart of one minute, almost never on a day |
+| `pulse`, on by default | Every frame while a ring is visible, about half the time |
+| `degen`, `loading` | Every frame while active |
+
+With several charts on a screen, start with `pulse={false}`, or
+`pulse={{ mode: "onUpdate" }}` for a ring only when a price arrives. On
+`LiveChartSeries` the pulse is `dot={{ pulse: false }}`. For charts that are off
+screen, set `isFrameLoopActive` to `false`, or use `static` for ones that never move.

@@ -1,12 +1,14 @@
 import { MOTION_METRICS_DEFAULTS } from "../constants";
-import { lerp } from "../math/lerp";
 import { rangeAnimationSpeed } from "../math/rangeAnimation";
 import { smoothstep } from "../math/squiggly";
 import type { LiveChartPoint, SeriesRangeAnimationConfig, SeriesConfig } from "../types";
 import { seriesCandleWidth } from "../math/seriesCandles";
 import { easeLogBound, fitLogRange } from "../math/priceScale";
+import { advanceTimestampByPixel, lerpAndSettle } from "./liveChartEngineTick";
 
 const NO_POINTS: LiveChartPoint[] = [];
+/** Opacity change too small for a display to show. */
+const OPACITY_STEP = 1 / 255;
 
 export interface MultiEngineTickMutable {
   displayMin: number;
@@ -138,7 +140,17 @@ export function tickLiveChartSeriesEngineFrame(
   input: MultiEngineTickInput,
 ): void {
   "worklet";
-  const baseNow = input.presentationTime ?? input.nowOverride ?? input.nowSeconds ?? Date.now() / 1000;
+  const clock = input.presentationTime ?? input.nowOverride;
+  const now = clock ?? input.nowSeconds ?? Date.now() / 1000;
+  // Everything on the time axis follows this one clock, so between half-pixel
+  // steps a quiet chart publishes nothing and Skia has nothing to redraw.
+  const steppedWindow = Math.min(
+    state.displayWindow,
+    input.viewWindow ?? state.fullHistoryWindow ?? input.timeWindow,
+  );
+  const baseNow = clock === undefined && state.currentTime !== undefined && input.canvasWidth > 0
+    ? advanceTimestampByPixel(state.currentTime, now, steppedWindow / input.canvasWidth)
+    : now;
   const buffer = input.windowBuffer ?? 0;
   const bufferSeconds = Math.max(0, input.windowBufferSeconds ?? 0);
   const start = input.historyStartTime;
@@ -225,7 +237,7 @@ export function tickLiveChartSeriesEngineFrame(
     (fullWindow != null && (scrolledBack || input.paused) ? state.displayWindow : liveWindow);
   state.displayWindow = snap || anchoredFollowing
     ? targetWindow
-    : lerp(state.displayWindow, targetWindow, speed, input.dt);
+    : lerpAndSettle(state.displayWindow, targetWindow, speed, input.dt, targetWindow / input.canvasWidth);
 
   const at = input.timeHorizonAt;
   const progress = input.timeHorizonProgress ?? 0;
@@ -238,6 +250,7 @@ export function tickLiveChartSeriesEngineFrame(
   // edge and width can round past a sample sitting exactly on the boundary.
   const winStart = anchoredFollowing ? start! : state.timestamp - state.displayWindow;
   const range = state.displayMax - state.displayMin;
+  const isLogRange = input.isLog === true && state.displayMin > 0;
 
   // Historical edges use recorded values. An edge parked in or beyond the
   // future buffer still ends at the presentation head, using its presented
@@ -264,6 +277,9 @@ export function tickLiveChartSeriesEngineFrame(
       (1 - gapRatio) *
         (input.adaptiveSpeedBoost ??
           MOTION_METRICS_DEFAULTS.adaptiveSpeedBoost);
+    // On a log axis a pixel is worth less the lower the price.
+    const valueUnitsPerPixel =
+      (isLogRange ? Math.log(state.displayMax / state.displayMin) * target : range) / input.canvasHeight;
     // An explicit replay head already presents its value; do not ease it twice.
     // Ordinary live appends must still ease the price. The line builder presents
     // the newest recorded sample at the same eased value so the line cannot
@@ -274,10 +290,10 @@ export function tickLiveChartSeriesEngineFrame(
       latest.time <= Math.min(state.timestamp, baseNow) && latest.value === target;
     state.displayValues[i] = snap || targetIsPresented
       ? target
-      : lerp(cur, target, adaptiveSpeed, input.dt);
+      : lerpAndSettle(cur, target, adaptiveSpeed, input.dt, valueUnitsPerPixel);
 
     const targetOp = series[i].visible !== false ? 1 : 0;
-    state.opacities[i] = lerp(state.opacities[i], targetOp, speed, input.dt);
+    state.opacities[i] = lerpAndSettle(state.opacities[i], targetOp, speed, input.dt, OPACITY_STEP);
   }
 
   let tMin = Infinity;
@@ -483,6 +499,10 @@ export function tickLiveChartSeriesEngineFrame(
 
     const logUnitsPerPixel = isLogFit ? Math.log(tMax / tMin) / input.canvasHeight : 0;
     const disjoint = tMin >= state.displayMax || tMax <= state.displayMin;
+    // A subpixel settle must not jump across the other bound of a disjoint fit.
+    const rangeUnitsPerPixel = disjoint && input.rangeAnimation?.animateExpansion
+      ? 0
+      : (tMax - tMin) / input.canvasHeight;
     if (snap || yScaleDragging) {
       state.displayMin = tMin;
     } else if (isLogFit) {
@@ -494,11 +514,12 @@ export function tickLiveChartSeriesEngineFrame(
         logUnitsPerPixel,
       );
     } else {
-      state.displayMin = lerp(
+      state.displayMin = lerpAndSettle(
         state.displayMin,
         tMin,
         rangeAnimationSpeed(speed, input.rangeAnimation, tMin < state.displayMin, disjoint),
         input.dt,
+        rangeUnitsPerPixel,
       );
     }
 
@@ -513,11 +534,12 @@ export function tickLiveChartSeriesEngineFrame(
         logUnitsPerPixel,
       );
     } else {
-      state.displayMax = lerp(
+      state.displayMax = lerpAndSettle(
         state.displayMax,
         tMax,
         rangeAnimationSpeed(speed, input.rangeAnimation, tMax > state.displayMax, disjoint),
         input.dt,
+        rangeUnitsPerPixel,
       );
     }
   }

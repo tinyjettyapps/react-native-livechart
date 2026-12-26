@@ -6,6 +6,8 @@ import type { SeriesConfig } from "../src/types";
 let mockFrame: (frame: { timeSincePreviousFrame: number }) => void;
 let mockScrollPrepare: () => boolean;
 let mockScrollReact: (enabled: boolean, previous: boolean | null) => void;
+// It subscribes to real shared values; the ones below are plain objects.
+jest.mock("../src/core/useHistoryRevision", () => ({ useHistoryRevision: () => undefined }));
 jest.mock("react-native-reanimated", () => {
   const React = jest.requireActual<typeof import("react")>("react");
   return {

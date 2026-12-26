@@ -120,7 +120,8 @@ describe("applyLiveChartSeriesEngineFrame", () => {
     expect(scratch.input).toBe(inputIdentity);
     expect(scratch.input.yRangeScale).toBe(0.5);
     expect(scratch.state.lastYRangeScale).toBe(0.5);
-    expect(secondOutput).not.toBe(firstOutput);
+    // The settled value isn't published again, so nothing redraws for it.
+    expect(secondOutput).toBe(firstOutput);
     expect(sv.displaySeriesValues.value).toBe(firstOutput);
     expect(sv.displaySeriesValues.value.length).toBe(1);
     // The single series' lone point becomes the live extrema.

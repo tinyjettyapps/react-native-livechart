@@ -21,8 +21,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   show their values at it, and the tooltip lists the indicators on the price.
   `onScrub` and `renderTooltip` get them as `indicators`.
 
+### Changed
+
+- `LiveChartSeries` moves its time axis in half-pixel steps, as `LiveChart` already
+  does, and lands its eased values, opacities, window and price range once the rest is
+  too small to see. It used to redraw every frame for as long as it was mounted. With
+  the live-dot pulse off, a quiet chart now redraws only when something moves, and
+  the pulse no longer costs anything between two rings.
+
 ### Fixed
 
+- The live badge kept the whole chart redrawing for seconds after its color had
+  visibly finished changing. This also held `static` and `autoSleep` charts awake.
+- Every half-pixel step of the time axis drew the chart twice.
+- An indicator dropped out of the price range for good when its screen was hidden and
+  shown again with React's `Activity`.
 - The order ticket's time badge sat inside the volume bars instead of on the time axis.
 - `LiveChartSeries` stacks candles and lines in one chart. Set `candles` on a
   series, with `liveCandle`, `candleWidth`, `upColor` and `downColor`, to draw it

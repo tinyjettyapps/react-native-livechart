@@ -5,6 +5,7 @@ import type { SkFont } from "@shopify/react-native-skia";
 import { MS_PER_FRAME_60FPS } from "../constants";
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import type { ChartPadding } from "../draw/line";
+import { hasSameItems } from "../lib/hasSameItems";
 import { makeLabelWidthCache, measureLabelWidth } from "../lib/measureFontTextWidth";
 import {
   closedHoursTicks,
@@ -96,6 +97,7 @@ export function useXAxis(
   }, [formatTime, labelAlphas]);
 
   const widthCache = useRef(makeLabelWidthCache());
+  const published = useRef({ entries: [] as XAxisEntry[] });
   const xAxisEntries = useDerivedValue(() => {
     const w = canvasWidth.get();
     const h = canvasHeight.get();
@@ -268,7 +270,10 @@ export function useXAxis(
       drawn.push(entry);
     }
 
-    return drawn;
+    // Writing `labelAlphas` runs this once more. The same list again keeps that run
+    // from redrawing the chart.
+    if (!hasSameItems(published.current.entries, drawn)) published.current.entries = drawn;
+    return published.current.entries;
   });
 
   return { xAxisEntries, font };

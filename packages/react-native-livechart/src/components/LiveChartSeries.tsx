@@ -602,6 +602,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
   const effectiveYRangeScale = useYAxisScaleValue(yRangeScale);
   const engine = useLiveChartSeriesEngine({
     series: effectiveSeries,
+    seriesChangeSource: series,
     timeWindow,
     paused,
     // Switching units moves every value; easing there would sweep the chart.

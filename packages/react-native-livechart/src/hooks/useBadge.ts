@@ -14,6 +14,7 @@ import {
   measureFontTextWidth,
   type TextWidthCache,
 } from "../lib/measureFontTextWidth";
+import { lerpAndSettle } from "../core/liveChartEngineTick";
 import type { ChartEngineWithLiveValue } from "../core/useLiveChartEngine";
 import { rightAnchoredYAxisColumnLayout, type YAxisEntry } from "../draw/grid";
 import {
@@ -23,7 +24,6 @@ import {
 } from "../draw/line";
 import { axisBadgeBounds } from "../math/axisBadgeLayout";
 import { hexToRgb, lerpColor } from "../math/color";
-import { lerp } from "../math/lerp";
 import type {
   BadgeMetrics,
   BadgeVariant,
@@ -291,14 +291,16 @@ export function useBadge(
     } else if (momentum) {
       const m = momentum.get();
       const targetRgb = m === "up" ? upRgb : m === "down" ? downRgb : accentRgb;
+      // These are inputs of this very worklet, so each step asks for the next one.
+      // Landing once the rounded color is there is what ends the redraws.
       colorR.set(
-        lerp(colorR.get(), targetRgb[0], badgeColorSpeed, MS_PER_FRAME_60FPS),
+        lerpAndSettle(colorR.get(), targetRgb[0], badgeColorSpeed, MS_PER_FRAME_60FPS, 1),
       );
       colorG.set(
-        lerp(colorG.get(), targetRgb[1], badgeColorSpeed, MS_PER_FRAME_60FPS),
+        lerpAndSettle(colorG.get(), targetRgb[1], badgeColorSpeed, MS_PER_FRAME_60FPS, 1),
       );
       colorB.set(
-        lerp(colorB.get(), targetRgb[2], badgeColorSpeed, MS_PER_FRAME_60FPS),
+        lerpAndSettle(colorB.get(), targetRgb[2], badgeColorSpeed, MS_PER_FRAME_60FPS, 1),
       );
       bgColor = lerpColor(
         [colorR.get(), colorG.get(), colorB.get()],
