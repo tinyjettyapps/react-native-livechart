@@ -138,6 +138,11 @@ const SECTIONS: DemoSection[] = [
     title: "Annotations & overlays",
     data: [
       {
+        href: "/demo/indicators" as Href,
+        title: "Indicators",
+        blurb: "Moving averages, Bollinger Bands, VWAP and your own formulas over a live price.",
+      },
+      {
         href: "/demo/markers-and-trades",
         title: "Markers & trades",
         blurb: "markers[] glyphs, tap hover, tradeStream overlay.",

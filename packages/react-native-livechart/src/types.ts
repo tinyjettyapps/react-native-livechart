@@ -1,4 +1,4 @@
-import type { ComponentType, ReactElement } from "react";
+import type { ComponentType, ReactElement, ReactNode } from "react";
 import type { ViewStyle } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 
@@ -15,6 +15,63 @@ export interface LiveChartPoint {
   /** Numeric value at this point in time. */
   value: number;
 }
+
+/** One price as an {@link IndicatorProps.compute} function reads it. */
+export interface IndicatorPrice {
+  /** Unix timestamp in seconds. A candle's is its start. */
+  time: number;
+  /** The price, or the candle's close. */
+  value: number;
+  /** Equal to `value` in line mode, like `high` and `low`. */
+  open: number;
+  high: number;
+  low: number;
+  /** `0` in line mode and for candles without one. */
+  volume: number;
+}
+
+/** An indicator's value at one price. `null` where there is none yet. */
+export type IndicatorValue = number | null;
+
+/** How an indicator's line looks. */
+export interface IndicatorLineStyle {
+  /** Defaults to the chart's line color. */
+  color?: string;
+  /** Default `1.5`. */
+  strokeWidth?: number;
+  /** Default `1`. */
+  opacity?: number;
+  /** Dash pattern as `[dashLength, gapLength]`. Solid when omitted. */
+  intervals?: [number, number];
+  /** Make room for the line in the price range. Default `true`. */
+  includeInRange?: boolean;
+}
+
+export interface IndicatorProps extends IndicatorLineStyle {
+  /**
+   * Gets every price in the chart, oldest first, the forming candle included.
+   * Returns one value for each, in the same order. Runs on the UI thread when a
+   * price changes, so it must be a worklet. Keep the function's identity stable
+   * across renders to avoid recalculating.
+   */
+  compute: (prices: IndicatorPrice[]) => IndicatorValue[];
+}
+
+export interface MovingAverageProps extends IndicatorLineStyle {
+  /** Number of prices or candles averaged. Default `20`. */
+  period?: number;
+  /** `"exponential"` weighs recent prices more. Default `"simple"`. */
+  type?: "simple" | "exponential";
+}
+
+export interface BollingerBandsProps extends IndicatorLineStyle {
+  /** Number of prices or candles averaged. Default `20`. */
+  period?: number;
+  /** Distance of the outer lines, in standard deviations. Default `2`. */
+  deviations?: number;
+}
+
+export type VwapProps = IndicatorLineStyle;
 
 /** Development counters for continuous engine-frame state updates. */
 export interface LiveChartFrameStats {
@@ -3123,6 +3180,12 @@ export interface ResetButtonRenderProps {
 
 /** Props for the single-series `LiveChart` component. */
 export interface LiveChartProps extends LiveChartCoreProps {
+  /**
+   * Indicators drawn over the price: `MovingAverage`, `BollingerBands`, `Vwap`, or
+   * your own with `Indicator`. They read the chart's prices themselves. Children
+   * are drawn on the Skia canvas, so React Native views don't work here.
+   */
+  children?: ReactNode;
   /**
    * Y-axis scale: `"linear"` (default), `"logarithmic"`, `"percentage"` or
    * `"indexedTo100"`; see {@link PriceScaleMode}. Percentage and indexed modes

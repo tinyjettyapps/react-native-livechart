@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Indicators as children of `LiveChart`: `MovingAverage` (simple or exponential),
+  `BollingerBands` and `Vwap`, or your own formula with
+  `<Indicator compute={...} />`. They read the chart's prices themselves, are
+  calculated on the UI thread when a price changes, and the price range makes room
+  for them. Charts without children are unchanged.
 - `LiveChartSeries` stacks candles and lines in one chart. Set `candles` on a
   series, with `liveCandle`, `candleWidth`, `upColor` and `downColor`, to draw it
   as candles on the shared price axis: several assets, or one asset under its

@@ -73,6 +73,15 @@ provided; everything else has a default.
   `maxHeight`, `radius`, `opacity`. See [Candlestick](/guides/candlestick#volume-bars).
 </ParamField>
 
+## Indicators
+
+<ParamField body="children" type="ReactNode">
+  Indicators drawn over the price: `MovingAverage`, `BollingerBands`, `Vwap`, or
+  your own formula with `Indicator`. They read the chart's prices themselves.
+  Children are drawn on the Skia canvas, so React Native views don't work here. See
+  [Indicators](/guides/indicators).
+</ParamField>
+
 ## Line, fill & tip
 
 <ParamField body="line" type="LineConfig">

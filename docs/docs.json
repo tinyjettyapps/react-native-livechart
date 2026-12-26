@@ -71,6 +71,7 @@
           {
             "group": "Annotations & overlays",
             "pages": [
+              "guides/indicators",
               "guides/markers-and-trades",
               "guides/reference-lines-and-bands",
               "guides/overlay-bridge"

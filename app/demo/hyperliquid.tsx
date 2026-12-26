@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { LiveChart } from "react-native-livechart";
+import { BollingerBands, LiveChart, MovingAverage, Vwap } from "react-native-livechart";
 import { useAnimatedReaction, type SharedValue } from "react-native-reanimated";
 import { runOnJS } from "react-native-worklets";
 
@@ -135,6 +135,9 @@ export default function HyperliquidScreen() {
   const [coin, setCoin] = useState("BTC");
   const [view, setView] = useState<ViewName>("live");
   const [isPercent, setPercent] = useState(false);
+  const [isAverageOn, setAverageOn] = useState(false);
+  const [isBandsOn, setBandsOn] = useState(false);
+  const [isVwapOn, setVwapOn] = useState(false);
   const isLive = view === "live";
   const interval: Interval = isLive ? "1m" : view;
   const { ticks, candles, liveCandle, value, stats, status, isLoaded } = useHyperliquid(coin, interval);
@@ -172,13 +175,22 @@ export default function HyperliquidScreen() {
               scrub={{ freeCrosshair: !isLive }}
               yAxis={{ scaleGesture: true }}
               resetButton
-            />
+            >
+              {isBandsOn && <BollingerBands color="#818cf8" />}
+              {isAverageOn && <MovingAverage period={20} color="#f59e0b" />}
+              {isVwapOn && <Vwap color="#ec4899" />}
+            </LiveChart>
           </View>
         </>
       }
     >
       <ChipRow label="Market" options={COINS} value={coin} onChange={setCoin} />
       <ChipRow label="View" options={VIEWS} value={view} onChange={setView} />
+      <ControlRow label="Indicators">
+        <ToggleChip label="Average 20" value={isAverageOn} onChange={setAverageOn} />
+        <ToggleChip label="Bollinger" value={isBandsOn} onChange={setBandsOn} />
+        {!isLive && <ToggleChip label="VWAP" value={isVwapOn} onChange={setVwapOn} />}
+      </ControlRow>
       <ControlRow label="Price axis">
         <ToggleChip label="Show percent change" value={isPercent} onChange={setPercent} />
       </ControlRow>

@@ -78,6 +78,8 @@ export interface EngineConfig {
    * `referenceValues`). Read on the UI thread each frame; omit for non-draggable charts.
    */
   liveReferenceValues?: SharedValue<number[]>;
+  /** Visible extremes of the chart's indicators, folded into the fit the same way. */
+  indicatorRanges?: SharedValue<Record<string, number[]>>;
   /**
    * Time-varying threshold series folded into the axis-range fit
    * (`threshold.includeInRange`): each tick contributes the series' min/max over
@@ -599,6 +601,7 @@ export function useLiveChartEngine(
     referenceValue: configuredReferenceValue,
     referenceValues: configuredReferenceValues,
     liveReferenceValues,
+    indicatorRanges,
     thresholdRangePoints: configuredThresholdRangePoints,
     thresholdRangeExtendToNow: configuredThresholdRangeExtendToNow,
     thresholdRangeExtendToStart: configuredThresholdRangeExtendToStart,
@@ -687,7 +690,9 @@ export function useLiveChartEngine(
   const liveReferenceValuesSV = liveReferenceValues;
   const referenceValues = useDerivedValue(() => {
     const base = configuredReferenceValues;
-    const live = liveReferenceValuesSV?.value;
+    const ranges = indicatorRanges?.get();
+    let live = liveReferenceValuesSV?.value;
+    for (const id in ranges) live = (live ?? []).concat(ranges[id]);
     if (!live || live.length === 0) return base;
     return base && base.length > 0 ? base.concat(live) : live;
   });

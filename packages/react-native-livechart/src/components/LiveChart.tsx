@@ -219,6 +219,7 @@ import { CrosshairOverlay } from "./CrosshairOverlay";
 import { FreeCrosshairOverlay } from "./FreeCrosshairOverlay";
 import { DegenParticlesOverlay } from "./DegenParticlesOverlay";
 import { DotOverlay } from "./DotOverlay";
+import { IndicatorLayer, type IndicatorRanges } from "./Indicator";
 import { LeftEdgeFade } from "./LeftEdgeFade";
 import { LoadingOverlay } from "./LoadingOverlay";
 import { MarkerOverlay } from "./MarkerOverlay";
@@ -1505,6 +1506,7 @@ function useLiveChartController({
   // Every other prop with a time in it is already in chart time.
   closedHours,
   formatRealTime,
+  children,
 
   // ── Data ────────────────────────────────────────────────────────────────
   data,
@@ -1751,6 +1753,7 @@ function useLiveChartController({
   ]);
 
   const pinnedReferences = usePinnedReferenceBounds(allRefLines, topLabelCfg, bottomLabelCfg);
+  const indicatorRanges = useSharedValue<IndicatorRanges>({});
   const { dragValues, dragActive, refLineCustomTagWidths, liveRefValues, refTagSizes, refTagStack, refLiveBadgeRect, activeTagStack, stackObstacle } =
     useLiveReferenceState(allRefLines, draggableRefIdx, thresholdRangeValueSV, refStackEnabled, refStackReserveBadge);
 
@@ -1950,6 +1953,7 @@ function useLiveChartController({
     exaggerate,
     referenceValues: refValues,
     liveReferenceValues: liveRefValues,
+    indicatorRanges,
     nonNegative,
     maxValue,
     minRange,
@@ -2549,6 +2553,9 @@ function useLiveChartController({
     formatTime,
     formatRealTime,
     closedHours,
+    children,
+    indicatorRanges,
+    lineEngineData,
     isCandle,
     isStatic,
     isFrameLoopActive,
@@ -3443,6 +3450,14 @@ function ChartMainPlotLayer({
     yAxisCfg,
     yAxisFloat,
     seriesClip,
+    reveal,
+    lineEngineData,
+    candlesEngine,
+    liveEngine,
+    candleWidth,
+    closedHours,
+    indicatorRanges,
+    children,
   } = model;
 
   return (
@@ -3463,6 +3478,25 @@ function ChartMainPlotLayer({
         </Group>
       </Group>
       {isCandle ? <ChartCandleLayer model={model} /> : null}
+      {children ? (
+        <Group opacity={seriesOpacity} clip={seriesClip}>
+          <Group opacity={reveal.lineOpacity}>
+            <IndicatorLayer
+              engine={engine}
+              padding={effectivePadding}
+              points={lineEngineData}
+              candles={isCandle ? candlesEngine : null}
+              liveCandle={liveEngine}
+              candleWidth={candleWidth}
+              closedHours={closedHours}
+              ranges={indicatorRanges}
+              defaultColor={palette.line}
+            >
+              {children}
+            </IndicatorLayer>
+          </Group>
+        </Group>
+      ) : null}
       {/* Left-gutter labels must draw after the left-edge fade, which erases
           the gutter in the fill pass. The grid stays behind the price line. */}
       {yAxisCfg && (yAxisFloat || yAxisCfg.side === "left") ? (

@@ -154,6 +154,47 @@ interface LiveChartProps {
 See [Scroll interaction](/guides/scroll-interaction) for the parent-scroll gate
 and the counter's measurement limits.
 
+## Indicators
+
+```ts
+// One price as an Indicator's `compute` reads it.
+interface IndicatorPrice {
+  time: number;   // unix seconds; a candle's start
+  value: number;  // the price, or the candle's close
+  open: number;   // open, high and low equal `value` in line mode
+  high: number;
+  low: number;
+  volume: number; // 0 in line mode and for candles without one
+}
+
+type IndicatorValue = number | null; // null: no value yet
+
+interface IndicatorLineStyle {
+  color?: string;                // default: the chart's line color
+  strokeWidth?: number;          // default 1.5
+  opacity?: number;              // default 1
+  intervals?: [number, number];  // dash pattern; solid when omitted
+  includeInRange?: boolean;      // make room in the price range; default true
+}
+
+interface IndicatorProps extends IndicatorLineStyle {
+  // A worklet, run when a price changes. One value per price, in order.
+  compute: (prices: IndicatorPrice[]) => IndicatorValue[];
+}
+
+interface MovingAverageProps extends IndicatorLineStyle {
+  period?: number;                    // default 20
+  type?: "simple" | "exponential";    // default "simple"
+}
+
+interface BollingerBandsProps extends IndicatorLineStyle {
+  period?: number;      // default 20
+  deviations?: number;  // default 2
+}
+
+type VwapProps = IndicatorLineStyle;
+```
+
 ## Momentum
 
 ```ts

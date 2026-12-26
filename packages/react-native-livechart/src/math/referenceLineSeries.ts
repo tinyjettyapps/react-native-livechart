@@ -79,9 +79,16 @@ export function buildReferenceLineSeriesPoints(
     );
 
   result.push(toX(startTime), toY(startValue));
-  for (let i = 0; i < points.length; i++) {
+  // Long histories are mostly before the window, so look its start up.
+  let first = 0;
+  let last = points.length;
+  while (first < last) {
+    const mid = (first + last) >> 1;
+    if (points[mid].time <= startTime) first = mid + 1;
+    else last = mid;
+  }
+  for (let i = first; i < points.length; i++) {
     const point = points[i];
-    if (point.time <= startTime) continue;
     if (point.time >= endTime) break;
     if (!Number.isFinite(point.time) || !Number.isFinite(point.value)) continue;
     result.push(toX(point.time), toY(point.value));

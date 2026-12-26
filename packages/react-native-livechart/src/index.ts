@@ -15,6 +15,10 @@ import { LiveChartTransition } from "./components/LiveChartTransition";
 export { LiveChart, LiveChartSeries, LiveChartTransition };
 export type { LiveChartTransitionProps } from "./components/LiveChartTransition";
 
+// ── Indicators (children of LiveChart) ───────────────────────────────────────
+
+export { BollingerBands, Indicator, MovingAverage, Vwap } from "./components/Indicator";
+
 // ── Utilities ────────────────────────────────────────────────────────────────
 
 export { formatTime, formatValue } from "./lib/format";
@@ -39,6 +43,7 @@ export type {
   BadgeMetrics,
   BadgeStyleConfig,
   BadgeVariant,
+  BollingerBandsProps,
   CandleGap,
   CandleGapBandStyle,
   CandleGapBridgeStyle,
@@ -75,6 +80,10 @@ export type {
   GradientConfig,
   GridMetrics,
   GridStyleConfig,
+  IndicatorLineStyle,
+  IndicatorPrice,
+  IndicatorProps,
+  IndicatorValue,
   LeftEdgeFadeConfig,
   LegendConfig,
   LegendStyle,
@@ -100,6 +109,7 @@ export type {
   Momentum,
   MomentumConfig,
   MotionMetrics,
+  MovingAverageProps,
   MultiSeriesDotConfig,
   PerSeriesTooltipConfig,
   PriceScrollConfig,
@@ -141,6 +151,7 @@ export type {
   ViewportConfig,
   VisibleRange,
   VolumeConfig,
+  VwapProps,
   XAxisConfig,
   YAxisConfig,
   YAxisScaleGestureConfig,
