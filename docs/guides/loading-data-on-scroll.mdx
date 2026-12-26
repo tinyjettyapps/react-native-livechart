@@ -461,6 +461,28 @@ Merge REST candle pages with the same `mergeByTime` helper before calling `candl
 bucket rollover, either receive an explicit `closed` update as above or commit the previous
 `liveCandle` before installing the new open bucket.
 
+## A real exchange
+
+[`demo-lib/useHyperliquid.ts`](https://github.com/brandtnewlabs/react-native-livechart/blob/main/demo-lib/useHyperliquid.ts)
+does all of this with the public Hyperliquid API: candles, a line of their closes and live trades,
+with older candles while you scroll back. No key is needed. Three things to take from it:
+
+- **Send only the page to the UI thread.** `candles.set([...page, ...all])` copies the whole history
+  between threads. `modify` copies the page:
+
+  ```tsx
+  candles.modify((all) => {
+    "worklet";
+    return page.concat(all);
+  });
+  ```
+
+- **Retry on the next scroll.** `onReachStart` fires when the chart comes near the oldest row, and
+  not again while it stays there. After a failed page use `onVisibleRangeChange`, and ask again when
+  the range has changed. While `following` is true it changes by itself, so compare its width then.
+- **Catch up from the last candle after a break,** not with the newest page, which would leave a gap
+  behind a long one. If the server no longer has that candle, replace the history.
+
 ## Using an infinite-query cache
 
 If your SDK already exposes an infinite query, let it own request deduplication, retry, and cache

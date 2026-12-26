@@ -1,4 +1,4 @@
-import type { CandlePoint, LiveChartPoint } from "react-native-livechart";
+import type { CandlePoint, LiveChartPoint, VisibleRange } from "react-native-livechart";
 
 /**
  * Public Hyperliquid market data: history over HTTP, then trades, candles and
@@ -8,10 +8,16 @@ import type { CandlePoint, LiveChartPoint } from "react-native-livechart";
 const WS_URL = "wss://api.hyperliquid.xyz/ws";
 const INFO_URL = "https://api.hyperliquid.xyz/info";
 
-export type Interval = "1m" | "15m" | "1h";
-export const INTERVAL_SECONDS: Record<Interval, number> = { "1m": 60, "15m": 900, "1h": 3600 };
+export type Interval = "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
+export const INTERVAL_SECONDS: Record<Interval, number> = {
+  "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14_400, "1d": 86_400,
+};
 
-const HISTORY_CANDLES = 500;
+/** Candles in the first request and in each older page. */
+const PAGE_CANDLES = 500;
+/** The server has the newest 5000 of each interval, and sends them in one answer if asked. */
+const MAX_CANDLES = 5000;
+const REQUEST_TIMEOUT_MS = 15_000;
 /** The server closes a connection that was silent for 60 seconds. */
 const PING_MS = 15_000;
 /** A dropped mobile connection often never reports a close. */
@@ -33,6 +39,8 @@ type Message =
 
 export type FeedHandlers = {
   onStatus: (status: FeedStatus) => void;
+  /** Start of the newest candle so far, in seconds. History goes on from there. */
+  getNewest: () => number | null;
   /** After every (re)connect. The last candle is the one still forming. */
   onHistory: (candles: CandlePoint[]) => void;
   onCandle: (candle: CandlePoint) => void;
@@ -51,22 +59,126 @@ function toCandle(wire: WireCandle): CandlePoint {
   };
 }
 
-/** Replace the candle with the same start time, or append a newer one. */
-export function upsertCandle(candles: CandlePoint[], candle: CandlePoint): CandlePoint[] {
-  const last = candles[candles.length - 1];
-  if (!last || candle.time > last.time) return [...candles, candle];
-  return candles.map((item) => (item.time === candle.time ? candle : item));
+/** Candles from one time (seconds) to another, both included, oldest first. */
+async function fetchCandles(
+  coin: string,
+  interval: Interval,
+  from: number,
+  to: number,
+  request: AbortController,
+): Promise<CandlePoint[]> {
+  // `fetch` itself waits forever, and nothing else loads until it is done.
+  const timeout = setTimeout(() => request.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetch(INFO_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: "candleSnapshot",
+        req: { coin, interval, startTime: Math.round(from * 1000), endTime: Math.round(to * 1000) },
+      }),
+      signal: request.signal,
+    });
+    if (!response.ok) throw new Error(`Hyperliquid answered ${response.status}`);
+    return ((await response.json()) as WireCandle[]).map(toCandle);
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
-/** Append only the points newer than the last one. */
-export function appendNewer(points: LiveChartPoint[], next: LiveChartPoint[]): LiveChartPoint[] {
-  let last = points.length > 0 ? points[points.length - 1].time : -Infinity;
-  const newer = next.filter((point) => {
+export type HistoryState = "idle" | "loading" | "failed" | "start";
+
+const widthOf = ({ startSec, endSec }: VisibleRange) => endSec - startSec;
+
+/** Whether the user scrolled or zoomed. Following live moves the range by itself. */
+function hasMoved(from: VisibleRange, to: VisibleRange): boolean {
+  if (from.following !== to.following) return true;
+  if (Math.abs(widthOf(to) - widthOf(from)) > widthOf(from) / 1000) return true;
+  return !to.following && to.startSec !== from.startSec;
+}
+
+/**
+ * Loads older candles, one page at a time, while the chart is within a window of the
+ * oldest one it has. A failed page is asked for again on the next scroll, not before.
+ */
+export function createHistoryPager(
+  coin: string,
+  interval: Interval,
+  { getOldest, onPage, onState }: {
+    /** Start of the oldest candle, in seconds. `null` before there is any. */
+    getOldest: () => number | null;
+    /** Older candles that end where the others start. */
+    onPage: (candles: CandlePoint[]) => void;
+    onState: (state: HistoryState) => void;
+  },
+) {
+  let range: VisibleRange | null = null;
+  let request: AbortController | null = null;
+  let failedAt: VisibleRange | null = null;
+  let isAtStart = false;
+
+  const update = () => {
+    const oldest = getOldest();
+    if (oldest === null || !range) return;
+    const isNear = range.startSec <= oldest + widthOf(range);
+    if (isNear && !request && !isAtStart && (!failedAt || hasMoved(failedAt, range))) load(oldest, range);
+    onState(request ? "loading" : !isNear ? "idle" : isAtStart ? "start" : failedAt ? "failed" : "idle");
+  };
+
+  const load = (oldest: number, { startSec, endSec }: VisibleRange) => {
+    const seconds = INTERVAL_SECONDS[interval];
+    // Two windows further than the chart shows, however far it is zoomed out.
+    const wanted = (oldest - Math.min(startSec, oldest) + 2 * (endSec - startSec)) / seconds;
+    const count = Math.min(Math.max(PAGE_CANDLES, Math.ceil(wanted)), MAX_CANDLES);
+    const current = new AbortController();
+    request = current;
+    failedAt = null;
+    // Both ends are included, so the last one is just before the oldest candle.
+    fetchCandles(coin, interval, oldest - count * seconds, oldest - 0.001, current)
+      .then((candles) => {
+        if (request !== current) return;
+        if (candles.length > 0) onPage(candles);
+        else isAtStart = true;
+      })
+      .catch(() => {
+        if (request === current) failedAt = range;
+      })
+      .finally(() => {
+        if (request !== current) return;
+        request = null;
+        // The chart may have moved on, or the page was short.
+        update();
+      });
+  };
+
+  const stop = () => {
+    request?.abort();
+    request = null;
+  };
+  return {
+    setRange(next: VisibleRange) {
+      // Before there is history the chart still shows the range of the last market.
+      if (getOldest() !== null) range = next;
+      update();
+    },
+    /** For when all candles were replaced. */
+    restart() {
+      stop();
+      failedAt = null;
+      isAtStart = false;
+      update();
+    },
+    stop,
+  };
+}
+
+/** The points newer than the last one before them. */
+export function newerPoints(last: number, points: LiveChartPoint[]): LiveChartPoint[] {
+  return points.filter((point) => {
     const isNewer = point.time > last;
     if (isNewer) last = point.time;
     return isNewer;
   });
-  return newer.length > 0 ? [...points, ...newer] : points;
 }
 
 /** Stream one coin until the returned function is called. Reconnects by itself. */
@@ -142,21 +254,13 @@ export function openHyperliquidFeed(
     socket.onerror = retry;
     socket.onclose = retry;
 
-    const endTime = Date.now();
-    const startTime = endTime - HISTORY_CANDLES * INTERVAL_SECONDS[interval] * 1000;
-    fetch(INFO_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "candleSnapshot", req: { coin, interval, startTime, endTime } }),
-      signal: request.signal,
-    })
-      .then((response) => {
-        if (!response.ok) throw new Error(`Hyperliquid answered ${response.status}`);
-        return response.json() as Promise<WireCandle[]>;
-      })
+    // Everything since the last candle, so that a long break leaves no hole.
+    const now = Date.now() / 1000;
+    const from = handlers.getNewest() ?? now - PAGE_CANDLES * INTERVAL_SECONDS[interval];
+    fetchCandles(coin, interval, from, now, request)
       .then((candles) => {
         if (!isActive) return;
-        handlers.onHistory(candles.map(toCandle));
+        handlers.onHistory(candles);
         const waiting = queue ?? [];
         queue = null;
         waiting.forEach(handle);

@@ -1,66 +1,153 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
-import type { CandlePoint, LiveChartPoint } from "react-native-livechart";
-import { useSharedValue } from "react-native-reanimated";
+import type { CandlePoint, LiveChartPoint, VisibleRange } from "react-native-livechart";
+import { useSharedValue, type SharedValue } from "react-native-reanimated";
 
 import {
-  appendNewer,
+  createHistoryPager,
   INTERVAL_SECONDS,
+  newerPoints,
   openHyperliquidFeed,
-  upsertCandle,
   type DayStats,
   type FeedStatus,
+  type HistoryState,
   type Interval,
 } from "./hyperliquid";
 
-const MAX_TICKS = 4000;
+/** Older trades give way to the closes of their candles, so a day of them doesn't pile up. */
+const KEEP_TRADES_SECONDS = 15 * 60;
+
+/** Only the new items cross to the UI thread, not the whole list again. */
+function append<T>(list: SharedValue<T[]>, items: T[]) {
+  list.modify((all) => {
+    "worklet";
+    for (const item of items) (all as T[]).push(item);
+    return all;
+  });
+}
+
+function prepend<T>(list: SharedValue<T[]>, items: T[]) {
+  list.modify((all) => {
+    "worklet";
+    return items.concat(all) as typeof all;
+  });
+}
+
+/** Swap in the item with the same time. It is one of the last, if it is there. */
+function correct<T extends { time: number }>(list: SharedValue<T[]>, item: T) {
+  list.modify((all) => {
+    "worklet";
+    let i = all.length - 1;
+    while (i >= 0 && all[i].time > item.time) i--;
+    if (all[i]?.time === item.time) (all as T[])[i] = item;
+    return all;
+  });
+}
+
+/** The closes up to a time, then the trades after it. */
+function joinTrades(ticks: SharedValue<LiveChartPoint[]>, closes: SharedValue<LiveChartPoint[]>, from: number) {
+  ticks.modify((all) => {
+    "worklet";
+    const before = closes.get();
+    let end = before.length;
+    while (end > 0 && before[end - 1].time > from) end--;
+    let start = all.length;
+    while (start > 0 && all[start - 1].time > from) start--;
+    return before.slice(0, end).concat(all.slice(start)) as typeof all;
+  });
+}
 
 /** Live Hyperliquid prices as the shared values `LiveChart` reads. */
 export function useHyperliquid(coin: string, interval: Interval) {
-  /** Every trade, continuing from the closes of the finished candles. */
-  const ticks = useSharedValue<LiveChartPoint[]>([]);
+  /** Finished candles. */
   const candles = useSharedValue<CandlePoint[]>([]);
   const liveCandle = useSharedValue<CandlePoint | null>(null);
+  /** The price at the end of each finished candle. */
+  const closes = useSharedValue<LiveChartPoint[]>([]);
+  /** The closes, and then every trade. */
+  const ticks = useSharedValue<LiveChartPoint[]>([]);
   const value = useSharedValue(0);
   const stats = useSharedValue<DayStats | null>(null);
   const [status, setStatus] = useState<FeedStatus>("connecting");
+  const [historyState, setHistoryState] = useState<HistoryState>("idle");
   const [loadedKey, setLoadedKey] = useState("");
   const key = `${coin}:${interval}`;
+  const pagerRef = useRef<ReturnType<typeof createHistoryPager> | null>(null);
 
   useEffect(() => {
-    // This feed's own copies. Reading them back from the UI thread would block.
-    let points: LiveChartPoint[] = [];
-    let bars: CandlePoint[] = [];
+    const seconds = INTERVAL_SECONDS[interval];
+    // What this thread needs to know of the lists. Reading them back would block.
+    let oldest: number | null = null;
+    let forming: CandlePoint | null = null;
+    let lastTick = -Infinity;
 
-    const showPoints = (next: LiveChartPoint[]) => {
-      if (next.length === 0) return;
-      points = appendNewer(points, next).slice(-MAX_TICKS);
-      ticks.set(points);
-      value.set(points[points.length - 1].value);
+    const closeOf = ({ time, close }: CandlePoint) => ({ time: time + seconds, value: close });
+    const addTicks = (points: LiveChartPoint[]) => {
+      const newer = newerPoints(lastTick, points);
+      if (newer.length === 0) return;
+      const last = newer[newer.length - 1];
+      lastTick = last.time;
+      append(ticks, newer);
+      value.set(last.value);
     };
+    const finish = (finished: CandlePoint[]) => {
+      if (finished.length === 0) return;
+      append(candles, finished);
+      append(closes, finished.map(closeOf));
+      joinTrades(ticks, closes, Date.now() / 1000 - KEEP_TRADES_SECONDS);
+    };
+
+    const pager = createHistoryPager(coin, interval, {
+      getOldest: () => oldest,
+      onPage: (page) => {
+        oldest = page[0].time;
+        prepend(candles, page);
+        prepend(closes, page.map(closeOf));
+        joinTrades(ticks, closes, Date.now() / 1000 - KEEP_TRADES_SECONDS);
+      },
+      onState: setHistoryState,
+    });
+    pagerRef.current = pager;
+
     const open = () =>
       openHyperliquidFeed(coin, interval, {
         onStatus: setStatus,
+        getNewest: () => forming?.time ?? null,
         onHistory: (history) => {
-          bars = history;
-          const finished = bars.slice(0, -1);
-          const forming = bars[bars.length - 1] ?? null;
-          candles.set(finished);
-          liveCandle.set(forming);
-          showPoints(
-            finished.map(({ time, close }) => ({ time: time + INTERVAL_SECONDS[interval], value: close })),
-          );
-          if (forming) value.set(forming.close);
+          const latest = history[history.length - 1];
+          if (latest) {
+            const continues = forming !== null && history[0].time <= forming.time;
+            const from = continues ? forming!.time : -Infinity;
+            const finished = history.slice(0, -1).filter(({ time }) => time >= from);
+            forming = latest;
+            if (continues) {
+              finish(finished);
+            } else {
+              oldest = history[0].time;
+              candles.set(finished);
+              closes.set(finished.map(closeOf));
+              ticks.set([]);
+              lastTick = -Infinity;
+            }
+            addTicks(finished.map(closeOf));
+            liveCandle.set(latest);
+            value.set(latest.close);
+            if (!continues) pager.restart();
+          }
           setLoadedKey(key);
         },
         onCandle: (candle) => {
-          const forming = bars[bars.length - 1];
-          bars = upsertCandle(bars, candle);
-          // Most updates only move the forming candle.
-          if (candle.time !== forming?.time) candles.set(bars.slice(0, -1));
-          liveCandle.set(bars[bars.length - 1]);
+          if (forming && candle.time < forming.time) {
+            correct(candles, candle);
+            correct(closes, closeOf(candle));
+            return;
+          }
+          if (forming && candle.time > forming.time) finish([forming]);
+          oldest ??= candle.time;
+          forming = candle;
+          liveCandle.set(candle);
         },
-        onTrades: showPoints,
+        onTrades: addTicks,
         onStats: (next) => stats.set(next),
       });
 
@@ -77,13 +164,22 @@ export function useHyperliquid(coin: string, interval: Interval) {
     return () => {
       subscription.remove();
       close?.();
-      ticks.set([]);
+      pager.stop();
+      setHistoryState("idle");
       candles.set([]);
+      closes.set([]);
+      ticks.set([]);
       liveCandle.set(null);
       value.set(0);
       stats.set(null);
     };
-  }, [coin, interval, key, ticks, candles, liveCandle, value, stats]);
+  }, [coin, interval, key, ticks, closes, candles, liveCandle, value, stats]);
 
-  return { ticks, candles, liveCandle, value, stats, status, isLoaded: loadedKey === key };
+  /** For `onVisibleRangeChange`: loads older candles when the chart gets near the oldest. */
+  const handleVisibleRange = useCallback((range: VisibleRange) => pagerRef.current?.setRange(range), []);
+
+  return {
+    candles, liveCandle, closes, ticks, value, stats, status, historyState, handleVisibleRange,
+    isLoaded: loadedKey === key,
+  };
 }
