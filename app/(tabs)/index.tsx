@@ -265,6 +265,11 @@ const SECTIONS: DemoSection[] = [
         blurb: "nowOverride + windowBuffer: fill a fixed span edge-to-edge.",
       },
       {
+        href: "/demo/closed-hours" as Href,
+        title: "Closed hours",
+        blurb: "closedHours: trading sessions side by side, without nights, weekends and holidays.",
+      },
+      {
         href: "/demo/transitions",
         title: "Transitions",
         blurb: "mode morph + LiveChartTransition cross-fade.",
