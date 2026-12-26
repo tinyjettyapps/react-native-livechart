@@ -68,6 +68,27 @@ don't render it. Leave `onChange` out to lock it.
 Drags work on `static` and sleeping charts too. When a chart's drawings are all
 fixed, touches go straight to the chart.
 
+## Snap to prices
+
+With `snap`, an end that comes within 12 px of a price jumps to it, both while the user draws and
+when an end is dragged later:
+
+```tsx
+<TrendLine from={trend?.from} to={trend?.to} onChange={setTrend} snap />
+```
+
+- **On candles** that is the open, high, low or close of the candle under the end, the live one
+  included. The time is the middle of the candle, where its wick is drawn, and not the candle's own
+  `time`, which is where it starts.
+- **On a line** it is the closest data point. On `LiveChartSeries` that can be a point or candle of any
+  visible series.
+- `onChange` gets exactly the price in your data. On a `LiveChartSeries` with a percentage or indexed
+  scale it is the value drawn there, as for all drawings.
+- Between two prices, an end changes over 3 px past the middle, so it doesn't flicker.
+  When the user holds still, it keeps that price, also when the live candle moves on.
+- A `HorizontalLine` jumps to the price only. All four corners of a box can jump.
+- Moving a whole drawing by its line or edge doesn't snap, because it has two ends and only one could fit.
+
 ## Select, recolor, lock and delete
 
 `onPress` tells you which drawing was tapped, `selected` shows it as picked, and
@@ -180,6 +201,7 @@ Levels split the move by price, on a logarithmic axis as well.
 | `from`, `to`  | —                                              | `{ time, value }`, with the time in unix seconds. Not on `HorizontalLine`             |
 | `value`       | —                                              | `HorizontalLine` only                                                                 |
 | `onChange`    | —                                              | Makes the drawing editable                                                            |
+| `snap`        | `false`                                        | Ends jump to prices close to them                                                     |
 | `onPress`     | —                                              | The drawing was tapped                                                                |
 | `selected`    | `false`                                        | Filled handles and thicker lines                                                      |
 | `onDeselect`  | —                                              | A tap hit no drawing while this one was `selected`                                    |

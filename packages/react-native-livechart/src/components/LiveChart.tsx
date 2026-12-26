@@ -2070,6 +2070,12 @@ function useLiveChartController({
     !isStatic,
     activeTagStack,
   );
+  const snapSources = useCallback(() => {
+    "worklet";
+    return [isCandle
+      ? { data: [], candles: candlesEngine.get(), liveCandle: liveEngine.get() ?? undefined, candleWidth }
+      : { data: lineEngineData.get() }];
+  }, [isCandle, candlesEngine, liveEngine, candleWidth, lineEngineData]);
   // Trend lines and Fibonacci levels among the children. Works on static charts too:
   // a drag draws by itself, without the frame loop.
   const {
@@ -2080,7 +2086,7 @@ function useLiveChartController({
     tapTarget: drawingTapTarget,
     emitTap: emitDrawingTap,
     layer: drawingLayer,
-  } = useDrawings(engine, effectivePadding, closedHours, Boolean(children));
+  } = useDrawings(engine, effectivePadding, closedHours, Boolean(children), snapSources);
 
   const deferPanelEdge = useCallback((x: number, y: number): boolean => {
     "worklet";

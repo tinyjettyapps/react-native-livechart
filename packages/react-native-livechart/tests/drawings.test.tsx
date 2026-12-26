@@ -17,7 +17,7 @@ import type { useDrawings, useDrawingTap } from "../src/hooks/useDrawings";
 import type { usePanScroll } from "../src/hooks/usePanScroll";
 import type { useReferenceDrag } from "../src/hooks/useReferenceDrag";
 import type {
-  Drawing, LiveChartPoint, LiveChartProps, LiveChartSeriesProps, Marker, SeriesConfig,
+  CandlePoint, Drawing, LiveChartPoint, LiveChartProps, LiveChartSeriesProps, Marker, SeriesConfig,
 } from "../src/types";
 import { installMapperRegistry, mapperCount, mapperRunsDuring, runMapperPass } from "./support/mapperRuns";
 
@@ -696,6 +696,105 @@ describe("picking a drawing", () => {
   });
 });
 
+describe("snapping", () => {
+  const candle = (time: number, [open, high, low, close]: number[]): CandlePoint => ({ time: NOW + time, open, high, low, close });
+  const candles = makeMutable([candle(-90, [110, 130.123456789, 105, 120]), candle(-50, [150, 170.3, 140, 160])]);
+  const liveCandle = makeMutable<CandlePoint | null>(candle(-10, [160, 190.7, 155, 180]));
+  const props: Partial<LiveChartProps> = { mode: "candle", candles, liveCandle, candleWidth: 10 };
+  const LOW: LiveChartPoint = { time: NOW - 85, value: 130.123456789 };
+  const HIGH: LiveChartPoint = { time: NOW - 5, value: 190.7 };
+  const near = (point: LiveChartPoint, dx = 4, dy = -6) => beside(point, dx, dy);
+
+  it("draws a line from one candle's high to the live one's, exactly", async () => {
+    const seen = jest.fn();
+    const view = await show(chart(<TrendLine onChange={seen} snap color={COLOR} />, props));
+    await act(async () => { hold(near(LOW), place(at(-50, 115)), near(HIGH)); });
+    // Shown where it will be dropped.
+    expect(drawn(view)[0]).toBe(segmentOf({ from: LOW, to: HIGH }));
+    await act(async () => lift());
+    expect(seen.mock.calls).toEqual([[{ from: LOW, to: HIGH }]]);
+  });
+
+  it("jumps with an end, not with the whole line, and only with snap", async () => {
+    const seen = jest.fn();
+    const line = (snap: boolean) => chart(<TrendLine {...LINE} onChange={seen} snap={snap} />, props);
+    const view = await show(line(true));
+    await dragFinger(place(LINE.to), near(HIGH));
+    expect(seen).toHaveBeenLastCalledWith({ from: LINE.from, to: HIGH });
+    const shift = { from: at(-65, 122), to: at(-25, 182) };
+    await dragFinger(place(at(-40, 150)), place(at(-45, 152)));
+    expect(seen).toHaveBeenLastCalledWith(close(shift));
+    await view.rerender(line(false));
+    await dragFinger(place(LINE.to), place(at(-6, 189)));
+    expect(seen).toHaveBeenLastCalledWith(close({ from: LINE.from, to: at(-6, 189) }));
+  });
+
+  it("gives a box's corner its time and price, and a level its price", async () => {
+    const seen = jest.fn();
+    const view = await show(chart(<Rectangle {...LINE} onChange={seen} snap />, props));
+    // The time of `from` and the price of `to`.
+    await dragFinger(place({ ...LINE.from, value: 180 }), near({ time: NOW - 45, value: 170.3 }));
+    expect(seen).toHaveBeenLastCalledWith({ from: { time: NOW - 45, value: 120 }, to: { ...LINE.to, value: 170.3 } });
+    await view.rerender(chart(<HorizontalLine value={150} onChange={seen} snap />, props));
+    await dragFinger(place(at(-70, 150)), near(HIGH));
+    expect(seen).toHaveBeenLastCalledWith(190.7);
+  });
+
+  it("jumps to the points of a line chart, on a log axis too", async () => {
+    const seen = jest.fn();
+    await show(chart(<TrendLine onChange={seen} snap />, { priceScale: "logarithmic" }), true);
+    const [first, last] = data.get();
+    const { x, y } = place(first, true);
+    await dragFinger({ x: x + 5, y: y + 5 }, place(at(-50, 160), true), place(last, true));
+    expect(seen.mock.calls).toEqual([[{ from: first, to: last }]]);
+  });
+
+  it.each(["line", "candle"] as const)("gives real times beside closed hours on a %s chart", async (mode) => {
+    const seen = jest.fn();
+    // 55 s of trading before NOW. The price before that is from 10 s before the close.
+    const closedHours = [{ from: NOW - 5000, to: NOW - 45 }];
+    const before = { time: NOW - 5010, value: 140 };
+    const feed: Partial<LiveChartProps> = {
+      data: makeMutable([before, at(-10, 150)]),
+      mode, candleWidth: 4,
+      candles: makeMutable([{ time: NOW - 5012, open: 140, high: 140, low: 140, close: 140 }]),
+      liveCandle: makeMutable<CandlePoint | null>(candle(-12, [150, 150, 150, 150])),
+    };
+    await show(chart(<TrendLine onChange={seen} snap />, { ...feed, closedHours }));
+    await act(async () => mockEngine.timestamp.set(NOW - 4955));
+    // 10 s before the close is 55 s before NOW in trading time.
+    await dragFinger(near(at(-55, 140)), near(at(-10, 150)));
+    expect(seen.mock.calls).toEqual([[{ from: before, to: at(-10, 150) }]]);
+  });
+
+  it("draws nothing while the end stays on its price", async () => {
+    const seen = jest.fn();
+    await show(chart(<TrendLine {...LINE} onChange={seen} snap />, props));
+    const draws = jest.fn();
+    drawings().layer.drag.addListener(-1, draws);
+    await act(async () => { hold(place(LINE.to), near(HIGH), near(HIGH, 3), near(HIGH, 2, 5), near(HIGH, -3)); });
+    // Off the old end, then onto the price.
+    expect(draws).toHaveBeenCalledTimes(2);
+    await act(async () => { handlers().onUpdate(place(at(-5, 120))); });
+    expect(draws).toHaveBeenCalledTimes(3);
+    drawings().layer.drag.removeListener(-1);
+    await act(async () => lift());
+    expect(seen.mock.calls).toEqual([[close({ from: LINE.from, to: at(-5, 120) })]]);
+  });
+
+  it("keeps waiting after a slip between two candles", async () => {
+    const seen = jest.fn();
+    await show(chart(<TrendLine onChange={seen} snap />, { ...props, candleWidth: 40 }));
+    // The candles meet at -50 s; their highs are far apart.
+    await act(async () => mockEngine.displayMax.set(400));
+    const y = (price: number) => mockPadding.top + ((400 - price) / 300) * (300 - mockPadding.top - mockPadding.bottom);
+    const { x } = place(at(-50, 0));
+    await dragFinger({ x: x - 3, y: y(140) }, { x: x + 3, y: y(140) });
+    expect(seen).not.toHaveBeenCalled();
+    expect(press({ x, y: y(140) }).fail).not.toHaveBeenCalled();
+  });
+});
+
 describe("drawing a new one", () => {
   const start = at(-70, 130);
   const end = at(-10, 190);
@@ -1285,6 +1384,34 @@ describe("in LiveChartSeries", () => {
     const [end, elsewhere] = [place(LINE.to), place(at(-80, 190))];
     expect(deferHit(end.x, end.y)).toBe(true);
     expect(deferHit(elsewhere.x, elsewhere.y)).toBe(false);
+  });
+
+  it.each([
+    ["linear", 150],
+    ["percentage", 40 / 1.1],
+    [{ mode: "indexedTo100", base: "visible" }, 100 + 40 / 1.1],
+  ] as const)("snaps to the points as drawn with a %s scale", async (priceScale, value) => {
+    const seen = jest.fn();
+    const line = { from: at(-60, value - 30), to: at(-20, value + 30) };
+    // A static chart draws without a frame loop, which doesn't run here.
+    await show(
+      <LiveChartSeries series={series} timeWindow={100} nowOverride={NOW} priceScale={priceScale} static>
+        <TrendLine {...line} onChange={seen} snap />
+      </LiveChartSeries>,
+    );
+    // The range of `place`, moved to put the point at 150.
+    const shift = value - 150;
+    await act(async () => {
+      mockEngine.timestamp.set(NOW);
+      mockEngine.displayWindow.set(100);
+      mockEngine.displayMin.set(100 + shift);
+      mockEngine.displayMax.set(200 + shift);
+      runMapperPass(2);
+    });
+    await dragFinger(place(at(-20, 180)), beside(at(-10, 150), 5, 6));
+    const drawnPoint = (mockEngine as unknown as { series: SharedValue<SeriesConfig[]> }).series.get()[0].data[1];
+    expect(drawnPoint).toEqual({ time: NOW - 10, value: expect.closeTo(value, 9) });
+    expect(seen.mock.calls).toEqual([[{ from: line.from, to: drawnPoint }]]);
   });
 
   it("picks a drawing, unless a marker is on top", async () => {

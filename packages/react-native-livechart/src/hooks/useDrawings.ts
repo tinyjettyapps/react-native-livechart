@@ -12,13 +12,15 @@ import {
   grabDrawing,
   isTooShort,
   NO_DRAWING,
+  snapHeldEnd,
   type DrawingDrag,
   type DrawingGrab,
   type DrawingView,
+  type SnapSource,
   type TouchableDrawing,
 } from "../math/drawings";
 import { resolveDragIntent } from "../math/referenceDrag";
-import type { Drawing } from "../types";
+import type { Drawing, LiveChartPoint } from "../types";
 import { useLatestCallback } from "./useLatestCallback";
 
 /** Travel (px) past which a held drawing starts moving. */
@@ -56,6 +58,18 @@ export function readDrawingView(scale: DrawingScale): DrawingView | null {
     scale.isLog,
     scale.closedHours,
   );
+}
+
+/** Where the held end jumps to. Looks up prices only for a drawing that snaps. */
+function findSnap(
+  grab: DrawingGrab,
+  snapped: LiveChartPoint | null,
+  scale: DrawingScale,
+  snapSources: () => SnapSource[],
+): LiveChartPoint | null {
+  "worklet";
+  const view = grab.snap ? readDrawingView(scale) : null;
+  return view && snapHeldEnd(grab, snapped, snapSources(), view);
 }
 
 /** Take a drawing off the finger. One already dropped stays until the app has answered. */
@@ -104,6 +118,7 @@ export function useDrawings(
   { top, right, bottom, left }: ChartPadding,
   closedHours: ClosedHours | null,
   hasChildren: boolean,
+  snapSources: () => SnapSource[],
 ) {
   const { timestamp, displayWindow, displayMin, displayMax, canvasWidth, canvasHeight } = engine;
   const isLog = engine.isLog ?? false;
@@ -204,6 +219,8 @@ export function useDrawings(
           event.numberOfTouches === 1 && touch && view
             ? grabDrawing(drawings.get(), { x: touch.x, y: touch.y }, view)
             : null;
+        const start = held?.isNew ? findSnap(held, null, scale, snapSources) : null;
+        if (held && start) held.ends = { from: start, to: start };
         grab.set(held);
         if (!held) manager.fail();
       })
@@ -221,13 +238,23 @@ export function useDrawings(
       .onStart(({ x, y }) => {
         "worklet";
         const held = grab.get();
-        if (held) drag.set({ ...held, finger: { x, y }, dropped: null, drop: 0 });
+        if (!held) return;
+        const moved = { ...held, finger: { x, y } };
+        const snapped = findSnap(moved, null, scale, snapSources);
+        drag.set({ ...moved, snapped, dropped: null, drop: 0 });
       })
       .onUpdate(({ x, y }) => {
         "worklet";
         const current = drag.get();
         if (!grab.get() || !current || current.dropped) return;
-        if (current.finger.x !== x || current.finger.y !== y) drag.set({ ...current, finger: { x, y } });
+        if (current.finger.x === x && current.finger.y === y) return;
+        const moved = { ...current, finger: { x, y } };
+        const last = current.snapped;
+        moved.snapped = findSnap(moved, last, scale, snapSources);
+        // An end that stays on its price is not drawn again.
+        const isSame = last?.time === moved.snapped?.time && last?.value === moved.snapped?.value;
+        if (last && isSame) current.finger = moved.finger;
+        else drag.set(moved);
       })
       .onFinalize(() => {
         "worklet";
@@ -237,7 +264,7 @@ export function useDrawings(
         if (!held || !current || current.dropped) return;
         const view = readDrawingView(scale);
         const dropped = view && draggedEnds(current, view);
-        if (!dropped || isTooShort(current, dropped, view)) {
+        if (!dropped || isTooShort(current, held.finger, dropped, view)) {
           drag.set(null);
           return;
         }
@@ -246,7 +273,7 @@ export function useDrawings(
         drag.set({ ...current, dropped, drop });
         scheduleOnRN(emitChange, current.id, dropped, drop);
       });
-  }, [hasChildren, drawings, grab, drag, drops, scale, emitChange]);
+  }, [hasChildren, drawings, grab, drag, drops, scale, snapSources, emitChange]);
 
   const tapTarget = useCallback(
     (x: number, y: number): string | null => {

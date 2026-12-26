@@ -10,7 +10,7 @@ import {
   type Drawing,
 } from "react-native-livechart";
 
-import { Chip, ControlRow } from "../../demo-lib/ChipRow";
+import { Chip, ControlRow, ToggleChip } from "../../demo-lib/ChipRow";
 import { DemoScreen } from "../../demo-lib/DemoScreen";
 import { APP_FONT_FAMILY } from "../../demo-lib/fonts";
 import { ACCENT } from "../../demo-lib/shared";
@@ -61,6 +61,7 @@ const CANDLE_SECONDS = 3;
 export default function DrawingsScreen() {
   const [items, setItems] = useState<Item[]>([]);
   const [selectedId, setSelectedId] = useState<number>();
+  const [snap, setSnap] = useState(true);
   const { data, value, candles, liveCandle } = useSimulatedChartData({
     candleAggregation: true,
     tradeStream: false,
@@ -106,6 +107,7 @@ export default function DrawingsScreen() {
           >
             {items.map(({ id, tool, price, ends, color, isLocked }) => {
               const touch = {
+                snap,
                 selected: id === selectedId,
                 onPress: () => setSelectedId(id),
                 onDeselect: () => setSelectedId(undefined),
@@ -143,6 +145,7 @@ export default function DrawingsScreen() {
         {CHIPS.map(({ tool, label }) => (
           <Chip key={tool} label={label} active={waiting === tool} onPress={() => pick(tool)} />
         ))}
+        <ToggleChip label="Snap" value={snap} onChange={setSnap} />
         <Chip label="Clear" active={false} disabled={items.length === 0} onPress={() => setItems([])} />
       </ControlRow>
       {selected && (
@@ -173,7 +176,7 @@ export default function DrawingsScreen() {
         {waiting === "level"
           ? "Press the chart and drag to the price."
           : waiting
-            ? "Drag on the chart from one end to the other."
+            ? `Drag on the chart from one end to the other.${snap ? " Ends jump to candle prices close to them." : ""}`
             : "Tap a drawing to select it. Drag a round handle to move that end, or a line or edge to move all of it. Drags anywhere else, also inside a box, scroll the chart."}
       </Text>
     </DemoScreen>

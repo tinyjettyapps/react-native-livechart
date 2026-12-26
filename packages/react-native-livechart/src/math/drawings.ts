@@ -1,7 +1,9 @@
 import type { ChartPadding } from "../draw/line";
-import type { Drawing, LiveChartPoint, TrendLineProps } from "../types";
+import type { Drawing, LiveChartPoint, SeriesConfig, TrendLineProps } from "../types";
 import { toChartTime, toRealTime, type ClosedHours } from "./closedHours";
+import { pickCandleAtTime } from "./pickCandle";
 import { formatIndexed, formatPercent, fractionToPrice, isUsableBase, priceToFraction, toAxisUnits } from "./priceScale";
+import { seriesCandleWidth } from "./seriesCandles";
 
 type Extend = NonNullable<TrendLineProps["extend"]>;
 
@@ -55,7 +57,15 @@ export interface TouchableDrawing {
   canPress: boolean;
   /** Is told about a tap that hits no drawing. */
   canDeselect: boolean;
+  /** An end jumps to a price close to it. */
+  snap: boolean;
 }
+
+/** Prices that an end can jump to, as they are drawn: in chart time and the axis' units. */
+export type SnapSource = Pick<
+  SeriesConfig,
+  "data" | "candles" | "liveCandle" | "candleWidth" | "visible"
+>;
 
 /** An end, or one of a box's other two corners: the time of one end, the value of the other. */
 type HandlePart = keyof Drawing | "fromTo" | "toFrom";
@@ -73,6 +83,7 @@ export interface DrawingGrab {
   kind: DrawingShape["kind"];
   /** Short travel can still become a tap. */
   canPress: boolean;
+  snap: boolean;
   part: HandlePart | "line";
   /** Where both ends were when the finger came down. An end not held stays there. */
   ends: Drawing;
@@ -85,6 +96,8 @@ export interface DrawingGrab {
 
 /** A grabbed drawing that is being moved. */
 export interface DrawingDrag extends DrawingGrab {
+  /** The price the held end jumped to. It stays there, in time too, until the finger moves away. */
+  snapped: LiveChartPoint | null;
   /** Where it was let go, held until the app's answer arrives. */
   dropped: Drawing | null;
   /** Which drop that is, counted from 1. */
@@ -101,6 +114,12 @@ const TAP_REACH = 22;
 const TAP_OVERLAP = 4;
 /** A new drawing shorter than this (px) was not meant as one. */
 const MIN_LENGTH_PX = 10;
+/** Distance (px) at which an end jumps to a price. */
+const SNAP_REACH = 12;
+/** How far (px) past the middle between two prices an end changes over, so that it doesn't flicker there. */
+const SNAP_HOLD = 3;
+/** Points looked at to each side of an end: enough unless many of them share a pixel. */
+const SNAP_POINTS = 100;
 /** How far (px) past the plot a box may go, so that an edge out there is not seen. */
 const BOX_MARGIN = 20;
 
@@ -165,12 +184,88 @@ function clampToPlot({ x, y }: ScreenPoint, view: DrawingView): ScreenPoint {
   };
 }
 
-/** Where the finger puts the drawing's ends. */
-export function draggedEnds(
-  { part, ends, offset, finger, dropped }: Omit<DrawingDrag, "drop">,
+/** Where on the canvas the finger puts an end or corner that it holds. */
+function heldEnd(
+  { kind, offset, finger }: DrawingGrab,
+  part: HandlePart,
   view: DrawingView,
-): Drawing {
+): ScreenPoint {
   "worklet";
+  const { time, value } = HANDLE_ENDS[part];
+  // A horizontal line has no time of its own.
+  const x = kind === "horizontal" ? finger.x : finger.x + offset[time].x;
+  return clampToPlot({ x, y: finger.y + offset[value].y }, view);
+}
+
+/**
+ * The price that the held end jumps to, or `null`. On candles that is one of the four
+ * prices of the candle at the end, at the middle of the candle, where its wick is. On a
+ * line it is the closest point. A drawing held by a line moves as a whole and doesn't jump.
+ */
+export function snapHeldEnd(
+  grab: DrawingGrab,
+  snapped: LiveChartPoint | null,
+  sources: SnapSource[],
+  view: DrawingView,
+): LiveChartPoint | null {
+  "worklet";
+  if (!grab.snap || grab.part === "line") return null;
+  const { left, right, top, bottom, start, pxPerSecond, min, max, isLog, closed } = view;
+  let { x, y } = heldEnd(grab, grab.part, view);
+  if (snapped) {
+    const last = toScreen(snapped, view);
+    const pull = Math.min(1, SNAP_HOLD / Math.max(1, Math.hypot(last.x - x, last.y - y)));
+    x += (last.x - x) * pull;
+    y += (last.y - y) * pull;
+  }
+  const time = start + (x - left) / pxPerSecond;
+  let reach = SNAP_REACH;
+  let closest = null as LiveChartPoint | null;
+  const consider = (point: LiveChartPoint, dx: number) => {
+    const pointY = top + priceToFraction(point.value, min, max, isLog) * (bottom - top);
+    const distance = Math.hypot(dx, pointY - y);
+    if (!(distance < reach) || pointY < top || pointY > bottom) return;
+    reach = distance;
+    closest = point;
+  };
+  for (const source of sources) {
+    if (source.visible === false) continue;
+    const { data, candles, liveCandle } = source;
+    if (candles) {
+      const width = seriesCandleWidth(source);
+      const candle = pickCandleAtTime(candles, liveCandle ?? null, time, width);
+      if (!candle) continue;
+      // The newest candle can have its middle past the plot.
+      const end = start + (right - left) / pxPerSecond;
+      const middle = Math.max(start, Math.min(end, candle.time + width / 2));
+      for (const value of [candle.open, candle.high, candle.low, candle.close]) {
+        consider({ time: middle, value }, 0);
+      }
+      continue;
+    }
+    let after = 0;
+    let end = data.length;
+    while (after < end) {
+      const mid = (after + end) >> 1;
+      if (data[mid].time < time) after = mid + 1;
+      else end = mid;
+    }
+    for (const step of [-1, 1]) {
+      const first = step < 0 ? after - 1 : after;
+      for (let i = first; Math.abs(i - first) < SNAP_POINTS && data[i]; i += step) {
+        const dx = (data[i].time - time) * pxPerSecond;
+        if (Math.abs(dx) >= reach) break;
+        if (x + dx >= left && x + dx <= right) consider(data[i], dx);
+      }
+    }
+  }
+  return closest && { time: toRealTime(closed, closest.time), value: closest.value };
+}
+
+/** Where the finger puts the drawing's ends. */
+export function draggedEnds(drag: Omit<DrawingDrag, "drop">, view: DrawingView): Drawing {
+  "worklet";
+  const { part, ends, offset, finger, dropped, snapped } = drag;
   if (dropped) return dropped;
   if (part === "line") {
     // Only the grabbed spot has to stay on the plot.
@@ -182,18 +277,24 @@ export function draggedEnds(
     };
   }
   const { time, value } = HANDLE_ENDS[part];
-  const corner = { x: finger.x + offset[time].x, y: finger.y + offset[value].y };
-  const held = toDrawingPoint(clampToPlot(corner, view), view);
+  const held = snapped ?? toDrawingPoint(heldEnd(drag, part, view), view);
   const moved = { ...ends };
   moved[time] = { ...moved[time], time: held.time };
   moved[value] = { ...moved[value], value: held.value };
   return moved;
 }
 
-/** Whether a new drawing is so small that it was a slip of the finger. */
-export function isTooShort({ kind, isNew }: DrawingGrab, ends: Drawing, view: DrawingView): boolean {
+/** Whether a new drawing is so small that it was a slip of the finger, which came down at `start`. */
+export function isTooShort(
+  { kind, isNew, snap, finger }: DrawingDrag,
+  start: ScreenPoint,
+  ends: Drawing,
+  view: DrawingView,
+): boolean {
   "worklet";
   if (!isNew || kind === "horizontal") return false;
+  // Ends that jump can be far apart after a slip.
+  if (snap && Math.hypot(finger.x - start.x, finger.y - start.y) < MIN_LENGTH_PX) return true;
   const from = toScreen(ends.from, view);
   const to = toScreen(ends.to, view);
   return Math.hypot(to.x - from.x, to.y - from.y) < MIN_LENGTH_PX;
@@ -450,7 +551,7 @@ export function grabDrawing(
   "worklet";
   const isFingerOnPlot = isOnPlot(finger, view);
   if (isFingerOnPlot) {
-    for (const { id, ends, shape, canDrag } of drawings) {
+    for (const { id, ends, shape, canDrag, snap } of drawings) {
       if (ends || !canDrag) continue;
       const point = toDrawingPoint(finger, view);
       const none = { x: 0, y: 0 };
@@ -459,6 +560,7 @@ export function grabDrawing(
         kind: shape.kind,
         // It waits for a drag, so a tap does nothing.
         canPress: false,
+        snap,
         part: "to",
         ends: { from: point, to: point },
         offset: { from: none, to: none },
@@ -471,7 +573,7 @@ export function grabDrawing(
   let line: DrawingGrab | null = null;
   let handleReach = HANDLE_REACH;
   let lineReach = LINE_REACH;
-  for (const { id, ends, shape, canDrag, canPress } of drawings) {
+  for (const { id, ends, shape, canDrag, canPress, snap } of drawings) {
     if (!ends || !canDrag) continue;
     const from = toScreen(ends.from, view);
     const to = toScreen(ends.to, view);
@@ -479,7 +581,7 @@ export function grabDrawing(
       from: { x: from.x - finger.x, y: from.y - finger.y },
       to: { x: to.x - finger.x, y: to.y - finger.y },
     };
-    const grab = { id, kind: shape.kind, canPress, ends, offset, finger, isNew: false };
+    const grab = { id, kind: shape.kind, canPress, snap, ends, offset, finger, isNew: false };
     for (const spot of drawingHandles(ends, shape, view)) {
       const distance = Math.hypot(spot.x - finger.x, spot.y - finger.y);
       // One left right at the edge can end up just past it.

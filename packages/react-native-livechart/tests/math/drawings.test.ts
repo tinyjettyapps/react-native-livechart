@@ -13,13 +13,15 @@ import {
   levelsBox,
   measureText,
   pressedDrawing,
+  snapHeldEnd,
   toDrawingPoint,
   toScreen,
   visibleLine,
   type DrawingView,
+  type SnapSource,
   type TouchableDrawing,
 } from "../../src/math/drawings";
-import type { Drawing } from "../../src/types";
+import type { CandlePoint, Drawing, LiveChartPoint } from "../../src/types";
 
 const padding = { left: 10, right: 90, top: 20, bottom: 80 };
 /** A 300 x 200 px plot at (10, 20): 100 s and prices 100 to 200, so 3 px a second and 2 px a price. */
@@ -30,7 +32,7 @@ const view = drawingView(chart, padding, false, null)!;
 const at = (time: number, value: number) => ({ time, value });
 const p = (x: number, y: number) => ({ x, y });
 /** What an editable drawing hears of. */
-const editable = { canDrag: true, canPress: false, canDeselect: false };
+const editable = { canDrag: true, canPress: false, canDeselect: false, snap: false };
 const closeTo = (point: object) =>
   Object.fromEntries(Object.entries(point).map(([key, value]) => [key, expect.closeTo(value, 6)]));
 
@@ -237,7 +239,7 @@ describe("grabDrawing", () => {
 
 describe("pressedDrawing", () => {
   const drawing = (id: string, shape: TouchableDrawing["shape"], from: ReturnType<typeof at>, to: ReturnType<typeof at>) => ({
-    id, ends: { from, to }, shape, canDrag: false, canPress: true, canDeselect: false,
+    id, ends: { from, to }, shape, canDrag: false, canPress: true, canDeselect: false, snap: false,
   });
   const press = (drawings: TouchableDrawing[], x: number, y: number) => pressedDrawing(drawings, p(x, y), view);
   // At y = 120 and, 30 px lower, at y = 150.
@@ -291,7 +293,7 @@ describe("draggedEnds", () => {
   const ends: Drawing = { from: at(1010, 110), to: at(1050, 190) };
   const line: TouchableDrawing = { id: "a", ends, shape: { kind: "trend", extend: "none" }, ...editable };
   const drag = (down: ReturnType<typeof p>, finger: ReturnType<typeof p>) =>
-    draggedEnds({ ...grabDrawing([line], down, view)!, finger, dropped: null }, view);
+    draggedEnds({ ...grabDrawing([line], down, view)!, finger, dropped: null, snapped: null }, view);
 
   it("moves one end by as much as the finger, and keeps the other exactly", () => {
     // Picked up 5 px beside the handle: it must not jump under the finger.
@@ -303,7 +305,7 @@ describe("draggedEnds", () => {
   it("moves one time and one value with a box's other corners", () => {
     const box: TouchableDrawing = { ...line, shape: { kind: "box" }, ...editable };
     const drop = (down: ReturnType<typeof p>, finger: ReturnType<typeof p>) =>
-      draggedEnds({ ...grabDrawing([box], down, view)!, finger, dropped: null }, view);
+      draggedEnds({ ...grabDrawing([box], down, view)!, finger, dropped: null, snapped: null }, view);
     // The top left corner is (40, 40): the time of `from`, the value of `to`.
     expect(drop(p(40, 40), p(70, 60))).toEqual({
       from: { time: expect.closeTo(1020, 6), value: 110 }, to: { time: 1050, value: expect.closeTo(180, 6) },
@@ -318,7 +320,7 @@ describe("draggedEnds", () => {
       id: "a", ends: { from: at(0, 190), to: at(0, 190) }, shape: { kind: "horizontal" }, ...editable,
     };
     const held = grabDrawing([horizontal], p(100, 50), view)!;
-    const move = (y: number) => draggedEnds({ ...held, finger: p(250, y), dropped: null }, view).to.value;
+    const move = (y: number) => draggedEnds({ ...held, finger: p(250, y), dropped: null, snapped: null }, view).to.value;
     // The line is 10 px above the finger.
     expect(move(110)).toBeCloseTo(160);
     expect(move(20)).toBeCloseTo(200);
@@ -335,7 +337,7 @@ describe("draggedEnds", () => {
     const log = drawingView(chart, padding, true, null)!;
     const down = toScreen(at(1030, Math.sqrt(110 * 190)), log);
     const held = grabDrawing([line], down, log)!;
-    const moved = draggedEnds({ ...held, finger: p(down.x, down.y - 30), dropped: null }, log);
+    const moved = draggedEnds({ ...held, finger: p(down.x, down.y - 30), dropped: null, snapped: null }, log);
     // The same way up is the same ratio at both ends.
     expect(moved.from.value / 110).toBeCloseTo(Math.pow(2, 30 / 200));
     expect(moved.to.value / 190).toBeCloseTo(Math.pow(2, 30 / 200));
@@ -348,21 +350,147 @@ describe("draggedEnds", () => {
 
   it("stays where it was dropped", () => {
     const dropped = { from: at(1, 1), to: at(2, 2) };
-    expect(draggedEnds({ ...grabDrawing([line], p(40, 200), view)!, dropped }, view)).toBe(dropped);
+    expect(draggedEnds({ ...grabDrawing([line], p(40, 200), view)!, dropped, snapped: null }, view)).toBe(dropped);
   });
 });
 
 it("drops new drawings that are too short, except a line across the plot", () => {
+  const start = p(40, 200);
   const short = { from: at(1010, 110), to: at(1012, 112) };
-  const grab = (kind: "trend" | "horizontal" | "box", isNew: boolean) => ({
-    ...grabDrawing([{ id: "a", ends: null, shape: { kind: "box" }, ...editable }], p(40, 200), view)!, kind, isNew,
-  });
-  expect(isTooShort(grab("trend", true), short, view)).toBe(true);
-  expect(isTooShort(grab("box", true), short, view)).toBe(true);
-  expect(isTooShort(grab("horizontal", true), short, view)).toBe(false);
+  const long = { from: at(1010, 110), to: at(1013, 114) };
+  const isDropped = (
+    kind: "trend" | "horizontal" | "box", isNew: boolean, ends: Drawing, snap = false, moved = 5,
+  ) => {
+    const grab = grabDrawing([{ id: "a", ends: null, shape: { kind: "box" }, ...editable }], start, view)!;
+    const drag = { ...grab, kind, isNew, finger: p(start.x + moved, start.y), snap, snapped: null, dropped: null, drop: 0 };
+    return isTooShort(drag, start, ends, view);
+  };
+  expect(isDropped("trend", true, short)).toBe(true);
+  expect(isDropped("box", true, short)).toBe(true);
+  expect(isDropped("horizontal", true, short)).toBe(false);
   // Moving one end next to the other is up to the user.
-  expect(isTooShort(grab("box", false), short, view)).toBe(false);
-  expect(isTooShort(grab("box", true), { from: at(1010, 110), to: at(1013, 114) }, view)).toBe(false);
+  expect(isDropped("box", false, short)).toBe(false);
+  expect(isDropped("box", true, long)).toBe(false);
+  // An end jumped away, but the finger only slipped.
+  expect(isDropped("box", true, long, true)).toBe(true);
+  expect(isDropped("box", true, long, true, 11)).toBe(false);
+});
+
+describe("snapHeldEnd", () => {
+  type Shape = TouchableDrawing["shape"];
+  const snap = (
+    finger: ReturnType<typeof p>, sources: SnapSource[], held: LiveChartPoint | null = null,
+    on: DrawingView = view, shape: Shape = { kind: "trend", extend: "none" },
+  ) => {
+    const waiting = { id: "a", ends: null, shape, ...editable, snap: true };
+    return snapHeldEnd(grabDrawing([waiting], finger, on)!, held, sources, on);
+  };
+  const candle = (time: number, [open, high, low, close]: number[]): CandlePoint => ({ time, open, high, low, close });
+  // 30 px wide, from x = 100 to 130. Its prices are at y = 180, 120, 200 and 140.
+  const A = candle(1030, [120, 150, 110, 140]);
+  const live = candle(1050, [140, 170, 140, 160]);
+  const candles: SnapSource[] = [{ data: [], candles: [candle(1000, [100, 100, 100, 100]), A], liveCandle: live, candleWidth: 10 }];
+  const line = (...data: LiveChartPoint[]): SnapSource[] => [{ data }];
+
+  it("jumps to a price of the candle under the end, at the candle's middle", () => {
+    const at1035 = (value: number) => ({ time: 1035, value });
+    expect([125, 135, 175, 205].map((y) => snap(p(101, y), candles))).toEqual([150, 140, 120, 110].map(at1035));
+    // Within 12 px, up and down only.
+    expect([109, 107].map((y) => snap(p(129, y), candles))).toEqual([at1035(150), null]);
+    // Beside it there is none, whatever its prices.
+    expect(snap(p(132, 120), candles)).toBeNull();
+  });
+
+  it("sees the live candle, also when its middle is past the plot", () => {
+    expect(snap(p(165, 85), candles)).toEqual(at(1055, 170));
+    const edge = [{ data: [], candles: [A], liveCandle: { ...live, time: 1097 }, candleWidth: 10 }];
+    expect(snap(p(305, 85), edge)).toEqual(at(1100, 170));
+  });
+
+  it("jumps to the closest point of any visible line", () => {
+    // At (100, 120) and (106, 80), then (109, 78) on a hidden line.
+    const lines = [...line(at(1030, 150), at(1032, 170)), { data: [at(1033, 171)], visible: false }];
+    // The first is closer in time.
+    expect(snap(p(102, 86), lines)).toEqual(at(1032, 170));
+    expect(snap(p(102, 110), lines)).toEqual(at(1030, 150));
+    expect(snap(p(102, 100), lines)).toBeNull();
+    expect(snap(p(109, 78), [lines[1]])).toBeNull();
+    expect(snap(p(109, 78), [])).toBeNull();
+  });
+
+  it("keeps to what is on the plot", () => {
+    expect(snap(p(12, 100), line(at(999, 160)))).toBeNull();
+    expect(snap(p(100, 22), line(at(1030, 201)))).toBeNull();
+    expect(snap(p(100, 22), [{ data: [], candles: [candle(1030, [201, 201, 201, 201])], candleWidth: 10 }])).toBeNull();
+  });
+
+  it("stays on a price until another is clearly closer", () => {
+    // Halfway between 150 and 140 is y = 130.
+    const follow = (from: number, ...ys: number[]) => {
+      let held = snap(p(110, from), candles);
+      return ys.map((y) => (held = snap(p(110, y), candles, held))?.value);
+    };
+    expect(follow(120, 131, 129, 131, 132, 134, 131, 129, 128, 126)).toEqual([150, 150, 150, 150, 140, 140, 140, 140, 150]);
+    // The same between two points, sideways.
+    const points = line(at(1030, 150), at(1034, 150));
+    let held: LiveChartPoint | null = at(1030, 150);
+    expect([106, 107, 105, 108, 110, 106].map((x) => (held = snap(p(x, 120), points, held))?.time)).toEqual(
+      [1030, 1030, 1030, 1030, 1034, 1034],
+    );
+  });
+
+  it("gives exact prices on a log axis, and real times beside closed hours", () => {
+    const odd = 123.45678901234567;
+    const log = drawingView(chart, padding, true, null)!;
+    const { x, y } = toScreen(at(1030, odd), log);
+    expect(snap(p(x + 2, y + 5), line(at(1030, odd)), null, log)!.value).toBe(odd);
+    // Chart time 1060 is real time 9010.
+    const closed = drawingView(chart, padding, false, normalizeClosedHours([{ from: 1050, to: 9000 }]))!;
+    expect(snap(p(190, 120), line(at(1060, 150)), null, closed)).toEqual(at(9010, 150));
+    // Held by its real time, too.
+    expect(snap(p(190, 134), line(at(1060, 150)), at(9010, 150), closed)).toEqual(at(9010, 150));
+    expect(snap(p(190, 134), line(at(1060, 150)), null, closed)).toBeNull();
+  });
+
+  it("is only for ends, and only when asked for", () => {
+    const ends = { from: at(1010, 110), to: at(1050, 190) };
+    const box = { id: "a", ends, shape: { kind: "box" as const }, ...editable, snap: true };
+    const near = (down: ReturnType<typeof p>, drawing: TouchableDrawing) => {
+      const grab = grabDrawing([drawing], down, view)!;
+      // The top left corner is at (40, 40), and the finger 5 px to its right.
+      return snapHeldEnd({ ...grab, finger: down }, null, line(at(1010, 189), at(1030, 189)), view);
+    };
+    expect(near(p(45, 40), box)).toEqual(at(1010, 189));
+    expect(near(p(45, 40), { ...box, snap: false })).toBeNull();
+    // On the top edge, the drawing moves as a whole.
+    expect(near(p(100, 40), box)).toBeNull();
+  });
+
+  it("holds a horizontal line by the finger's time", () => {
+    const ends = { from: at(0, 150), to: at(0, 150) };
+    const level = { id: "a", ends, shape: { kind: "horizontal" as const }, ...editable, snap: true };
+    const grab = grabDrawing([level], p(110, 122), view)!;
+    expect(snapHeldEnd(grab, null, candles, view)!.value).toBe(150);
+  });
+
+  it("looks at few prices however many there are", () => {
+    let reads = 0;
+    const counted = <T,>(list: T[]) =>
+      new Proxy(list, {
+        get: (target, key) => {
+          if (typeof key === "string" && /^\d+$/.test(key)) reads++;
+          return Reflect.get(target, key);
+        },
+      });
+    const many = Array.from({ length: 100_000 }, (_, i) => at(1000 + i / 1000, 150));
+    // A thousand points share 3 px.
+    expect(snap(p(160, 125), line(...[]).concat({ data: counted(many) }))).toEqual(at(1050, 150));
+    expect(reads).toBeLessThan(1000);
+    reads = 0;
+    const bars = Array.from({ length: 100_000 }, (_, i) => candle(1050 - (99_999 - i) * 10, [150, 150, 150, 150]));
+    expect(snap(p(170, 125), [{ data: [], candles: counted(bars), candleWidth: 10 }])).toEqual(at(1055, 150));
+    expect(reads).toBeLessThan(50);
+  });
 });
 
 describe("a box", () => {

@@ -90,9 +90,9 @@ function useDrawingChart(): DrawingChart {
  * must keep its identity between renders.
  */
 function useDrawing(
-  { from, to, onChange, onPress, selected, onDeselect }: Pick<
+  { from, to, onChange, snap = false, onPress, selected, onDeselect }: Pick<
     TrendLineProps,
-    "from" | "to" | "onChange" | "onPress" | "selected" | "onDeselect"
+    "from" | "to" | "onChange" | "snap" | "onPress" | "selected" | "onDeselect"
   >,
   shape: DrawingShape,
 ) {
@@ -125,9 +125,9 @@ function useDrawing(
   });
   useLayoutEffect(() => {
     if (canDrag || canPress || canDeselect) {
-      setDrawing({ id, ends, shape, canDrag, canPress, canDeselect }, { change, press, deselect });
+      setDrawing({ id, ends, shape, canDrag, canPress, canDeselect, snap }, { change, press, deselect });
     } else removeDrawing(id);
-  }, [canDrag, canPress, canDeselect, id, ends, shape, change, press, deselect, setDrawing, removeDrawing]);
+  }, [canDrag, canPress, canDeselect, snap, id, ends, shape, change, press, deselect, setDrawing, removeDrawing]);
   useEffect(() => () => removeDrawing(id), [id, removeDrawing]);
   // After `shown` took over the new ends, so both reach the screen in one frame.
   useEffect(() => {

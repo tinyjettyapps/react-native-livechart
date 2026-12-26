@@ -83,3 +83,13 @@ it("recolors, locks and deletes the drawing that was tapped", async () => {
   expect(shown().map(({ type }) => type)).toEqual(["Rectangle"]);
   expect(screen.queryByText("Delete")).toBeNull();
 });
+
+it("turns snapping off and on for all drawings", async () => {
+  const screen = await render(<DrawingsScreen />);
+  await fireEvent.press(screen.getByText("Trend line"));
+  expect(shown()[0].props.snap).toBe(true);
+  await act(async () => shown()[0].props.onChange!(ends));
+  await fireEvent.press(screen.getByText("Price level"));
+  await fireEvent.press(screen.getByText("Snap"));
+  expect(shown().map(({ props }) => props.snap)).toEqual([false, false]);
+});

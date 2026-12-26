@@ -2,7 +2,7 @@ import { DEFAULT_CANDLE_WIDTH_SECONDS } from "../constants";
 import type { CandlePoint, SeriesConfig } from "../types";
 
 /** Seconds covered by each of a candle series' candles. */
-export function seriesCandleWidth(series: SeriesConfig): number {
+export function seriesCandleWidth(series: Pick<SeriesConfig, "candleWidth">): number {
   "worklet";
   return series.candleWidth ?? DEFAULT_CANDLE_WIDTH_SECONDS;
 }

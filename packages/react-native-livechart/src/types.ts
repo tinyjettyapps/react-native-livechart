@@ -217,6 +217,12 @@ export interface TrendLineProps
    */
   onChange?: (drawing: Drawing) => void;
   /**
+   * While it is drawn or an end is dragged, an end close to a price jumps to it:
+   * to the open, high, low or close of the candle there, or to the closest point of a line.
+   * `onChange` gets exactly that price. Moving the whole drawing doesn't snap. Default `false`.
+   */
+  snap?: boolean;
+  /**
    * Called when the drawing is tapped: on a line, an edge or a handle, not inside a box.
    * Of several drawings the closest wins, and where they overlap the one on top. A drawing
    * that has this but no `onChange` is locked: it can be tapped, and a drag that starts on
@@ -253,7 +259,7 @@ export interface FibonacciLevelsProps extends TrendLineProps {
 export interface HorizontalLineProps
   extends Pick<
     TrendLineProps,
-    "onPress" | "selected" | "onDeselect" | "color" | "strokeWidth" | "opacity" | "intervals"
+    "snap" | "onPress" | "selected" | "onDeselect" | "color" | "strokeWidth" | "opacity" | "intervals"
   > {
   /** In the price axis' units, as for {@link ReferenceLine.value}. */
   value?: number;

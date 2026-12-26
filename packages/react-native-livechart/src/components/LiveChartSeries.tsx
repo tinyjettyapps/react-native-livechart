@@ -742,7 +742,12 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     () => engine.tipTime?.get() ?? engine.currentTime.get(),
   );
 
-  // Every value on this axis is in its units, a drawing's too.
+  // Every value on this axis is in its units, a drawing's too, so ends snap to what is drawn.
+  const { series: drawnSeries } = engine;
+  const snapSources = useCallback(() => {
+    "worklet";
+    return drawnSeries.get();
+  }, [drawnSeries]);
   const {
     gesture: drawingGesture,
     hitTest: drawingHitTest,
@@ -750,7 +755,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     tapTarget: drawingTapTarget,
     emitTap: emitDrawingTap,
     layer: drawingLayer,
-  } = useDrawings(engine, effectivePadding, null, Boolean(children));
+  } = useDrawings(engine, effectivePadding, null, Boolean(children), snapSources);
 
   const {
     gesture: panelResizeGesture,
