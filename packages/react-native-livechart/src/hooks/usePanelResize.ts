@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Gesture } from "react-native-gesture-handler";
 import { useSharedValue, type SharedValue } from "react-native-reanimated";
-import { scheduleOnRN } from "react-native-worklets";
+import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 import type { ChartPadding } from "../draw/line";
 import { resolveDragIntent } from "../math/referenceDrag";
 import { indicatorPanelEdge, type IndicatorPanelArea } from "./useIndicatorPanels";
@@ -70,9 +70,14 @@ export function usePanelResize({
   });
   // The divider stays where it was let go until the panel has its new size. That
   // reaches the UI thread in passive effects, so clearing it earlier would flicker.
+  // By then the finger can be back, and that drag is not over.
   useEffect(() => {
-    if (releases > 0) drag.set(null);
-  }, [drag, releases]);
+    if (releases === 0) return;
+    scheduleOnUI(() => {
+      "worklet";
+      if (grabbed.get() === null) drag.set(null);
+    });
+  }, [drag, grabbed, releases]);
   // A gesture that is switched off during a drag might never report its end.
   useLayoutEffect(() => {
     if (!isResizable) return;

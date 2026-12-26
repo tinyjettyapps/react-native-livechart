@@ -420,6 +420,27 @@ describe.each(CHARTS)("in %s", (_, chart) => {
     expect(new Set(mockGestureCounts).size).toBe(1);
   });
 
+  it("keeps a new drag going while the last one is laid out", async () => {
+    const onResize = jest.fn();
+    const view = await show(chart(<>{average}<Rsi resizable onResize={onResize} /></>));
+    await press(200, 298);
+    await move(200, 292);
+    await act(async () => {
+      const resize = handlersOf(resizeGesture()!);
+      const touch = { x: 200, y: 292 };
+      resize.onEnd!({}, true);
+      resize.onFinalize!({}, true);
+      // Back before React heard of the release.
+      resize.onTouchesDown!({ allTouches: [touch], numberOfTouches: 1 }, { fail: jest.fn() });
+      resize.onStart!({ x: 200, y: 280 });
+    });
+    expect(view.divider()).not.toBeNull();
+    await letGo();
+    await settle();
+    expect(onResize).toHaveBeenCalledTimes(2);
+    expect(view.divider()).toBeNull();
+  });
+
   it("leaves a drawing on the edge to the drawing", async () => {
     const panel = <Rsi resizable />;
     const view = await show(chart(<>{average}{panel}</>));
