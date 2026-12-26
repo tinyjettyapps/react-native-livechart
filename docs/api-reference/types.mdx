@@ -775,7 +775,7 @@ interface ScrubConfig {
   latch?: boolean;
   // The time under the crosshair (unix seconds, null = none), shared by charts given the
   // same value: scrubbing one shows it on all, each with its own price and its own onScrub.
-  // The app can write it too. Experimental. Single-series LiveChart only; ignored alongside
+  // The app can write it too. Works in both charts. Experimental. Ignored alongside
   // scrubAction.
   sharedTime?: SharedValue<number | null>;
   // "absolute" keeps the crosshair under the finger. "relative" shows it where the scrub
@@ -969,7 +969,7 @@ interface ResetButtonRenderProps {
   visible: SharedValue<boolean>; // true while the view differs from the fitted live view
   reset: () => void;             // runs resetView(); wire to iOS onAccessibilityTap / Android activate action
 }
-// App-owned UI-thread viewport. LiveChart only (line/candle). @experimental
+// App-owned UI-thread viewport, for both charts. LiveChartSeries takes no range. @experimental
 interface ChartViewportControl {
   end: SharedValue<number | null>;    // right-edge unix seconds; null = follow live
   window: SharedValue<number | null>; // positive, finite width in seconds; null = timeWindow
@@ -1127,7 +1127,7 @@ Use `useRef<LiveChartHandle>(null)` and pass the ref to either chart. A paused c
 See [Time-scroll → Reset zoom from a button](/guides/time-scroll#reset-zoom-from-a-button) and
 [Reset view](/guides/reset-view).
 
-On `LiveChart` with `viewport`, `resetZoom()` clears the supplied `end` and `window`
+With `viewport`, `resetZoom()` clears the supplied `end` and `window`
 shared values. In a sync group, reset the leader and mirror its drawn return.
 
 ## AxisLabelConfig

@@ -16,6 +16,7 @@ import { useDemandFrameLoop } from "../hooks/useDemandFrameLoop";
 import { hasSameItems } from "../lib/hasSameItems";
 import type { LiveChartSeriesProps, LiveChartPoint, PriceScaleMode, SeriesRangeAnimationConfig, SeriesConfig } from "../types";
 import { passFrameGate } from "./frameGate";
+import type { ResolvedViewportConfig } from "./resolveConfig";
 import {
   tickLiveChartSeriesEngineFrame,
   type MultiEngineTickInput,
@@ -86,6 +87,11 @@ export interface MultiSeriesEngineConfig {
    * blank future space. See {@link MultiEngineTickInput.allowFutureViewEnd}.
    */
   allowFutureViewEnd?: boolean;
+  /**
+   * Scroll and zoom state of the app, which charts may share. The chart then shows only
+   * those times, without {@link timeHorizon}: the others wouldn't make the same room.
+   */
+  viewport?: ResolvedViewportConfig | null;
   /**
    * Duration (ms) of the return-to-live glide when {@link scrollEnabled} flips to
    * `false` while scrolled back. `0` snaps instantly. Defaults to
@@ -165,6 +171,10 @@ export interface MultiEngineFrameRefs {
   returnFromSV?: SharedValue<number>;
   /** Pinch-zoom window-width override (null = follow timeWindow). Optional for callers/tests. */
   viewWindowSV?: SharedValue<number | null>;
+  /** Ease toward `viewWindowSV`. Otherwise it applies at once. Optional. */
+  viewWindowSmoothingSV?: FrameParameter<boolean>;
+  /** Receives the `viewEnd` that was drawn, or null while following live. Optional. */
+  drawnViewEndSV?: SharedValue<number | null>;
   /** Receives the computed live edge each frame. Optional for callers/tests. */
   liveEdgeSV?: SharedValue<number>;
   followingSV?: SharedValue<boolean>;
@@ -322,7 +332,9 @@ export function applyLiveChartSeriesEngineFrame(
   // A pinch supplies the exact width for its focal edge. Apply both on this
   // frame so drawing and paging always read a complete viewport.
   const requestedWindow = sv.viewWindowSV?.value;
-  state.displayWindow = requestedWindow ?? sv.displayWindow.value;
+  state.displayWindow = sv.viewWindowSmoothingSV?.value
+    ? sv.displayWindow.value
+    : requestedWindow ?? sv.displayWindow.value;
   state.timestamp = sv.timestamp.value;
   state.liveEdge = sv.liveEdgeSV?.value ?? 0;
   state.currentTime = sv.currentTimeSV?.value;
@@ -403,6 +415,9 @@ export function applyLiveChartSeriesEngineFrame(
   }
   if (sv.liveEdgeSV) sv.liveEdgeSV.value = state.liveEdge;
   if (sv.followingSV) sv.followingSV.value = state.following!;
+  if (sv.drawnViewEndSV) {
+    sv.drawnViewEndSV.value = input.viewEnd === state.timestamp ? state.timestamp : null;
+  }
   if (sv.currentTimeSV) sv.currentTimeSV.value = state.currentTime!;
   if (sv.fullHistoryWindowSV) sv.fullHistoryWindowSV.value = state.fullHistoryWindow ?? null;
   if (!hasSameNumbers(curDv, state.displayValues)) sv.displaySeriesValues.value = state.displayValues;
@@ -446,12 +461,17 @@ export function useLiveChartSeriesEngine(
   navigationWindow: SharedValue<number>;
   navigationEnd: SharedValue<number>;
   fullHistoryWindow: SharedValue<number | null>;
+  /** The `viewEnd` of the last frame. Unlike a shared one, it rests while the chart is stopped. */
+  drawnViewEnd: SharedValue<number | null>;
   /** Refresh the live edge and restart a sleeping loop. Call it as a gesture begins. */
   wake: () => void;
 } {
   // Pinch-zoom window-width override (null = follow the configured window).
   // Declared first so `timeWindow` folds it in — see useLiveChartEngine.
-  const viewWindow = useSharedValue<number | null>(null);
+  const { viewport } = config;
+  const hasViewport = viewport != null;
+  const internalViewWindow = useSharedValue<number | null>(null);
+  const viewWindow = viewport?.window ?? internalViewWindow;
   const fullHistoryWindow = useSharedValue<number | null>(null);
   const navigationWindow = useSharedValue(config.timeWindow);
   const horizonExtension = useSharedValue(0);
@@ -487,8 +507,11 @@ export function useLiveChartSeriesEngine(
   // Whether time-scroll is active — drives the return-to-live reaction below.
   // Defaults to enabled (legacy behavior).
   const scrollEnabledSV = { value: config.scrollEnabled ?? true };
-  // Honor a viewEnd parked past the live edge (timeScroll.overscroll).
-  const allowFutureViewEndSV = { value: config.allowFutureViewEnd ?? false };
+  // Honor a viewEnd parked past the live edge (timeScroll.overscroll), or where the
+  // forming bar of a linked chart ends.
+  const allowFutureViewEndSV = { value: hasViewport || (config.allowFutureViewEnd ?? false) };
+  const viewWindowSmoothingSV = { value: viewport?.windowSmoothing ?? false };
+  const timeHorizon = hasViewport ? undefined : config.timeHorizon;
   // Return-to-live glide duration (ms); 0 = instant snap. Read by the reaction.
   const returnToLiveMsSV = { value: config.returnToLiveMs ?? RETURN_TO_LIVE_MS };
 
@@ -506,7 +529,9 @@ export function useLiveChartSeriesEngine(
   const tipTime = useDerivedValue(() => Math.min(timestamp.value, currentTime.value));
 
   // Pan-scroll state (see useLiveChartEngine). Defaults to following live.
-  const viewEnd = useSharedValue<number | null>(null);
+  const internalViewEnd = useSharedValue<number | null>(null);
+  const viewEnd = viewport?.end ?? internalViewEnd;
+  const drawnViewEnd = useSharedValue<number | null>(null);
   const liveEdge = useSharedValue(initialTimestamp);
   const following = useSharedValue(!config.paused);
   // "Return to live" glide (see #164) — `returnT` rests at 1; the reaction below
@@ -592,7 +617,7 @@ export function useLiveChartSeriesEngine(
     yRangeScaleSV: config.yRangeScale,
     nowOverrideSV,
     presentationTimeSV: config.presentationTime,
-    timeHorizon: config.timeHorizon,
+    timeHorizon,
     horizonExtensionSV: horizonExtension,
     currentTimeSV: currentTime,
     windowBufferSV,
@@ -604,6 +629,8 @@ export function useLiveChartSeriesEngine(
     returnTSV: returnT,
     returnFromSV: returnFrom,
     viewWindowSV: viewWindow,
+    viewWindowSmoothingSV,
+    drawnViewEndSV: drawnViewEnd,
     liveEdgeSV: liveEdge,
     followingSV: following,
     snapSV,
@@ -624,20 +651,21 @@ export function useLiveChartSeriesEngine(
     () => scrollEnabledSV.value,
     /* istanbul ignore next -- Reanimated reaction driven by a prop→derived change; not exercised under the SharedValue mock, verified in-app */
     (enabled, prev) => {
-      if (prev === true && !enabled && viewEnd.value != null) {
+      // Null with a viewport, which isn't this chart's to move.
+      if (prev === true && !enabled && internalViewEnd.value != null) {
         const ms = returnToLiveMsSV.value;
         if (ms > 0) {
-          returnFrom.value = viewEnd.value;
-          cancelAnimation(viewEnd);
-          viewEnd.value = null;
+          returnFrom.value = internalViewEnd.value;
+          cancelAnimation(internalViewEnd);
+          internalViewEnd.value = null;
           returnT.value = 0;
           returnT.value = withTiming(1, {
             duration: ms,
             easing: Easing.out(Easing.cubic),
           });
         } else {
-          cancelAnimation(viewEnd);
-          viewEnd.value = null;
+          cancelAnimation(internalViewEnd);
+          internalViewEnd.value = null;
         }
       }
     },
@@ -648,7 +676,7 @@ export function useLiveChartSeriesEngine(
   const { isFrameLoopActive, presentationTime, revealProgress, yRangeScale, nowOverride } = config;
   const keepAwake = config.keepAwake ?? false;
   const isPaused = config.paused ?? false;
-  const horizonProgress = config.timeHorizon?.progress;
+  const horizonProgress = timeHorizon?.progress;
 
   /** Advance one frame. Returns whether another one is needed. */
   const tickFrame = (dt: number): boolean => {
@@ -709,7 +737,7 @@ export function useLiveChartSeriesEngine(
     ? JSON.stringify([
         config.timeWindow, config.historyStartTime, config.exaggerate, config.referenceValue,
         config.referenceValues, config.nonNegative, config.isLog, config.maxValue, config.minRange,
-        config.windowBuffer, config.windowBufferSeconds, config.timeHorizon?.at, nowOverride, isPaused, config.snapKey,
+        config.windowBuffer, config.windowBufferSeconds, timeHorizon?.at, nowOverride, isPaused, config.snapKey,
       ])
     : null;
   const settle = () => {
@@ -731,6 +759,8 @@ export function useLiveChartSeriesEngine(
 
   return {
     wake,
+    frameGate: isFrameLoopActive,
+    drawnViewEnd,
     data,
     value,
     displayValue,

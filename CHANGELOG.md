@@ -56,7 +56,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scrub={{ sharedTime }}` puts one crosshair on several charts. Charts given the same shared
   value show the same time in the same frame, each with its own price and its own `onScrub`.
   With a shared `viewport` and `yRangeScale`, whatever is done to one chart happens to all.
-  Experimental, and `LiveChart` only.
+  Experimental.
+- `LiveChartSeries` can be linked too, with other charts of any kind: it takes `viewport`
+  (without `range`) and `scrub.sharedTime`, with the same meaning as on `LiveChart`.
+  `timeHorizon` is ignored while it has a `viewport`.
 
 ### Changed
 

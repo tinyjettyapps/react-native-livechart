@@ -1,12 +1,12 @@
 ---
 title: Synced charts
 icon: "link"
-description: "Share the visible time range across single-series charts on the UI thread."
+description: "Share the visible time range across charts on the UI thread."
 ---
 
 <Warning>
-  **Experimental.** `viewport` supports single-series `LiveChart` in line and
-  candle modes. Its API may change. `LiveChartSeries` does not yet support it.
+  **Experimental.** `viewport` works on `LiveChart`, in line and candle modes, and on
+  `LiveChartSeries`, there without `range`. Its API may change.
 </Warning>
 
 Give each pane its own `ViewportConfig`: two Reanimated shared values that
@@ -135,7 +135,34 @@ function LinkedCharts({ assets }) {
 - [`scrub.sharedTime`](/guides/scrubbing#one-crosshair-on-several-charts-sharedtime) works
   on its own too.
 
+`LiveChartSeries` takes the same props, so a chart of several coins can be one of the linked
+charts, next to lines and candles or to more charts like it:
+
+```tsx
+<LiveChartSeries
+  series={series}
+  priceScale="percentage"
+  timeWindow={300}
+  timeScroll
+  returnToLive={false}
+  zoom
+  yAxis={{ scaleGesture: true }}
+  insets={{ right: 90 }}
+  viewport={viewport}
+  yRangeScale={yRangeScale}
+  scrub={{ sharedTime: scrubTime }}
+/>
+```
+
+- `timeHorizon` is ignored while it has a `viewport`: the other charts wouldn't make the same
+  room for the future, and one time would no longer be at one place.
+- Leave `historyStartTime` out, or give it to none of them: like a different `timeWindow`, it
+  makes this chart wider than the rest until someone pinches.
+- A chart stopped by `isFrameLoopActive`, or off screen, keeps its picture while others are
+  touched, and shows the shared times when it runs again.
+
 The example app's **Five live charts** screen does this, with a switch to unlink them.
+**Several coins** adds a chart of three coins to the group.
 
 If the charts differ in window or clock, or one should lead, copy the range instead:
 

@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { makeMutable, type SharedValue } from "react-native-reanimated";
-import { LiveChart, type LiveChartFrameStats } from "react-native-livechart";
+import { LiveChart, LiveChartSeries, type LiveChartFrameStats } from "react-native-livechart";
 
 import { Chip, ControlRow, ToggleChip } from "../../demo-lib/ChipRow";
 import { DemoScreen } from "../../demo-lib/DemoScreen";
 import { APP_FONT_FAMILY, APP_FONT_FAMILY_SEMIBOLD } from "../../demo-lib/fonts";
 import { FrameMeter, type FrameMeterHandle } from "../../demo-lib/FrameMeter";
 import { APP_THEME, colors } from "../../demo-lib/theme";
+import { useCoinSeries } from "../../demo-lib/useCoinSeries";
 import { useChartLink, type ChartLink } from "../../demo-lib/useChartLink";
 import { useSimulatedChartData } from "../../sim/useSimulatedChartData";
 
@@ -36,6 +37,8 @@ const ASSETS = [
   { symbol: "DOT", name: "Polkadot", price: 7.2, accent: "#e6007a" },
   { symbol: "UNI", name: "Uniswap", price: 13, accent: "#ec4899" },
 ];
+
+const [BTC, ETH, SOL] = ASSETS;
 
 type Asset = (typeof ASSETS)[number];
 type Mode = "line" | "candle";
@@ -66,6 +69,15 @@ function RunningCount({ stats }: { stats: SharedValue<LiveChartFrameStats>[] }) 
   );
 }
 
+const FEED = {
+  historyRange: "1m", // 1 s between seeded points
+  historySpanSeconds: HISTORY_SECONDS,
+  maxPoints: MAX_POINTS,
+  tradesPerSecond: TRADES_PER_SECOND,
+  // Irregular arrivals keep the feeds from ticking in lockstep.
+  tradeArrivalJitter: 0.5,
+} as const;
+
 /** One chart with its own feed. Unmounting it stops the feed's timer. */
 function FeedChart({
   asset,
@@ -93,12 +105,7 @@ function FeedChart({
     candleAggregation: mode === "candle",
     candleWidth: CANDLE_SECONDS,
     startValue: asset.price,
-    historyRange: "1m", // 1 s between seeded points
-    historySpanSeconds: HISTORY_SECONDS,
-    maxPoints: MAX_POINTS,
-    tradesPerSecond: TRADES_PER_SECOND,
-    // Irregular arrivals keep the five feeds from ticking in lockstep.
-    tradeArrivalJitter: 0.5,
+    ...FEED,
     paused,
   });
 
@@ -144,11 +151,58 @@ function FeedChart({
   );
 }
 
+/** Three coins on one chart, linked with the charts of one coin. */
+function CoinsChart({
+  paused,
+  link,
+  pauseOffscreen,
+}: {
+  paused: boolean;
+  link: ChartLink | undefined;
+  pauseOffscreen: boolean;
+}) {
+  const series = useCoinSeries([BTC, ETH, SOL], { ...FEED, paused });
+
+  return (
+    <>
+      <View style={styles.label}>
+        {[BTC, ETH, SOL].map(({ symbol, accent }) => (
+          <Text key={symbol} style={[styles.symbol, { color: accent }]}>{symbol}</Text>
+        ))}
+      </View>
+      <View style={styles.chart}>
+        <LiveChartSeries
+          series={series}
+          priceScale="percentage"
+          timeWindow={WINDOW_SECONDS}
+          theme={APP_THEME}
+          paused={paused}
+          autoSleep
+          pauseOffscreen={pauseOffscreen}
+          timeScroll
+          returnToLive={!link}
+          zoom
+          xAxis={!link}
+          legend={false}
+          dot={{ valueLabel: false }}
+          yAxis={{ scaleGesture: true }}
+          insets={{ right: PRICE_GUTTER }}
+          style={{ height: CHART_HEIGHT }}
+          viewport={link?.viewport}
+          yRangeScale={link?.yRangeScale}
+          scrub={{ sharedTime: link?.scrubTime, seriesTooltip: true }}
+        />
+      </View>
+    </>
+  );
+}
+
 export default function FiveLiveChartsScreen() {
   const [mode, setMode] = useState<Mode>("line");
   const [count, setCount] = useState(5);
   const [paused, setPaused] = useState(false);
   const [isLinked, setIsLinked] = useState(true);
+  const [showsCoins, setShowsCoins] = useState(false);
   const [pauseOffscreen, setPauseOffscreen] = useState(true);
   // Counting costs every chart a little each frame, so turn it off to judge speed.
   const [showsRunning, setShowsRunning] = useState(true);
@@ -171,19 +225,32 @@ export default function FiveLiveChartsScreen() {
           {showsRunning && <RunningCount key={count} stats={stats} />}
         </>
       }
-      chart={ASSETS.slice(0, count).map((asset, i) => (
-        <View key={asset.symbol} style={styles.cell}>
-          <FeedChart
-            asset={asset}
-            mode={mode}
-            paused={paused}
-            link={isLinked ? link : undefined}
-            hasTimeAxis={hasTimeAxis(i)}
-            pauseOffscreen={pauseOffscreen}
-            stats={showsRunning ? stats[i] : undefined}
-          />
-        </View>
-      ))}
+      chart={
+        <>
+          {showsCoins && (
+            <View style={styles.cell}>
+              <CoinsChart
+                paused={paused}
+                link={isLinked ? link : undefined}
+                pauseOffscreen={pauseOffscreen}
+              />
+            </View>
+          )}
+          {ASSETS.slice(0, count).map((asset, i) => (
+            <View key={asset.symbol} style={styles.cell}>
+              <FeedChart
+                asset={asset}
+                mode={mode}
+                paused={paused}
+                link={isLinked ? link : undefined}
+                hasTimeAxis={hasTimeAxis(i)}
+                pauseOffscreen={pauseOffscreen}
+                stats={showsRunning ? stats[i] : undefined}
+              />
+            </View>
+          ))}
+        </>
+      }
     >
       <ControlRow>
         {MODES.map((m) => (
@@ -195,6 +262,7 @@ export default function FiveLiveChartsScreen() {
           />
         ))}
         <ToggleChip label="Linked" value={isLinked} onChange={setIsLinked} />
+        <ToggleChip label="Several coins" value={showsCoins} onChange={setShowsCoins} />
         <ToggleChip label="Pause off screen" value={pauseOffscreen} onChange={setPauseOffscreen} />
         <ToggleChip label="Count running" value={showsRunning} onChange={setShowsRunning} />
         {COUNTS.map((n) => (

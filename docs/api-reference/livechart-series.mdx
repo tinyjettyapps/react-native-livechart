@@ -86,6 +86,7 @@ draws real time, nights and weekends included.
   This prop controls X independently. To expand Y on the same hold, also supply
   a `rangeAnimation.transform` worklet driven by the hold progress. The worklet
   can be used alone for a Y-only hold.
+  Ignored while `viewport` is supplied.
 </ParamField>
 
 ## Growing history window
@@ -395,6 +396,12 @@ default off.
   Pinch-to-zoom the visible window (same as `LiveChart`), anchored at the focal
   point. Composes with `timeScroll`. **@experimental.** See
   [Time-scroll](/guides/time-scroll#pinch-to-zoom-zoom).
+</ParamField>
+
+<ParamField body="viewport" type='false | Omit<ViewportConfig, "range">' default="false">
+  Shared values for the visible right edge (`end`) and width (`window`), as on `LiveChart`.
+  Charts given the same values show the same times. There is no `range`, and
+  `timeHorizon` is ignored. **@experimental.** See [Synced charts](/guides/synced-charts).
 </ParamField>
 
 Attach a `ref` typed as [`LiveChartHandle`](/api-reference/types#imperative-handle) and call

@@ -47,6 +47,7 @@ import {
   resolveXAxis,
   resolveXAxisGridStyle,
   resolveYAxis,
+  resolveViewport,
   resolveZoom,
 } from "../core/resolveConfig";
 import { useLiveChartSeriesEngine } from "../core/useLiveChartSeriesEngine";
@@ -138,6 +139,7 @@ import { MultiSeriesValueLabels } from "./MultiSeriesValueLabels";
 import { MultiSeriesValueLines } from "./MultiSeriesValueLines";
 import { PerSeriesTooltipOverlay } from "./PerSeriesTooltipOverlay";
 import { ReferenceLineOverlay } from "./ReferenceLineOverlay";
+import { SharedScrub } from "./SharedScrub";
 import { SeriesToggleChipsView } from "./SeriesToggleChips";
 import { useSeriesPresentation } from "../hooks/useSeriesPresentation";
 import { XAxisGridLines, XAxisOverlay } from "./XAxisOverlay";
@@ -211,6 +213,7 @@ function resolveLiveChartSeriesInputs({
   selectionDot,
   timeScroll = false,
   returnToLive,
+  viewport,
   zoom = false,
   onScrub,
   onGestureStart,
@@ -253,6 +256,7 @@ function resolveLiveChartSeriesInputs({
     : 0;
   const timeScrollFling = resolveFling(timeScroll);
   const zoomCfg = resolveZoom(zoom);
+  const viewportCfg = resolveViewport(viewport);
   const zoomEnabled = zoomCfg !== null && !isStatic;
   const scrollGestureMode =
     typeof timeScroll === "object"
@@ -349,6 +353,7 @@ function resolveLiveChartSeriesInputs({
     timeScrollOverscroll,
     timeScrollFling,
     zoomCfg,
+    viewportCfg,
     zoomEnabled,
     scrollGestureMode,
     scrubHoldMs,
@@ -513,6 +518,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     timeScrollOverscroll,
     timeScrollFling,
     zoomCfg,
+    viewportCfg,
     zoomEnabled,
     scrollGestureMode,
     scrubHoldMs,
@@ -652,7 +658,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
 
   const { rootRef, frameGate: isFrameLoopActive } = useOffscreenPause(pauseOffscreen, appFrameGate);
   const effectiveYRangeScale = useYAxisScaleValue(yRangeScale);
-  const engine = useLiveChartSeriesEngine({
+  const navigation = useLiveChartSeriesEngine({
     series: effectiveSeries,
     seriesChangeSource: series,
     timeWindow,
@@ -687,7 +693,13 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     presentationTime,
     historyStartTime,
     timeHorizon: props.timeHorizon,
+    viewport: viewportCfg,
   });
+  // For all that draws: without what fingers write. A worklet runs when any value of an
+  // engine it captures changes, and linked charts change these for a stopped one too.
+  // Only the time axis needs the target width, and it gets the whole engine.
+  const { viewEnd, viewWindow, timeWindow: _targetWindow, ...drawnEngine } = navigation;
+  const engine = { ...drawnEngine, timeWindow: drawnEngine.displayWindow };
   const { layoutHeight, onLayout } = useCanvasLayout(engine);
   const linePaths = useMultiSeriesLinePaths(
     engine,
@@ -723,7 +735,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
   useYAxisLabelWidth(yAxisEntries, skiaFont, measureYAxisLabels, setYAxisLabelWidth);
 
   const { xAxisEntries } = useXAxis(
-    engine,
+    navigation,
     effectivePadding,
     formatTime,
     skiaFont,
@@ -799,6 +811,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     children ? indicatorReadouts : undefined,
     drawingGrab,
     panelGrabbed,
+    scrubCfg?.sharedTime,
   );
 
   // Capture only the shared value in the worklets below. Referencing
@@ -806,6 +819,8 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
   // object (which holds a non-serializable `gesture`), throwing
   // "[Worklets] Cannot copy value of type `PanGesture`" on worklets >=0.10.
   const crosshairScrubActive = crosshair.scrubActive;
+  // Gestures only give way to a finger here, not to another chart's shared crosshair.
+  const crosshairGestureActive = crosshair.scrubGestureActive;
 
   const { tapGesture: markerTapGesture, hitTest: markerHitTest } = useMarkers(
     engine,
@@ -825,28 +840,32 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
   );
 
   const panScrollGesture = usePanScroll({
-    engine,
+    engine: navigation,
     padding: effectivePadding,
     panelsBelow: belowPlot,
     minTime: scrollMinTime,
     enabled: timeScrollEnabled,
     mode: scrollGestureMode,
     overscroll: timeScrollOverscroll,
+    clampOnOverscrollChange: viewportCfg === null,
     fling: timeScrollFling,
     scrollActive,
     // Once a scrub is engaged the chart is locked: scrolling goes inert so the
     // finger only moves the price indicator across a fixed window.
-    scrubActive: crosshairScrubActive,
+    scrubActive: crosshairGestureActive,
     onScrollStart: () => {
       "worklet";
-      crosshairScrubActive.set(false);
+      crosshairGestureActive.set(false);
     },
   });
 
   const fingersOnChart = useSharedValue(0);
   const pinchZoomGesture = usePinchZoom({
     fingers: yAxisCfg?.scaleGesture ? fingersOnChart : undefined,
-    engine,
+    // Where the engine eases the shared window, a pinch here writes the drawn one too.
+    engine: viewportCfg?.windowSmoothing
+      ? { ...navigation, displayWindow: navigation.navigationWindow, navigationWindow: undefined }
+      : navigation,
     padding: effectivePadding,
     minTime: scrollMinTime,
     timeWindow,
@@ -857,7 +876,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     overscroll: timeScrollOverscroll,
     onZoomStart: () => {
       "worklet";
-      crosshairScrubActive.set(false);
+      crosshairGestureActive.set(false);
     },
   });
 
@@ -895,8 +914,8 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
 
   const clearCrosshair = useCallback(() => {
     "worklet";
-    crosshairScrubActive.set(false);
-  }, [crosshairScrubActive]);
+    crosshairGestureActive.set(false);
+  }, [crosshairGestureActive]);
   const deferAxisHit = useCallback((x: number, y: number): boolean => {
     "worklet";
     return markerHitTest(x, y) || drawingHitTest(x, y);
@@ -993,6 +1012,8 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     setPanel,
     // engine + reveal
     engine,
+    viewEnd,
+    viewWindow,
     isStatic,
     rootRef,
     isFrameLoopActive,
@@ -1240,7 +1261,7 @@ function SeriesChartStack({ model }: { model: LiveChartSeriesModel }) {
               ringColor={palette.badgeOuterBg}
               color={dotCfg.color}
               pulse={dotCfg.pulse}
-              viewEnd={engine.viewEnd}
+              viewEnd={engine.drawnViewEnd}
               isFrameLoopActive={model.isFrameLoopActive}
               seriesCount={activeSeriesCount}
               series={series}
@@ -1672,6 +1693,25 @@ function SeriesCanvas({ model }: { model: LiveChartSeriesModel }) {
   );
 }
 
+/** Links the crosshair to `scrub.sharedTime`, if there is one. */
+function SeriesSharedScrub({ model }: { model: LiveChartSeriesModel }) {
+  const { crosshair, scrubCfg, isFrameLoopActive } = model;
+  if (!scrubCfg?.sharedTime) return null;
+  return (
+    <SharedScrub
+      sharedTime={scrubCfg.sharedTime}
+      closedHours={null}
+      latch={false}
+      scrubTime={crosshair.scrubTime}
+      scrubGestureActive={crosshair.scrubGestureActive}
+      latchedTime={crosshair.latchedTime}
+      publishedTime={crosshair.publishedTime}
+      freeY={undefined}
+      frameGate={isFrameLoopActive}
+    />
+  );
+}
+
 /** Mounted only while a line has `onCross`, so other charts have none of it. */
 function SeriesPriceCross({ model }: { model: LiveChartSeriesModel }) {
   const { series, allRefLines, priceScale, visibleBase, engine } = model;
@@ -1769,7 +1809,7 @@ export const LiveChartSeries = forwardRef<
   LiveChartSeriesProps
 >(function LiveChartSeries(props, ref) {
   const model = useLiveChartSeriesController(props);
-  const { viewEnd, viewWindow } = model.engine;
+  const { viewEnd, viewWindow } = model;
   const yRangeScale = model.effectiveYRangeScale;
   useImperativeHandle(
     ref,
@@ -1831,6 +1871,7 @@ export const LiveChartSeries = forwardRef<
 
           <SeriesNativeOverlays model={model} />
           {model.allRefLines.some((line) => line.onCross) ? <SeriesPriceCross model={model} /> : null}
+          <SeriesSharedScrub model={model} />
         </View>
       </GestureDetector>
       <SeriesLegend model={model} position="bottom" />

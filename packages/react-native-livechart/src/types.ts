@@ -481,7 +481,7 @@ export interface ReferenceLine {
    * The line tracks the finger on the UI thread; {@link onChange} / {@link onCommit}
    * report the value to JS. The line is *uncontrolled* by default (it stays where
    * you drop it); pair `onCommit` with writing the value back into `value` to make
-   * it controlled. No effect on bands / time bands. Default `false`.
+   * it controlled. No effect on bands / time bands, or in `LiveChartSeries`. Default `false`.
    */
   draggable?: boolean;
   /**
@@ -1591,8 +1591,7 @@ export interface ScrubConfig {
    * `onScrub`; only the touched chart calls `onGestureStart` and `onGestureEnd`. A
    * chart hides its crosshair while the time is outside its visible window. The app
    * can write it too. With {@link latch} the crosshair stays up on every chart until
-   * one of them is tapped. Single-series `LiveChart` only; ignored with
-   * `scrubAction`.
+   * one of them is tapped (`LiveChart` only). Ignored with `scrubAction`.
    *
    * @experimental
    */
@@ -3401,7 +3400,7 @@ export interface LiveChartCoreProps {
 }
 
 /**
- * UI-thread scroll/zoom state adopted by a single-series {@link LiveChart}.
+ * UI-thread scroll/zoom state adopted by a {@link LiveChart} or `LiveChartSeries`.
  * The app owns leadership and timestamp mapping; gestures write end/window.
  * @experimental
  */
@@ -3426,7 +3425,8 @@ export interface ChartViewportControl {
   range?: SharedValue<Pick<ChartScale, "min" | "max"> | null>;
 }
 
-/** External viewport state and optional behavior settings for {@link LiveChart}.
+/** External viewport state and optional behavior settings for {@link LiveChart} and
+ * `LiveChartSeries`.
  * Pass an object to adopt its shared values; false/omitted uses private state.
  * @experimental
  */
@@ -3863,8 +3863,16 @@ export interface LiveChartSeriesProps extends LiveChartCoreProps {
    * The left edge follows its ordinary clock and the live tips stay at the
    * data head. Pan, pinch, pause and return-to-live take precedence.
    * To also expand Y on hold, use the same progress in `rangeAnimation.transform`.
+   * Ignored with a {@link viewport}: charts that share one show the same times.
    */
   timeHorizon?: { at: number; progress: SharedValue<number> };
+  /**
+   * Scroll and zoom state owned by the app, as on `LiveChart`. Charts given the same
+   * shared values move together, whichever is touched, also with a `LiveChart`. Without
+   * `range`: this chart always fits its prices.
+   * @experimental
+   */
+  viewport?: false | Omit<ViewportConfig, "range">;
   /**
    * Shared-range easing plus an optional reversible UI-thread presentation
    * transform. See {@link SeriesRangeAnimationConfig}; recorded values remain unchanged.

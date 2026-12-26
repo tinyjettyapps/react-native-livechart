@@ -66,7 +66,7 @@ export default function PriceAlertsScreen() {
       color: "#f59e0b",
       badge: { icon: "●", text: false },
       valueBadge: true,
-      draggable: true,
+      draggable: !hasCoins, // `LiveChart` only
       snap: TICK,
       onCommit: (at) => move(alert.id, at),
       onCross: report,
@@ -76,7 +76,7 @@ export default function PriceAlertsScreen() {
   return (
     <DemoScreen
       title="Price alerts"
-      description="Add a line near the price and drag it where you want it. Each time the price crosses it, the app is told. With several coins, it is told which one."
+      description="Add a line near the price and drag it where you want it. Each time the price crosses it, the app is told. With several coins, where lines stay put, it is told which one."
       docs="guides/price-alerts"
       chartWrapperStyle={{ height: 360 }}
       chart={

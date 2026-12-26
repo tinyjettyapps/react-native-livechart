@@ -88,18 +88,39 @@ export function useCrosshairSeries(
   drawingGrab?: Pick<SharedValue<object | null>, "get">,
   /** Set while a finger is on a panel's edge, which it may be about to drag. */
   panelGrabbed?: SharedValue<string | null>,
-): CrosshairState {
+  /** `scrub.sharedTime`. {@link SharedScrub} copies it to and from this crosshair. */
+  sharedTime?: SharedValue<number | null>,
+): CrosshairState & {
+  scrubGestureActive: SharedValue<boolean>;
+  latchedTime: SharedValue<number>;
+  publishedTime: SharedValue<number | null>;
+} {
   const pointerX = useSharedValue(-1);
-  const scrubActive = useSharedValue(false);
+  const scrubGestureActive = useSharedValue(false);
+  // The shared time while no finger is on this chart, or -1. And what it last wrote there.
+  const latchedTime = useSharedValue(-1);
+  const publishedTime = useSharedValue<number | null>(null);
+  const isLinked = sharedTime !== undefined;
   const scrubX = useDerivedValue(() => {
-    const x = pointerX.get();
+    let x = pointerX.get();
     const head = engine.tipTime?.get();
-    if (x < 0 || head === undefined) return x;
     const end = engine.timestamp.get();
     const window = engine.displayWindow.get();
+    if (isLinked && !scrubGestureActive.get()) {
+      const held = latchedTime.get();
+      const right = engine.canvasWidth.get() - padding.right;
+      x = held < end - window || held > end ? -1 : right - ((end - held) / window) * (right - padding.left);
+    }
+    if (x < 0 || head === undefined) return x;
     if (head < end - window) return -1;
     return Math.min(x, lineTipX(end, window, head, engine.canvasWidth.get(), padding));
   });
+  // Without a shared time only a finger shows the crosshair, and this has nothing to follow.
+  const linkedX = isLinked ? scrubX : null;
+  const showsShared = useDerivedValue(
+    () => linkedX !== null && (scrubGestureActive.get() || linkedX.get() >= 0),
+  );
+  const scrubActive = isLinked ? showsShared : scrubGestureActive;
   // Tracks whether the active scrub phase actually began, so a tap that never
   // activates doesn't emit a spurious onGestureEnd.
   const gestureStarted = useSharedValue(false);
@@ -267,11 +288,11 @@ export function useCrosshairSeries(
       "worklet";
       if (!hasOnScrub) return;
       if (curr === "__inactive__") {
-        if (curr !== prev) onScrub!(null);
+        if (curr !== prev && !(isLinked && prev === "__pending__")) onScrub!(null);
         return;
       }
       if (curr === "__idle__" || curr === "__pending__") {
-        if (markerOptions && curr === "__pending__" && prev && typeof prev === "object") {
+        if ((markerOptions || isLinked) && curr === "__pending__" && prev && typeof prev === "object") {
           onScrub!(null);
         }
         return;
@@ -297,6 +318,24 @@ export function useCrosshairSeries(
       });
     },
   );
+
+  // `scrub.sharedTime`: hand the finger's time to the other charts now. Waiting for
+  // this chart's crosshair to work it out would leave them frames behind.
+  /* istanbul ignore next -- worklet, called only from UI-thread gesture handlers */
+  const shareTime = () => {
+    "worklet";
+    if (!sharedTime || !scrubGestureActive.get()) return;
+    const edge = engine.timestamp.get();
+    const windowSecs = engine.displayWindow.get();
+    const head = engine.tipTime?.get() ?? edge;
+    if (head < edge - windowSecs) return;
+    const time = Math.min(head, computeScrubTime(
+      true, pointerX.get(), padding, engine.canvasWidth.get(), edge, windowSecs,
+    ));
+    if (time < 0) return;
+    publishedTime.set(time);
+    sharedTime.set(time);
+  };
 
   let gesture = Gesture.Pan()
     .maxPointers(1)
@@ -375,9 +414,10 @@ export function useCrosshairSeries(
           engine.canvasWidth.get(),
           clampToPlot,
           pointerX,
-          scrubActive,
+          scrubGestureActive,
           gestureStarted,
         );
+        shareTime();
         if (hasOnGestureStart) scheduleOnRN(handleGestureStart);
       },
     )
@@ -392,15 +432,17 @@ export function useCrosshairSeries(
           engine.canvasWidth.get(),
           clampToPlot,
           pointerX,
-          scrubActive,
+          scrubGestureActive,
         );
+        shareTime();
       },
     )
     .onFinalize(
       /* istanbul ignore next */ () => {
         "worklet";
         resetDelayedPanGuard(fingerDown, panActivated, holdBroken);
-        scrubActive.set(false);
+        if (scrubGestureActive.get()) latchedTime.set(-1);
+        scrubGestureActive.set(false);
         if (gestureStarted.get()) {
           gestureStarted.set(false);
           if (hasOnGestureEnd) scheduleOnRN(handleGestureEnd);
@@ -429,6 +471,9 @@ export function useCrosshairSeries(
     scrubMarkers,
     scrubX,
     scrubActive,
+    scrubGestureActive,
+    latchedTime,
+    publishedTime,
     scrubTime,
     scrubValue,
     crosshairOpacity,

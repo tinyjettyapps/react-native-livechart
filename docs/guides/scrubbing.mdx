@@ -122,7 +122,8 @@ const scrubTime = useSharedValue<number | null>(null);
 - With `freeCrosshair` the horizontal guide is only drawn on the touched chart.
 - Each chart recalculates its own crosshair, so scrubbing five linked charts costs as much as
   five scrubbed charts. While nothing is scrubbed it costs next to nothing.
-- Experimental. Single-series `LiveChart` only. Ignored on a chart with `scrubAction`.
+- `LiveChartSeries` takes it too, and shows every coin's price at that time.
+- Experimental. Ignored on a chart with `scrubAction`.
 
 To scroll and zoom them together as well, see [Synced charts](/guides/synced-charts).
 
