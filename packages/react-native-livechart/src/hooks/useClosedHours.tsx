@@ -401,13 +401,17 @@ export function useClosedHours(props: LiveChartProps): ChartTimeProps {
     [formatTime, closed],
   );
   const chartScrub = useMemo(() => {
-    const crosshair = typeof scrub === "object" ? scrub.freeCrosshair : null;
-    const format =
-      typeof crosshair === "object" ? crosshair?.formatTime : undefined;
-    if (!closed || !format) return scrub;
+    if (!closed || typeof scrub !== "object") return scrub;
+    const { formatTime: format, freeCrosshair } = scrub;
+    const pillFormat =
+      typeof freeCrosshair === "object" ? freeCrosshair?.formatTime : undefined;
+    if (!format && !pillFormat) return scrub;
     return {
-      ...(scrub as object),
-      freeCrosshair: { formatTime: chartTimeFormatter(closed, format) },
+      ...scrub,
+      formatTime: format && chartTimeFormatter(closed, format),
+      freeCrosshair: pillFormat
+        ? { formatTime: chartTimeFormatter(closed, pillFormat) }
+        : freeCrosshair,
     };
   }, [scrub, closed]);
   const gapsProp = mode === "candle" ? candleGaps : lineGaps;

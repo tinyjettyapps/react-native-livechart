@@ -136,6 +136,9 @@ const formatMillions = (value: number, tickStep?: number) => {
 />
 ```
 
+To show a longer time under the finger than on the axis, such as `7 Dec 2026 23:45`, give
+[`scrub.formatTime`](/guides/scrubbing#full-date-and-time-formattime) a formatter of its own.
+
 <Tip>
   The library also exports worklet-safe
   [`formatValue` / `formatTime`](/api-reference/hooks-and-utilities) helpers (adaptive `K` / `M`

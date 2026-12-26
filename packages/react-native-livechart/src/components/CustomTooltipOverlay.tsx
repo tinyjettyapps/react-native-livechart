@@ -133,7 +133,7 @@ export function CustomTooltipOverlay({
     let y: number;
     if (placement === "side") {
       x = sx + OFFSET_X;
-      if (x + s.width > rightEdge - EDGE_GAP) x = sx - s.width - OFFSET_X;
+      if (x + s.width > rightEdge - EDGE_GAP) x = Math.max(EDGE_GAP, sx - s.width - OFFSET_X);
       y = padding.top + margin;
     } else {
       // Center on the crosshair, clamped to the *canvas* edges (not the plot's

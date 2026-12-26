@@ -213,11 +213,41 @@ on the time axis marking the crosshair X:
 - `snapToCandles` still applies to the X axis in candle mode — the vertical line and time pill
   jump between candles while the horizontal line glides freely. With `dimTarget: "otherCandles"`,
   other candles dim and the full free crosshair stays available.
-- `true` formats the time pill with the chart's `formatTime`; pass
-  `{ formatTime }` with your own worklet when the axis formatter is too coarse for a single
-  point. Single-series `LiveChart` only. Defaults to `false`.
+- `true` formats the time pill like the tooltip, with
+  [`scrub.formatTime`](#full-date-and-time-formattime) or else the chart's `formatTime`; pass
+  `{ formatTime }` for a format of its own. Single-series `LiveChart` only. Defaults to `false`.
 
 The example app's **Scrubbing** screen includes a **Free X/Y** switch.
+
+## Full date and time (`formatTime`)
+
+The scrubbed time uses the chart's `formatTime`, which also labels the axis, so it is usually
+short: `23:45`. Give `scrub` a `formatTime` of its own to show the exact date and time under
+the finger and keep the axis as it is:
+
+```tsx
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function fullDate(time: number) {
+  "worklet";
+  const d = new Date(time * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+<LiveChart data={data} value={value} scrub={{ formatTime: fullDate }} /> // 7 Dec 2026 23:45
+```
+
+- It covers every time the scrub shows: the tooltip, `timeStr` in
+  [`renderTooltip`](#custom-tooltip-rendertooltip), the free crosshair's time pill, the
+  `scrubAction` time badge, and the time pill of a multi-series tooltip.
+- `freeCrosshair.formatTime` and `seriesTooltip.formatTimeRange` win where you set them. A
+  multi-series tooltip shows a from–to range, so give it a `formatTimeRange` if two full dates
+  are too long for your chart.
+- It gets unix seconds, also on a chart with `closedHours`. It runs on the UI thread, so it
+  must be a worklet: use `Date` getters, not `toLocaleString` or `Intl`.
+
+The example app's **Scrubbing** screen includes a **Full date** switch.
 
 ## Customizing the tooltip
 

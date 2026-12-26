@@ -796,7 +796,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
       ? {
           config: seriesTooltipCfg,
           formatValue,
-          formatTime,
+          formatTime: scrubCfg?.formatTime ?? formatTime,
           font: skiaFont,
           colors: lineColors,
           maxTime: tooltipMaxTime,

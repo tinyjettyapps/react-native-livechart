@@ -763,6 +763,11 @@ interface ScrubConfig {
   tooltipPlacement?: "side" | "top" | "bottom" | "point"; // default "side" (offset/flip); top/bottom center over the line; point floats above the scrub dot
   tooltipMargin?: number; // gap (px) to the pinned plot edge (top for side/top, bottom for bottom); default 8
   tooltipShowValue?: boolean; tooltipShowTime?: boolean; // default both true; drop a row (e.g. date-only)
+  // Format the time under the crosshair (unix seconds in), e.g. "7 Dec 2026 23:45" while the
+  // axis labels stay short: tooltip, renderTooltip's timeStr, free-crosshair time pill,
+  // scrubAction time badge and multi-series tooltip. freeCrosshair.formatTime and
+  // seriesTooltip.formatTimeRange win. UI-thread worklet; omit to use the chart's formatTime.
+  formatTime?: (time: number) => string;
   panGestureDelay?: number; // press-and-hold ms before scrubbing activates; default 0
   clampToPlot?: boolean; // plain scrub: ignore starts beyond the plot's X bounds and clamp active drags; default false
   hideOverlaysOnScrub?: boolean; // fade markers + reference lines out while scrubbing; default false
@@ -788,15 +793,15 @@ interface ScrubConfig {
   // in the price-axis gutter (the price at that Y, not the series value) and a
   // time pill on the time axis. Pills use tooltipBackground/tooltipColor; the
   // horizontal line uses the crosshair color, width and dash. true = format the
-  // time pill with the chart's formatTime. Price follows yAxis.side; time aligns below volume.
+  // time pill with scrub.formatTime. Price follows yAxis.side; time aligns below volume.
   // Both guides and pills share the edge fade, including with otherCandles. onScrub reads
   // the selected series value. Single-series LiveChart only; default false.
   freeCrosshair?: boolean | FreeCrosshairConfig;
 }
 // Options for ScrubConfig.freeCrosshair.
 interface FreeCrosshairConfig {
-  // Worklet that formats the time pill (unix seconds in). Omit to use the chart's
-  // formatTime, which is tuned for axis ticks and often too coarse for a single point.
+  // Worklet that formats the time pill (unix seconds in). Omit to use scrub.formatTime, then
+  // the chart's formatTime, which is tuned for axis ticks and often too coarse for a single point.
   formatTime?: (time: number) => string;
 }
 interface PerSeriesTooltipConfig {
@@ -1196,7 +1201,7 @@ interface TooltipRenderProps {
   value: SharedValue<number | null>; // value under the crosshair (candle mode: the close)
   time: SharedValue<number>;         // window time (unix seconds) under the crosshair
   valueStr: SharedValue<string>;     // value formatted with the chart's formatValue
-  timeStr: SharedValue<string>;      // time formatted with the chart's formatTime
+  timeStr: SharedValue<string>;      // time formatted with scrub.formatTime, or the chart's formatTime
   active: SharedValue<boolean>;      // whether scrubbing is active
   // Candle mode: the OHLC bucket under the crosshair (null in line mode / inactive).
   candle: SharedValue<CandlePoint | null>;

@@ -260,6 +260,8 @@ export interface ResolvedScrubConfig {
   sharedTime: SharedValue<number | null> | undefined;
   /** Place the crosshair under the finger, or move it by the finger's delta. */
   tracking: "absolute" | "relative";
+  /** undefined → the chart's formatTime */
+  formatTime: ((time: number) => string) | undefined;
   /** Free X/Y crosshair; null keeps the vertical-only crosshair. */
   freeCrosshair: { formatTime: ((time: number) => string) | undefined } | null;
 }
@@ -1121,6 +1123,7 @@ const SCRUB_DEFAULTS: ResolvedScrubConfig = {
   latch: false,
   sharedTime: undefined,
   tracking: "absolute",
+  formatTime: undefined,
   freeCrosshair: null,
 };
 

@@ -73,6 +73,17 @@ const LINE_CAP_OPTIONS: {
   { value: "square", label: "Square" },
 ];
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// `scrub.formatTime`: the exact date and time under the finger, while the axis
+// keeps its short labels. Runs on the UI thread, so it is a worklet.
+function formatFullDate(time: number) {
+  "worklet";
+  const d = new Date(time * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 type DisplayMode = "line" | "candle";
 
 const DISPLAY_OPTIONS: { value: DisplayMode; label: string }[] = [
@@ -178,6 +189,8 @@ type TooltipControlsProps = {
   setDateOnly: Dispatch<SetStateAction<boolean>>;
   timeRow: boolean;
   setTimeRow: Dispatch<SetStateAction<boolean>>;
+  fullDate: boolean;
+  setFullDate: Dispatch<SetStateAction<boolean>>;
   roundedTip: boolean;
   setRoundedTip: Dispatch<SetStateAction<boolean>>;
   styledTooltip: boolean;
@@ -221,6 +234,11 @@ function TooltipControls(props: TooltipControlsProps) {
           label="Time row"
           value={props.timeRow}
           onChange={props.setTimeRow}
+        />
+        <ToggleChip
+          label="Full date"
+          value={props.fullDate}
+          onChange={props.setFullDate}
         />
         <ToggleChip
           label="Rounded"
@@ -366,6 +384,7 @@ type ScrubSettings = {
   tooltipMargin: number;
   dateOnly: boolean;
   timeRow: boolean;
+  fullDate: boolean;
   roundedTip: boolean;
   crosshairDash: boolean;
   thickCrosshair: boolean;
@@ -394,6 +413,7 @@ function resolveScrub(settings: ScrubSettings): ScrubConfig | boolean {
     tooltipMargin: settings.tooltipMargin,
     tooltipShowValue: !settings.dateOnly,
     tooltipShowTime: settings.dateOnly || settings.timeRow,
+    formatTime: settings.fullDate ? formatFullDate : undefined,
     tooltipBorderRadius: settings.roundedTip ? 16 : 5,
     crosshairDash: settings.crosshairDash ? [3, 4] : false,
     crosshairStrokeWidth: settings.thickCrosshair ? 3 : 1,
@@ -434,6 +454,8 @@ export default function ScrubbingScreen() {
   // Symmetric to "Date only" (drops the value row) — drops the TIME row so the
   // pill can read value-only / time-only / both.
   const [timeRow, setTimeRow] = useState(true);
+  // Full date and time under the finger (scrub.formatTime).
+  const [fullDate, setFullDate] = useState(false);
   const [roundedTip, setRoundedTip] = useState(false);
   // Free X/Y crosshair: horizontal line + axis pills under the finger
   // (scrub.freeCrosshair).
@@ -532,6 +554,7 @@ export default function ScrubbingScreen() {
     tooltipMargin,
     dateOnly,
     timeRow,
+    fullDate,
     roundedTip,
     crosshairDash,
     thickCrosshair,
@@ -622,6 +645,8 @@ export default function ScrubbingScreen() {
         setDateOnly={setDateOnly}
         timeRow={timeRow}
         setTimeRow={setTimeRow}
+        fullDate={fullDate}
+        setFullDate={setFullDate}
         roundedTip={roundedTip}
         setRoundedTip={setRoundedTip}
         styledTooltip={styledTooltip}
@@ -680,7 +705,8 @@ const styles = StyleSheet.create({
   blueTipText: {
     // Fixed width: the TextInput is measured once at mount; UI-thread text
     // updates don't re-trigger a layout pass, so an auto-width pill would clip.
-    width: 72,
+    // Wide enough for "Full date".
+    width: 140,
     textAlign: "center",
     color: "#fff",
     fontSize: 13,

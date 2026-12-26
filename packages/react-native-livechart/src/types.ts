@@ -1343,8 +1343,8 @@ export interface PerSeriesTooltipConfig {
   /**
    * Format the time pill from the bucket's start/end unix seconds. The end is
    * clamped to the chart's current-time anchor, so the live bucket never claims
-   * to end in the future. Defaults to two chart `formatTime` labels joined by
-   * an en dash.
+   * to end in the future. Defaults to two labels joined by an en dash, formatted
+   * with `scrub.formatTime` or else the chart's `formatTime`.
    *
    * Runs on the UI thread and must be worklet-safe.
    */
@@ -1531,6 +1531,16 @@ export interface ScrubConfig {
   /** Show the time row in the default tooltip body. Default `true`. */
   tooltipShowTime?: boolean;
   /**
+   * Format the time under the crosshair (unix seconds in), so it can show a full
+   * date such as `7 Dec 2026 23:45` while the axis labels stay short. Used in the
+   * tooltip, `timeStr` in {@link LiveChartProps.renderTooltip}, the free crosshair's
+   * time pill, the `scrubAction` time badge and the multi-series tooltip.
+   * `freeCrosshair.formatTime` and `seriesTooltip.formatTimeRange` win where set.
+   * Runs on the UI thread and must be a worklet. Omit to use the chart's
+   * `formatTime`.
+   */
+  formatTime?: (time: number) => string;
+  /**
    * Press-and-hold delay in milliseconds before scrubbing activates — think of
    * it as "press and hold to scrub." During the delay the pan is not captured,
    * so a quick horizontal swipe falls through to a parent gesture (e.g. a
@@ -1617,8 +1627,8 @@ export interface ScrubConfig {
    * and `tooltipColor`. The horizontal line uses the crosshair color, width
    * and dash. Pair with
    * `tooltip: false` and `selectionDot={false}` for a guide-only readout.
-   * `true` formats the time pill with the chart's `formatTime`; an object can
-   * pass its own worklet. Single-series `LiveChart` only. Default `false`.
+   * `true` formats the time pill with {@link formatTime}; an object can pass its
+   * own worklet. Single-series `LiveChart` only. Default `false`.
    */
   freeCrosshair?: boolean | FreeCrosshairConfig;
 }
@@ -1626,9 +1636,9 @@ export interface ScrubConfig {
 /** Options for {@link ScrubConfig.freeCrosshair}. */
 export interface FreeCrosshairConfig {
   /**
-   * Worklet that formats the time pill (unix seconds in). Omit to use the
-   * chart's `formatTime`, which is tuned for axis ticks and often too coarse
-   * for a single point.
+   * Worklet that formats the time pill (unix seconds in). Omit to use
+   * {@link ScrubConfig.formatTime}, then the chart's `formatTime`, which is tuned
+   * for axis ticks and often too coarse for a single point.
    */
   formatTime?: (time: number) => string;
 }
@@ -1659,7 +1669,7 @@ export interface ScrubActionConfig {
   text?: boolean;
   /**
    * Show a date/time pill where the reticle's vertical line meets the x-axis,
-   * formatted by the chart's `formatTime`. Off by default — for order entry the
+   * formatted by `scrub.formatTime` or else the chart's `formatTime`. Off by default — for order entry the
    * reticle's X (time) is incidental to a price *level*; enable it when the time
    * under the reticle is meaningful (annotations, time-relevant actions, or a full
    * crosshair readout). Reuses `background` / `iconColor`. Default `false`.
@@ -1754,7 +1764,7 @@ export interface TooltipRenderProps {
    * mode this is the formatted close.
    */
   valueStr: SharedValue<string>;
-  /** Time formatted with the chart's `formatTime` (computed UI-side). */
+  /** Time formatted with `scrub.formatTime`, or the chart's `formatTime` (computed UI-side). */
   timeStr: SharedValue<string>;
   /** Whether scrubbing is currently active. */
   active: SharedValue<boolean>;

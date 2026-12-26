@@ -407,7 +407,8 @@ Pass an object instead of `true` to customize formatting and appearance:
 ```
 
 `formatSeriesValue` and `formatTimeRange` run on the UI thread; keep them
-worklet-safe, just like the chart's `formatValue` and `formatTime`. Omit
+worklet-safe, just like the chart's `formatValue` and `formatTime`. Without
+`formatTimeRange` both ends use `scrub.formatTime`, or else the chart's `formatTime`. Omit
 `bucketSeconds` to infer the range width from the first visible series. The
 range end is always clamped to the chart's current-time anchor, so an
 in-progress live bucket never displays a future end time.

@@ -492,6 +492,23 @@ describe("computeTooltipLayout", () => {
     expect(layout.x).toBeLessThan(340);
   });
 
+  // A full date on a 360 px chart: too wide for either side near the middle.
+  it.each(["side", "top", "bottom", "point"] as const)("keeps a long time inside the plot at every X (%s)", (placement) => {
+    const fullDate = () => "7 December 2026 at 23:45:00";
+    const plot = { ...padding, left: 20, right: 60 };
+    for (let x = 20; x <= 300; x++) {
+      const pills = [
+        computeTooltipLayout(true, x, 42, 985, plot, 360, formatValue, fullDate, font, 0, placement, true, true, 300, 8, 150),
+        computeCandleTooltipLayout(true, x, { open: 1, high: 3, low: 0, close: 2 }, 985, plot, 360, formatValue, fullDate, font),
+      ];
+      for (const { x: left, w } of pills) {
+        expect(w).toBeGreaterThan(150);
+        expect(left).toBeGreaterThanOrEqual(24);
+        expect(left + w).toBeLessThanOrEqual(296);
+      }
+    }
+  });
+
   it("pill height spans two text lines with padding", () => {
     const layout = computeTooltipLayout(
       true,

@@ -117,7 +117,8 @@ crosshair readout:
 <LiveChart data={data} value={value} scrubAction={{ timeBadge: true }} onScrubAction={openTicket} />
 ```
 
-For an **exact date + time** (not just the clock), pass a `formatTime` that includes the date. The pill
+For an **exact date + time** (not just the clock), pass a `formatTime` that includes the date, or
+[`scrub.formatTime`](/guides/scrubbing#full-date-and-time-formattime) to leave the axis labels short. The pill
 sizes itself to the string and stays centered on the reticle, clamping into the axis gutter near the
 edges — so a longer label just makes a wider pill (the same way the x-axis tick labels widen).
 

@@ -502,6 +502,16 @@ export function computeCrosshairOpacity(
   return Math.min(1, Math.max(0, dist / fadeDistance));
 }
 
+/** Pill left edge beside the scrub line: right of it, or left where that is too narrow. */
+function sidePillX(scrubX: number, pillW: number, plotLeft: number, plotRight: number): number {
+  "worklet";
+  const right = scrubX + TOOLTIP_OFFSET_X;
+  if (right + pillW <= plotRight - TOOLTIP_EDGE_GAP) return right;
+  // A long label can be too wide for either side. Then it covers the line
+  // instead of running out of the plot.
+  return Math.max(plotLeft + TOOLTIP_EDGE_GAP, scrubX - pillW - TOOLTIP_OFFSET_X);
+}
+
 /**
  * Full tooltip pill layout. Returns HIDDEN_TOOLTIP when the scrub is
  * inactive or no value can be interpolated at the current time.
@@ -577,10 +587,7 @@ export function computeTooltipLayout(
   let pillX: number;
   let pillY: number;
   if (placement === "side") {
-    pillX = scrubX + TOOLTIP_OFFSET_X;
-    if (pillX + pillW > rightEdge - TOOLTIP_EDGE_GAP) {
-      pillX = scrubX - pillW - TOOLTIP_OFFSET_X;
-    }
+    pillX = sidePillX(scrubX, pillW, padding.left, rightEdge);
     pillY = padding.top + margin;
   } else {
     // Centered horizontally over the scrub line, clamped into the plot.
@@ -680,10 +687,7 @@ export function computeTooltipLayoutMulti(
   const pillW = contentW + TOOLTIP_PAD_X * 2;
 
   const rightEdge = canvasWidth - padding.right;
-  let pillX = scrubX + TOOLTIP_OFFSET_X;
-  if (pillX + pillW > rightEdge - TOOLTIP_EDGE_GAP) {
-    pillX = scrubX - pillW - TOOLTIP_OFFSET_X;
-  }
+  const pillX = sidePillX(scrubX, pillW, padding.left, rightEdge);
   const pillY = padding.top + TOOLTIP_TOP_MARGIN;
 
   const stackedLines: {

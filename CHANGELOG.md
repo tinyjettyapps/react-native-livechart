@@ -60,6 +60,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `LiveChartSeries` can be linked too, with other charts of any kind: it takes `viewport`
   (without `range`) and `scrub.sharedTime`, with the same meaning as on `LiveChart`.
   `timeHorizon` is ignored while it has a `viewport`.
+- `scrub={{ formatTime }}` on both charts formats the time under the crosshair on its own, so
+  it can read `7 Dec 2026 23:45` while the axis labels stay short. The tooltip,
+  `renderTooltip`, the free crosshair, the `scrubAction` time badge and the multi-series
+  tooltip all use it.
 
 ### Changed
 
@@ -85,6 +89,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `LiveChartSeries` with `scrub.seriesTooltip`, with `autoSleep`, or scrubbed with indicators
   inside no longer crashes on phones. `npm run check:worklets` finds this kind of crash, which
   Jest and browsers don't show.
+- A scrub tooltip too wide for either side of the crosshair stays inside the plot instead
+  of running off its left edge.
 - A chart scrolled back and then let go a hair before the live edge stayed in the past, with
   no live dot, line or badge. Letting go near the live edge now goes back to following it: within
   40 px after a drag toward it, or 16 px after a drag away or a pinch.

@@ -2362,7 +2362,7 @@ function useLiveChartController({
     effectivePadding,
     palette,
     formatValue,
-    formatTime,
+    scrubCfg?.formatTime ?? formatTime,
     skiaFont,
     // Scrub / scrub-action stay live even on static charts: the gesture is
     // event-driven (no per-frame loop), so a settled chart costs nothing at rest
@@ -4043,7 +4043,7 @@ function ChartScrubLayer({
       scrub={scrubCfg}
       formatValue={model.formatValue}
       axisUnits={model.axisUnits}
-      formatTime={scrubCfg.freeCrosshair?.formatTime ?? model.formatTime}
+      formatTime={scrubCfg.freeCrosshair?.formatTime ?? scrubCfg.formatTime ?? model.formatTime}
     />
   ) : null;
 
