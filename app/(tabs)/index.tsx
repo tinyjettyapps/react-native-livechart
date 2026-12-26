@@ -260,6 +260,11 @@ const SECTIONS: DemoSection[] = [
         blurb: "Five live feeds on one screen with a UI- and JS-thread frame meter.",
       },
       {
+        href: "/demo/performance-check" as Href,
+        title: "Performance check",
+        blurb: "A 5-minute test of five busy charts: frame rate per minute, to see if heat slows the phone.",
+      },
+      {
         href: "/demo/range-stress" as Href,
         title: "Volatile range stress",
         blurb: "30 updates/sec, 6,000 rolling points, spikes, crashes, and live candles.",
