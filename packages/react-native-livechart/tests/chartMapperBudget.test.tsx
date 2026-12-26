@@ -77,14 +77,18 @@ it("runs nothing for thresholds, reference lines or scrub options a chart doesn'
 
 it("connects a threshold that is turned on later", async () => {
   const update = await mount();
-  // The live value: a range step can also start a grid label's fade.
-  const off = runsPerPublish().value;
+  // The chart's height: a range step can also start a grid label's fade.
+  const resized = () =>
+    mapperRunsDuring(() => mockEngine.canvasHeight.set(mockEngine.canvasHeight.get() + 1));
+  const [off, price] = [resized(), runsPerPublish().value];
   await update({ threshold: { value: makeMutable(10), fill: true } });
   await act(async () => runMapperPass(5));
-  expect(runsPerPublish().value).toBeGreaterThan(off);
+  expect(resized()).toBeGreaterThan(off);
+  // A fixed level has nothing to do for a new live price.
+  expect(runsPerPublish().value).toBe(price);
   await update({});
   await act(async () => runMapperPass(5));
-  expect(runsPerPublish().value).toBe(off);
+  expect(resized()).toBe(off);
 });
 
 it("sees history trimmed in place at once, with nothing else moving", async () => {

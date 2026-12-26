@@ -15,6 +15,7 @@ import { MS_PER_FRAME_60FPS, RETURN_TO_LIVE_MS } from "../constants";
 import { useDemandFrameLoop } from "../hooks/useDemandFrameLoop";
 import { hasSameItems } from "../lib/hasSameItems";
 import type { LiveChartSeriesProps, LiveChartPoint, PriceScaleMode, SeriesRangeAnimationConfig, SeriesConfig } from "../types";
+import { passFrameGate } from "./frameGate";
 import {
   tickLiveChartSeriesEngineFrame,
   type MultiEngineTickInput,
@@ -531,6 +532,7 @@ export function useLiveChartSeriesEngine(
   // One-shot "snap the framing" flag — flipped by the effect when `snapKey`
   // changes, consumed + cleared by the next frame (mirrors useLiveChartEngine).
   const snapSV = useSharedValue(false);
+  const stoppedAt = useSharedValue<number | null>(null);
   // A placeholder 0–1 range must not delay the first visible chart when
   // expansion animation is enabled. Consume this only after data and size arrive.
   const initialFitPendingSV = useSharedValue(true);
@@ -651,7 +653,7 @@ export function useLiveChartSeriesEngine(
   /** Advance one frame. Returns whether another one is needed. */
   const tickFrame = (dt: number): boolean => {
     "worklet";
-    if (isFrameLoopActive?.get() === false) return false;
+    if (!passFrameGate(isFrameLoopActive, stoppedAt, snapSV)) return false;
     const frame = { timeSincePreviousFrame: dt };
     if (!autoSleep) {
       applyLiveChartSeriesEngineFrame(frame, frameRefs, scratchRef.current!);

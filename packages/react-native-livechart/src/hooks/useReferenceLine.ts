@@ -2,6 +2,7 @@ import { useDerivedValue, type SharedValue } from "react-native-reanimated";
 import { useRef } from "react";
 
 import type { SkFont } from "@shopify/react-native-skia";
+import { engineWhen } from "../core/idleEngine";
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import { rightAnchoredYAxisColumnLayout, type YAxisEntry } from "../draw/grid";
 import type { ChartPadding } from "../draw/line";
@@ -264,18 +265,22 @@ export function useReferenceLine(
   const textWidthCacheRef = useRef<TextWidthCache>({});
   const valueWidthCacheRef = useRef<TextWidthCache>({});
   const timeBand = line != null && referenceLineForm(line) === "time-band";
+  // Take out just what is read: capturing the engine would recompute the line, and
+  // redraw it, whenever anything in the engine changes.
+  const { canvasWidth, canvasHeight, displayMin, displayMax, isLog } = engine;
+  const { timestamp, displayWindow } = engineWhen(timeBand, engine);
   return useDerivedValue(() =>
     computeReferenceLineLayout(
-      engine.canvasWidth.value,
-      engine.canvasHeight.value,
+      canvasWidth.value,
+      canvasHeight.value,
       padding,
       line,
       formatValue,
       font,
-      engine.displayMin.value,
-      engine.displayMax.value,
-      timeBand ? engine.timestamp.value : 0,
-      timeBand ? engine.displayWindow.value : 1,
+      displayMin.value,
+      displayMax.value,
+      timeBand ? timestamp.value : 0,
+      timeBand ? displayWindow.value : 1,
       dragValues?.value[index],
       yAxisEntries?.value,
       labelRightMargin,
@@ -285,7 +290,7 @@ export function useReferenceLine(
       valueAxis,
       textWidthCacheRef.current,
       valueWidthCacheRef.current,
-      engine.isLog,
+      isLog,
     ),
   );
 }

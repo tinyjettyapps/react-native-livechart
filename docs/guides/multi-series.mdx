@@ -292,12 +292,11 @@ taps with `onSeriesToggle`:
 ## Paused and off-screen charts
 
 `paused` freezes the picture, but the chart's clock keeps drawing. Add `autoSleep` to stop
-that once the chart has settled; new prices and gestures wake it. For a chart that is off
-screen, set the `isFrameLoopActive` shared value to `false`. Use `static` for one that never
-moves:
+that once the chart has settled; new prices and gestures wake it. Add `pauseOffscreen` to stop
+a chart that is scrolled out of view. Use `static` for one that never moves:
 
 ```tsx
-<LiveChartSeries series={series} paused={paused} autoSleep isFrameLoopActive={onScreen} />
+<LiveChartSeries series={series} paused={paused} autoSleep pauseOffscreen />
 ```
 
 See [What keeps a phone busy](/guides/auto-sleep#what-keeps-a-phone-busy).

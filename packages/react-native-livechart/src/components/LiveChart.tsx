@@ -144,7 +144,8 @@ import {
   useSeriesIndicatorOpacity,
 } from "../hooks/useSeriesIndicatorOpacity";
 import { useVisibleRange } from "../hooks/useVisibleRange";
-import { useSingleChartReverseMorphInputs } from "../hooks/useReverseMorphEngineInputs";
+import { useOffscreenPause } from "../hooks/useOffscreenPause";
+import { useHeldValue, useSingleChartReverseMorphInputs } from "../hooks/useReverseMorphEngineInputs";
 import {
   useThreshold,
   useThresholdSeries,
@@ -1167,8 +1168,11 @@ function resolveLiveEngineModeInputs({
   thresholdIsSeries,
   thresholdSeriesSV,
   thresholdCfg,
+  isGated,
 }: {
   isCandle: boolean;
+  /** The chart can be stopped, so it reads prices that wait while it is. */
+  isGated: boolean;
   data: LiveChartProps["data"];
   lineEngineData: LiveChartProps["data"];
   candles: LiveChartProps["candles"];
@@ -1182,7 +1186,7 @@ function resolveLiveEngineModeInputs({
   thresholdCfg: ResolvedThresholdConfig | null;
 }) {
   return {
-    data: isCandle ? data : lineEngineData,
+    data: isCandle && !isGated ? data : lineEngineData,
     dataChangeSource: data,
     candlesChangeSource: candles,
     thresholdRangePoints:
@@ -1574,7 +1578,8 @@ function useLiveChartController({
   transitions,
   // `static` is a reserved word — alias it so the destructure parses.
   static: isStatic = false,
-  isFrameLoopActive,
+  isFrameLoopActive: appFrameGate,
+  pauseOffscreen = false,
   debugFrameStats,
   autoSleep = false,
   snapKey,
@@ -1933,6 +1938,10 @@ function useLiveChartController({
     isStatic || transitionsCfg.reveal === 0 ? 0 : SERIES_INDICATOR_FADE_MS,
   );
 
+  const { rootRef, frameGate: isFrameLoopActive } = useOffscreenPause(pauseOffscreen, appFrameGate);
+
+  const engineValue = useHeldValue(value, isFrameLoopActive);
+
   // After data clears, keep last snapshot until morphT finishes dropping (web parity).
   const { lineEngineData, candlesEngine, liveEngine } =
     useSingleChartReverseMorphInputs({
@@ -1942,6 +1951,7 @@ function useLiveChartController({
       liveCandle,
       hasData,
       morphT: reveal.morphT,
+      frameGate: isFrameLoopActive,
     });
 
   // ── Engine ─────────────────────────────────────────────────────────────
@@ -1960,6 +1970,7 @@ function useLiveChartController({
     thresholdIsSeries,
     thresholdSeriesSV,
     thresholdCfg,
+    isGated: isFrameLoopActive !== undefined,
   });
   // Conservative prototype: unknown-duration trade/degen effects stay awake.
   // Reanimated-owned overlay transitions continue independently of engine ticks.
@@ -1973,7 +1984,7 @@ function useLiveChartController({
   const effectiveYRangeScale = useYAxisScaleValue(yRangeScale);
   const engine = useLiveChartEngine({
     ...engineModeInputs,
-    value,
+    value: engineValue,
     timeWindow,
     paused,
     static: isStatic,
@@ -2656,6 +2667,7 @@ function useLiveChartController({
     lineEngineData,
     isCandle,
     isStatic,
+    rootRef,
     isFrameLoopActive,
     ...modelDefaults,
     // configs
@@ -4643,6 +4655,7 @@ function ChartNativeOverlays({ model }: { model: LiveChartModel }) {
           latchedTime={crosshair.latchedTime}
           publishedTime={crosshair.publishedTime}
           freeY={crosshair.freeY}
+          frameGate={model.isFrameLoopActive}
         />
       ) : null}
       {scrubCfg && renderTooltip ? (
@@ -4735,6 +4748,7 @@ function ChartView({
   return (
     <GestureDetector gesture={gestureWithReset}>
       <View
+        ref={model.rootRef}
         style={[{ flex: 1, minHeight, backgroundColor }, style]}
         onLayout={onLayout}
         accessible={accessibilityLabel != null}

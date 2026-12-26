@@ -32,6 +32,13 @@ export function resolveLineTipValue(
   return viewEnd == null ? displayValue : edgeValue;
 }
 
+interface LinePaths {
+  dotHeights: number[] | undefined;
+  line: SkPath;
+  fill: SkPath;
+  band: SkPath;
+}
+
 /**
  * Builds the `linePath` / `fillPath` with `Skia.PathBuilder`s reused across
  * geometry updates (one per curve, held in a SharedValue) and finalized with `detach()` —
@@ -88,6 +95,8 @@ export function useChartPaths(
     dotHeights?: number[];
     lineOutput: SkPath | null;
     fillOutput: SkPath | null;
+    /** What was last drawn, kept while the chart stands still. */
+    held: { pts: number[]; paths: LinePaths } | null;
     ptsA: number[];
     ptsB: number[];
     rawPts: number[];
@@ -115,6 +124,7 @@ export function useChartPaths(
       lastDotPitch: 0,
       lineOutput: null,
       fillOutput: null,
+      held: null,
       ptsA: [] as number[],
       ptsB: [] as number[],
       rawPts: [] as number[],
@@ -136,6 +146,8 @@ export function useChartPaths(
     const cache = cacheRef.current!;
     // Same reference every time, so nothing downstream reruns.
     if (hidden?.get()) return cache.noPts;
+    // A linked chart still gets the other charts' scrolling while it stands still.
+    if (cache.held && engine.frameGate?.get() === false) return cache.held.pts;
     cache.ptsTick = !cache.ptsTick;
     const buf = cache.ptsTick ? cache.ptsA : cache.ptsB;
     // A historical window must end at its own right-edge price. Badge and
@@ -238,8 +250,9 @@ export function useChartPaths(
 
   // One derived rebuild keeps curve inputs and all outputs in the same revision.
   // The spline solver emits to separate builders without extra command buffers.
-  const paths = useDerivedValue(() => {
+  const paths = useDerivedValue<LinePaths>(() => {
     const cache = cacheRef.current!;
+    if (cache.held && engine.frameGate?.get() === false) return cache.held.paths;
     const pts = flatPts.get();
     const ranges = segmentRanges.get();
     if (pts.length < 4 || ranges.length === 0) {
@@ -310,12 +323,15 @@ export function useChartPaths(
     cache.lastLinear = linear;
     cache.lastBottom = bottom;
     cache.lastDotPitch = dotSamplePitch;
-    return {
+    const drawn = {
       dotHeights: cache.dotHeights,
       line: cache.lineOutput!,
       fill: cache.fillOutput!,
       band: band?.detach() ?? cache.emptyPath,
     };
+    // A chart without a gate never stops, so it keeps nothing.
+    if (engine.frameGate) cache.held = { pts, paths: drawn };
+    return drawn;
   });
   const {
     line: linePath,

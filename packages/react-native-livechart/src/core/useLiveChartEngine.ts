@@ -28,6 +28,7 @@ import type {
   RangeAnimationConfig,
   SeriesConfig,
 } from "../types";
+import { passFrameGate } from "./frameGate";
 import {
   tickLiveChartEngineFrame,
   type EngineTickInput,
@@ -160,6 +161,8 @@ export interface EngineConfig {
 
 /** Canvas, time window, and Y-range — shared by single- and multi-series engines. */
 export interface ChartEngineLayout {
+  /** While `false` the chart stands still, so overlays keep what they last drew. */
+  frameGate?: SharedValue<boolean>;
   displayMin: SharedValue<number>;
   displayMax: SharedValue<number>;
   /** Prices are spaced by ratio. Pass to every price-to-pixel projection. */
@@ -794,6 +797,7 @@ export function useLiveChartEngine(
   // after the UI-thread config is current, bypassing smoothing for that update
   // while ordinary live ticks keep their smoothing. See `snapKey`.
   const snapSV = useSharedValue(false);
+  const stoppedAt = useSharedValue<number | null>(null);
   // Comparing keys avoids a spurious mount snap during StrictMode replay.
   const lastSnapKey = useSharedValue(snapKey);
   const snapConfiguration = useDerivedValue(() => ({
@@ -1010,7 +1014,7 @@ export function useLiveChartEngine(
 
   const tickFrame = useCallback((dt: number): boolean => {
     "worklet";
-    if (isFrameLoopActive?.get() === false) return false;
+    if (!passFrameGate(isFrameLoopActive, stoppedAt, snapSV)) return false;
     if (!autoSleep && !debugFrameStats) {
       applyLiveChartEngineFrame({ timeSincePreviousFrame: dt }, frameRefs, frameScratchRef.current!);
       return true;
@@ -1037,7 +1041,7 @@ export function useLiveChartEngine(
     const clockMoves = nowOverrideSV.get() === undefined && !pausedSV.get() && !parked &&
       closedUntil(closedHours, Date.now() / 1000) === null;
     return changed || clockMoves || keepAwake?.get() === true || returnT.get() < 1;
-  }, [autoSleep, isFrameLoopActive, displayValue, displayMin, displayMax, displayWindow, timestamp,
+  }, [autoSleep, isFrameLoopActive, stoppedAt, snapSV, displayValue, displayMin, displayMax, displayWindow, timestamp,
     liveEdge, edgeValue, frameRefs, frameScratchRef, debugFrameStats, viewEnd, nowOverrideSV, pausedSV, keepAwake, returnT, closedHours]);
 
   const prepareWake = useCallback(() => {
@@ -1193,6 +1197,7 @@ export function useLiveChartEngine(
 
   return {
     wake,
+    frameGate: isFrameLoopActive,
     data,
     value,
     displayValue,

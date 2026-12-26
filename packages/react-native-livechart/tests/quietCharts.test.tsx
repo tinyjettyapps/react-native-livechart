@@ -11,6 +11,8 @@ import type { MultiSeriesEngineConfig } from "../src/core/useLiveChartSeriesEngi
 import type { CandlePoint, LiveChartPoint, Momentum, SeriesConfig } from "../src/types";
 import { DEFAULT_PADDING } from "../src/draw/line";
 import { useBadge } from "../src/hooks/useBadge";
+import { useChartPaths } from "../src/hooks/useChartPaths";
+import { useReferenceLine } from "../src/hooks/useReferenceLine";
 import { useXAxis } from "../src/hooks/useXAxis";
 import { useYAxis } from "../src/hooks/useYAxis";
 import { hexToRgb, lerpColor } from "../src/math/color";
@@ -20,6 +22,14 @@ import { installMapperRegistry, mapperRunsDuring, runMapperPass } from "./suppor
 jest.mock("react-native-worklets", () => ({
   ...jest.requireActual("react-native-worklets"),
   scheduleOnUI: (fn: (...args: unknown[]) => void, ...args: unknown[]) => fn(...args),
+}));
+
+let mockScreen: { target: () => unknown; show: (isOnscreen: boolean) => void } | null = null;
+jest.mock("../src/core/offscreenWatcher", () => ({
+  watchOffscreen: (target: () => unknown, show: (isOnscreen: boolean) => void) => {
+    mockScreen = { target, show };
+    return () => { mockScreen = null; };
+  },
 }));
 
 let mockEngine: SingleEngineState;
@@ -603,4 +613,158 @@ it("comes to rest with stochastic and ATR panels, and again after a price", asyn
   expect(busyFrames(3)).toBeGreaterThan(0);
   await act(async () => { busyFrames(150); });
   expect(busyFrames(60)).toBe(0);
+});
+
+it("recalculates a price line for the price range, not for the clock or the scroll", async () => {
+  const engine = { ...stillEngine(), viewEnd: makeMutable<number | null>(null) };
+  const line = { value: 50, badge: true as const };
+  await renderHook(() => useReferenceLine(engine as never, DEFAULT_PADDING, line, String, font));
+  expect(mapperRunsDuring(() => { engine.timestamp.set(1001); engine.viewEnd.set(990); engine.displayWindow.set(50); })).toBe(0);
+  expect(mapperRunsDuring(() => engine.displayMax.set(120))).toBe(1);
+});
+
+describe("off screen", () => {
+  type Extra = { isFrameLoopActive?: SharedValue<boolean>; pauseOffscreen?: boolean };
+  const refs = [{ value: 100, badge: true as const }, { value: 101 }];
+  const data = () => makeMutable(history(1));
+
+  function line(extra: Extra, value: SharedValue<number>, onCross?: () => void) {
+    const prices = data();
+    const chart = (
+      <LiveChart data={prices} value={value} timeWindow={60} referenceLines={refs.map((r) => ({ ...r, onCross }))} {...extra} />
+    );
+    return { chart, price: (to: number) => {
+      prices.modify((all) => { "worklet"; all.push({ time: now / 1000, value: to }); return all; });
+      value.set(to);
+    } };
+  }
+  function candle(extra: Extra, value: SharedValue<number>) {
+    const prices = data();
+    const live = makeMutable<CandlePoint | null>({ time: seconds, open: 100, high: 101, low: 99, close: 100 });
+    const chart = (
+      <LiveChart data={prices} value={value} mode="candle" candles={makeMutable<CandlePoint[]>(candles(1))} liveCandle={live}
+        candleWidth={1} timeWindow={60} referenceLines={refs} {...extra} />
+    );
+    return { chart, price: (to: number) => {
+      prices.modify((all) => { "worklet"; all.push({ time: now / 1000, value: to }); return all; });
+      live.set({ time: seconds, open: 100, high: to, low: 99, close: to });
+      value.set(to);
+    } };
+  }
+
+  it.each([["line", line], ["candle", candle]])("a %s chart draws nothing for new prices, then jumps to the last one", async (_, make) => {
+    const value = makeMutable(100);
+    const { chart, price } = make({ pauseOffscreen: true }, value);
+    await show(chart);
+    expect(mockScreen!.target()).not.toBeNull();
+    await act(async () => { busyFrames(150); });
+    const awake = mapperRunsDuring(() => price(100.1));
+    await act(async () => { busyFrames(150); });
+    await act(async () => { mockScreen!.show(false); });
+    await act(async () => { busyFrames(3); });
+
+    const drawn = jest.fn();
+    const engine = mockEngine;
+    [engine.data, engine.value, engine.displayValue, engine.displayMax, engine.timestamp].forEach((sv, i) =>
+      (sv as SharedValue<unknown>).addListener(-10 - i, drawn));
+    // What is left only notes that a price came in.
+    expect(mapperRunsDuring(() => price(104))).toBeLessThan(awake / 3);
+    price(105);
+    expect(busyFrames(120)).toBe(0);
+    expect(drawn).not.toHaveBeenCalled();
+
+    await act(async () => { mockScreen!.show(true); });
+    await act(async () => { busyFrames(2); });
+    expect(engine.displayValue.get()).toBe(105);
+    expect(engine.data.get().at(-1)!.value).toBe(105);
+    expect(engine.displayMax.get()).toBeGreaterThan(105);
+  });
+
+  it("jumps on a series chart too", async () => {
+    const series = makeMutable(lines(1));
+    await show(<LiveChartSeries series={series} timeWindow={60} pauseOffscreen />);
+    expect(mockScreen!.target()).not.toBeNull();
+    await act(async () => { busyFrames(150); });
+    await act(async () => { mockScreen!.show(false); });
+    await act(async () => { busyFrames(1); });
+    await act(async () => { series.set(lines(1).map((s) => ({ ...s, value: 105 }))); });
+    // The write itself, and nothing after it.
+    expect(busyFrames(120)).toBeLessThanOrEqual(1);
+    await act(async () => { mockScreen!.show(true); });
+    await act(async () => { busyFrames(2); });
+    expect(mockSeriesEngine.displaySeriesValues.get()).toEqual([105, 105]);
+  });
+
+  it("has prices when it starts off screen", async () => {
+    const { chart } = line({ pauseOffscreen: true }, makeMutable(100));
+    await show(<>{chart}</>);
+    await act(async () => { mockScreen!.show(false); });
+    expect(mockEngine.data.get()).toHaveLength(200);
+  });
+
+  it("runs only while neither the app nor the screen stops it", async () => {
+    const app = makeMutable<boolean>(true);
+    const { chart } = line({ pauseOffscreen: true, isFrameLoopActive: app }, makeMutable(100));
+    await show(chart);
+    const gate = mockEngine as SingleEngineState & { frameGate: SharedValue<boolean> };
+    const states: boolean[] = [];
+    for (const [onscreen, on] of [[true, true], [false, true], [false, false], [true, false], [true, true]]) {
+      await act(async () => { mockScreen!.show(onscreen); app.set(on); });
+      states.push(gate.frameGate.get());
+    }
+    expect(states).toEqual([true, false, false, false, true]);
+  });
+
+  it("starts again when the prop is taken away, and stops watching", async () => {
+    const value = makeMutable(100);
+    const prices = data();
+    const chart = (on: boolean) => <LiveChart data={prices} value={value} timeWindow={60} pauseOffscreen={on} />;
+    const view = await show(chart(true));
+    await act(async () => { mockScreen!.show(false); });
+    await view.rerender(chart(false));
+    expect(mockScreen).toBeNull();
+    expect((mockEngine as { frameGate?: unknown }).frameGate).toBeUndefined();
+    await act(async () => { value.set(105); busyFrames(150); });
+    expect(mockEngine.displayValue.get()).toBe(105);
+  });
+
+  it("still tells the app when the price crosses a line", async () => {
+    const onCross = jest.fn();
+    const { chart, price } = line({ pauseOffscreen: true }, makeMutable(99), onCross);
+    await show(chart);
+    await act(async () => { mockScreen!.show(false); });
+    await act(async () => { price(100.5); });
+    expect(onCross).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the line and badge still while a linked chart scrolls or changes color", async () => {
+    const engine = {
+      ...stillEngine(),
+      data: makeMutable([{ time: 950, value: 40 }, { time: 980, value: 60 }]),
+      value: makeMutable(50), edgeValue: makeMutable(50), viewEnd: makeMutable<number | null>(null),
+      frameGate: makeMutable<boolean>(true),
+    };
+    const momentum = makeMutable<Momentum>("up");
+    const { result } = await renderHook(() => ({
+      line: useChartPaths(engine as never, DEFAULT_PADDING).linePath,
+      badge: useBadge(engine as never, DEFAULT_PADDING, resolveTheme("#3b82f6", "dark"), String, font, "default", true, momentum),
+    }));
+    await act(async () => runMapperPass(100));
+    const now = () => [result.current.line.get(), result.current.badge.get()];
+    const nudge = async (end: number) => {
+      const before = now();
+      await act(async () => {
+        engine.viewEnd.set(end);
+        momentum.set(momentum.get() === "up" ? "down" : "up");
+        runMapperPass(3);
+      });
+      return now().map((drawn, i) => drawn === before[i]);
+    };
+    // A color change alone would keep the badge busy, so the control has to move both.
+    expect(await nudge(960)).toEqual([false, false]);
+    await act(async () => engine.frameGate.set(false));
+    expect(await nudge(970)).toEqual([true, true]);
+    await act(async () => { engine.frameGate.set(true); });
+    expect(await nudge(980)).toEqual([false, false]);
+  });
 });

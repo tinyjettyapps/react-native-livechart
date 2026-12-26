@@ -35,6 +35,7 @@ export function SharedScrub({
   latchedTime,
   publishedTime,
   freeY,
+  frameGate,
 }: {
   /** Real time in unix seconds, unlike the chart's own times. */
   sharedTime: SharedValue<number | null>;
@@ -48,14 +49,17 @@ export function SharedScrub({
   publishedTime: SharedValue<number | null>;
   /** Height of the horizontal guide, which stays with the finger. */
   freeY: SharedValue<number> | undefined;
+  /** While `false` the chart is not drawing, so it stops following. */
+  frameGate?: SharedValue<boolean>;
 }) {
   useAnimatedReaction(
     () => ({
       isTouched: scrubGestureActive.get(),
       time: scrubTime.get(),
       shared: sharedTime.get(),
+      isHeld: frameGate?.get() === false,
     }),
-    ({ isTouched, time, shared }, previous) => {
+    ({ isTouched, time, shared, isHeld }, previous) => {
       if (isTouched) {
         // The crosshair's time trails the finger's, so only a change says anything.
         const isNew = time !== previous?.time;
@@ -71,6 +75,7 @@ export function SharedScrub({
         }
         return;
       }
+      if (isHeld) return;
       if (!(latch && latchedTime.get() >= 0)) releaseSharedTime(sharedTime, publishedTime);
       const followed = sharedTime.get();
       latchedTime.set(followed === null ? -1 : toChartTime(closedHours, followed));

@@ -133,6 +133,13 @@ visible. See [right-edge padding](/guides/historical-data#fixed-duration-padding
   [Scroll interaction](/guides/scroll-interaction).
 </ParamField>
 
+<ParamField body="pauseOffscreen" type="boolean" default="false">
+  Stop the chart while it is off screen, for example scrolled past in a `ScrollView`.
+  Prices keep arriving, but the chart draws nothing until it is about to come back, and
+  then shows the current price at once. A chart covered by another screen or a modal keeps
+  running. See [Off-screen charts](/guides/scroll-interaction#stop-charts-that-are-off-screen).
+</ParamField>
+
 ## Series opacity
 
 <ParamField body="minHeight" type="number">

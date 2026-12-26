@@ -3004,6 +3004,15 @@ export interface LiveChartCoreProps {
    */
   isFrameLoopActive?: SharedValue<boolean>;
   /**
+   * Stop the chart while it is off screen, for example scrolled past in a
+   * `ScrollView`. Prices keep arriving but nothing is calculated or drawn, and the
+   * chart is back on the current price before it scrolls into view. It works from the
+   * chart's position in the window, so a chart that is covered by another screen or a
+   * modal keeps running: set {@link isFrameLoopActive} to `false` for those. Use
+   * either or both; the chart runs only while neither stops it. Default `false`.
+   */
+  pauseOffscreen?: boolean;
+  /**
    * Experimental demand scheduling. Stop engine frames after a paused, parked,
    * or fixed-time chart settles; shared input changes, prop changes and
    * gestures wake it on the UI thread. Default false. Live scrolling, a

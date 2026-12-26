@@ -72,6 +72,7 @@ import { useLoadingLook } from "../hooks/useLoadingLook";
 import { useMarkers } from "../hooks/useMarkers";
 import { useMultiSeriesDegen } from "../hooks/useMultiSeriesDegen";
 import { useMultiSeriesLinePaths } from "../hooks/useMultiSeriesLinePaths";
+import { useOffscreenPause } from "../hooks/useOffscreenPause";
 import { AXIS_GRAB_MIN_PX, usePanScroll } from "../hooks/usePanScroll";
 import { resetPinchZoom, usePinchZoom } from "../hooks/usePinchZoom";
 import { resetSeriesView } from "../hooks/resetView";
@@ -173,7 +174,8 @@ function resolveLiveChartSeriesInputs({
   timeWindow = 30,
   paused = false,
   static: isStatic = false,
-  isFrameLoopActive,
+  isFrameLoopActive: appFrameGate,
+  pauseOffscreen = false,
   autoSleep = false,
   loading = false,
   transitions,
@@ -309,7 +311,8 @@ function resolveLiveChartSeriesInputs({
     timeWindow,
     paused,
     isStatic,
-    isFrameLoopActive,
+    appFrameGate,
+    pauseOffscreen,
     autoSleep,
     loading,
     transitions,
@@ -469,7 +472,8 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     timeWindow,
     paused,
     isStatic,
-    isFrameLoopActive,
+    appFrameGate,
+    pauseOffscreen,
     autoSleep,
     loading,
     transitions,
@@ -642,6 +646,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     morphT: reveal.morphT,
   });
 
+  const { rootRef, frameGate: isFrameLoopActive } = useOffscreenPause(pauseOffscreen, appFrameGate);
   const effectiveYRangeScale = useYAxisScaleValue(yRangeScale);
   const engine = useLiveChartSeriesEngine({
     series: effectiveSeries,
@@ -965,6 +970,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     // engine + reveal
     engine,
     isStatic,
+    rootRef,
     isFrameLoopActive,
     reveal,
     loadingActive,
@@ -1763,6 +1769,7 @@ export const LiveChartSeries = forwardRef<
 
   return (
     <View
+      ref={model.rootRef}
       style={[{ flex: 1, minHeight, backgroundColor }, style]}
       accessible={accessibilityLabel != null}
       accessibilityLabel={accessibilityLabel}

@@ -713,6 +713,13 @@ range written by `priceScroll` or the axis-scale gesture, gliding the right edge
   [Scroll interaction](/guides/scroll-interaction).
 </ParamField>
 
+<ParamField body="pauseOffscreen" type="boolean" default="false">
+  Stop the chart while it is off screen, for example scrolled past in a `ScrollView`.
+  Prices keep arriving, but the chart draws nothing until it is about to come back, and
+  then shows the current price at once. A chart covered by another screen or a modal keeps
+  running. See [Off-screen charts](/guides/scroll-interaction#stop-charts-that-are-off-screen).
+</ParamField>
+
 <ParamField body="debugFrameStats" type="SharedValue<LiveChartFrameStats>">
   Optional development counter with `frames`, `published`, and `skipped` totals
   for active engine callbacks. A gated frame is not counted. `published` tracks

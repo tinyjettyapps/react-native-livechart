@@ -19,6 +19,37 @@ chart, axes included, so it keeps its size:
 A vertical drag on the plot scrolls the page. A horizontal drag, a hold, a pinch and a drag on
 the prices belong to the chart.
 
+## Stop charts that are off screen
+
+A chart that has been scrolled past still draws every frame. `pauseOffscreen` stops it:
+
+```tsx
+<ScrollView>
+  {coins.map((coin) => (
+    <LiveChart key={coin.id} data={coin.data} value={coin.value} minHeight={180} pauseOffscreen />
+  ))}
+</ScrollView>
+```
+
+Prices keep arriving and `onCross` still fires, but the chart draws nothing. It starts again
+100 points before it scrolls into view and goes straight to the current price. It works on
+`LiveChart` and `LiveChartSeries`, in vertical and horizontal scroll views, and doesn't
+render anything when a chart comes or goes.
+
+The position in the window is all it knows, and it is read 10 times a second:
+
+- A chart covered by another screen, a modal or a sheet keeps running. Set
+  `isFrameLoopActive` to `false` for those, for example when the screen loses focus. The two
+  work together: the chart runs only while neither stops it.
+- A very fast fling can show a chart's last picture for a moment before it catches up.
+- React Native's own `Animated` with the native driver doesn't report positions while it
+  moves a view, so a chart that slides in that way starts when the animation ends.
+
+<Note>
+  **Live example:** The Five live charts demo has a **Pause off screen** control and shows how
+  many charts are running. Choose **10 charts** and scroll.
+</Note>
+
 ## Pause while the page scrolls
 
 `LiveChart` normally follows the clock on every display frame. For a chart inside

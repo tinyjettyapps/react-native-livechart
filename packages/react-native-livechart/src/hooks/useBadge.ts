@@ -1,4 +1,4 @@
-import { type SkFont } from "@shopify/react-native-skia";
+import { type SkFont, type SkPath } from "@shopify/react-native-skia";
 import { useRef } from "react";
 import {
   useDerivedValue,
@@ -34,6 +34,15 @@ import type {
 import { usePathBuilder } from "./usePathBuilder";
 import { priceToFraction } from "../math/priceScale";
 import { formatAxisPrice, type AxisUnits } from "./useAxisUnits";
+
+interface BadgeDrawing {
+  path: SkPath;
+  textX: number;
+  textY: number;
+  text: string;
+  bgColor: string;
+  textColor: string;
+}
 
 export function useBadge(
   engine: ChartEngineWithLiveValue,
@@ -99,7 +108,13 @@ export function useBadge(
   // each frame — a fresh immutable SkPath, no per-frame Skia.Path.Make().
   const badgeBuilder = usePathBuilder();
 
+  const heldRef = useRef<{ drawn: BadgeDrawing | null }>({ drawn: null });
+  const { frameGate } = engine;
+
   const badge = useDerivedValue(() => {
+    // The color steps below keep this running by themselves, so it needs its own stop.
+    const held = heldRef.current;
+    if (frameGate?.get() === false && held.drawn) return held.drawn;
     const b = badgeBuilder.value;
     const w = engine.canvasWidth.get();
     const h = engine.canvasHeight.get();
@@ -321,7 +336,8 @@ export function useBadge(
       textColorOverride ??
       (variant === "minimal" ? "rgba(100,100,100,1)" : palette.badgeText);
 
-    return { path: b.detach(), textX, textY, text, bgColor, textColor };
+    held.drawn = { path: b.detach(), textX, textY, text, bgColor, textColor };
+    return held.drawn;
   });
 
   return badge;

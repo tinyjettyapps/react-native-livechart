@@ -52,35 +52,37 @@ export function useThreshold(
   padding: ChartPadding,
   value: ThresholdValue,
 ): ThresholdGeometry {
+  // Just what is read: capturing the engine would redraw this on any change in it.
+  const { displayMin, displayMax, canvasHeight, isLog } = engine;
   const lineY = useDerivedValue(() => {
     // Series thresholds are handled by `useThresholdSeries`; bail cheaply here.
     if (Array.isArray(value)) return NaN;
     return thresholdLineY(
       value.get(),
-      engine.displayMin.get(),
-      engine.displayMax.get(),
-      engine.canvasHeight.get(),
+      displayMin.get(),
+      displayMax.get(),
+      canvasHeight.get(),
       padding.top,
       padding.bottom,
-      engine.isLog,
+      isLog,
     );
   });
 
   const visible = useDerivedValue(() =>
     thresholdVisible(
       lineY.get(),
-      engine.canvasHeight.get(),
+      canvasHeight.get(),
       padding.top,
       padding.bottom,
     ),
   );
 
   const splitPositions = useDerivedValue(() =>
-    thresholdSplitPositions(lineY.get(), engine.canvasHeight.get()),
+    thresholdSplitPositions(lineY.get(), canvasHeight.get()),
   );
 
   const gradientEnd = useDerivedValue(() =>
-    vec(0, Math.max(1, engine.canvasHeight.get())),
+    vec(0, Math.max(1, canvasHeight.get())),
   );
 
   return { lineY, visible, gradientEnd, splitPositions };

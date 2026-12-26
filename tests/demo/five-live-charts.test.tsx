@@ -77,6 +77,18 @@ it("mounts five independent feeds and follows the count, mode and pause controls
   expect(charts()).toHaveLength(5);
   expect(await ticking()).toBe(5);
 
+  await fireEvent.press(screen.getByText("10 charts"));
+  expect(charts()).toHaveLength(10);
+  await fireEvent.press(screen.getByText("5 charts"));
+
+  // Says how many charts did work, and hands the switch to every chart.
+  expect(charts().every((c) => c.pauseOffscreen === true)).toBe(true);
+  charts().slice(0, 2).forEach((c) => c.debugFrameStats.set({ frames: 60, published: 60, skipped: 0 }));
+  await advance(1000);
+  expect(screen.getByText("2 of 5 charts running")).toBeTruthy();
+  await fireEvent.press(screen.getByText("Pause off screen"));
+  expect(charts().every((c) => c.pauseOffscreen === false)).toBe(true);
+
   await fireEvent.press(screen.getByText("Pause"));
   expect(await ticking()).toBe(0);
   await fireEvent.press(screen.getByText("Resume"));

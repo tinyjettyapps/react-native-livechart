@@ -42,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `LiveChartSeries` accepts `autoSleep`, `static` and `isFrameLoopActive`, as `LiveChart`
   does. A paused, parked, still or off-screen chart can now stop drawing entirely.
 - `minHeight` on both charts, for charts in a `ScrollView`.
+- `pauseOffscreen` on both charts stops a chart that is scrolled out of view. Prices keep
+  arriving, nothing is drawn, and the chart is on the current price again before it shows.
 - `scrub={{ sharedTime }}` puts one crosshair on several charts. Charts given the same shared
   value show the same time in the same frame, each with its own price and its own `onScrub`.
   With a shared `viewport` and `yRangeScale`, whatever is done to one chart happens to all.

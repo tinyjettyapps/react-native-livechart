@@ -1,5 +1,7 @@
+import { useRef } from "react";
 import {
   useAnimatedReaction,
+  useDerivedValue,
   useSharedValue,
   type SharedValue,
 } from "react-native-reanimated";
@@ -24,6 +26,27 @@ export function publish<T>(target: SharedValue<T>, next: T) {
 }
 
 /**
+ * The live price as the chart should see it: `value` itself, or with a `frameGate` a
+ * copy that stands still while the gate is closed. Many overlays take the price as an
+ * input, so without this each new one would redraw a chart that is meant to be still.
+ */
+export function useHeldValue(
+  value: SharedValue<number>,
+  frameGate: SharedValue<boolean> | undefined,
+): SharedValue<number> {
+  const cacheRef = useRef<{ last: number | null }>({ last: null });
+  // Ungated charts connect to nothing here.
+  const source = frameGate ? value : null;
+  const held = useDerivedValue(() => {
+    const cache = cacheRef.current;
+    if (!source) return 0;
+    if (cache.last === null || frameGate?.get() !== false) cache.last = source.get();
+    return cache.last;
+  }, [source, frameGate]);
+  return frameGate ? held : value;
+}
+
+/**
  * While `morphT` animates down after data clears, keep feeding the engine the
  * last stashed line/candle snapshot.
  */
@@ -34,6 +57,7 @@ export function useSingleChartReverseMorphInputs({
   liveCandle,
   hasData,
   morphT,
+  frameGate,
 }: {
   isCandle: boolean;
   data: SharedValue<LiveChartPoint[]>;
@@ -41,6 +65,11 @@ export function useSingleChartReverseMorphInputs({
   liveCandle: SharedValue<CandlePoint | null> | undefined;
   hasData: SharedValue<boolean>;
   morphT: SharedValue<number>;
+  /**
+   * While `false`, new prices wait here, so nothing that draws them runs. Opening it
+   * publishes the latest ones.
+   */
+  frameGate?: SharedValue<boolean>;
 }): {
   lineEngineData: SharedValue<LiveChartPoint[]>;
   candlesEngine: SharedValue<CandlePoint[]>;
@@ -54,13 +83,20 @@ export function useSingleChartReverseMorphInputs({
 
   // One reaction per output, each reading only its own source, so a live-candle
   // or price tick doesn't republish the finished candles.
+  // Candle charts read the line's prices straight from the app, unless they can stop.
+  const followsData = !isCandle || frameGate !== undefined;
   useAnimatedReaction(
     () =>
-      isCandle ? null : { has: hasData.get(), m: morphT.get(), d: data.get() },
+      !followsData
+        ? null
+        : { has: hasData.get(), m: morphT.get(), d: data.get(), held: frameGate?.get() === false },
     (curr) => {
       "worklet";
-      if (!curr) return;
-      if (curr.has && hasLineChartData(curr.d)) {
+      // The first prices go through, so a chart that starts off screen has some.
+      if (!curr || (curr.held && lineEngineData.get().length > 0)) return;
+      if (isCandle) {
+        publish(lineEngineData, curr.d);
+      } else if (curr.has && hasLineChartData(curr.d)) {
         lineStash.set(curr.d.slice());
         publish(lineEngineData, curr.d);
       } else if (
@@ -73,17 +109,17 @@ export function useSingleChartReverseMorphInputs({
         publish(lineEngineData, curr.d);
       }
     },
-    [isCandle, data, hasData, morphT],
+    [isCandle, followsData, data, hasData, morphT, frameGate],
   );
 
   useAnimatedReaction(
     () =>
       isCandle
-        ? { has: hasData.get(), m: morphT.get(), c: candles?.get() }
+        ? { has: hasData.get(), m: morphT.get(), c: candles?.get(), held: frameGate?.get() === false }
         : null,
     (curr) => {
       "worklet";
-      if (!curr) return;
+      if (!curr || (curr.held && candlesEngine.get().length > 0)) return;
       const cArr = curr.c;
       if (curr.has && hasCandleChartData(cArr) && cArr) {
         candleStash.set(cArr.slice());
@@ -98,24 +134,29 @@ export function useSingleChartReverseMorphInputs({
         publish(candlesEngine, cArr ?? []);
       }
     },
-    [isCandle, candles, hasData, morphT],
+    [isCandle, candles, hasData, morphT, frameGate],
   );
 
   useAnimatedReaction(
     () =>
       isCandle
-        ? { has: hasData.get(), m: morphT.get(), lc: liveCandle?.get() ?? null }
+        ? {
+            has: hasData.get(),
+            m: morphT.get(),
+            lc: liveCandle?.get() ?? null,
+            held: frameGate?.get() === false,
+          }
         : null,
     (curr) => {
       "worklet";
-      if (!curr) return;
+      if (!curr || (curr.held && liveEngine.get() !== null)) return;
       const showsStash =
         !curr.has &&
         curr.m > STASH_MORPH_EPS &&
         hasCandleChartData(candleStash.get());
       publish(liveEngine, showsStash ? null : curr.lc);
     },
-    [isCandle, liveCandle, hasData, morphT],
+    [isCandle, liveCandle, hasData, morphT, frameGate],
   );
 
   return { lineEngineData, candlesEngine, liveEngine };

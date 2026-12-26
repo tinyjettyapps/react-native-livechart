@@ -1,6 +1,7 @@
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { LiveChart } from "react-native-livechart";
+import { makeMutable, type SharedValue } from "react-native-reanimated";
+import { LiveChart, type LiveChartFrameStats } from "react-native-livechart";
 
 import { Chip, ControlRow, ToggleChip } from "../../demo-lib/ChipRow";
 import { DemoScreen } from "../../demo-lib/DemoScreen";
@@ -29,6 +30,11 @@ const ASSETS = [
   { symbol: "SOL", name: "Solana", price: 180, accent: "#9945ff" },
   { symbol: "LINK", name: "Chainlink", price: 18, accent: "#0ea5e9" },
   { symbol: "AVAX", name: "Avalanche", price: 42, accent: "#e84142" },
+  { symbol: "XRP", name: "XRP", price: 2.4, accent: "#64748b" },
+  { symbol: "DOGE", name: "Dogecoin", price: 0.32, accent: "#c2a633" },
+  { symbol: "ADA", name: "Cardano", price: 0.9, accent: "#2563eb" },
+  { symbol: "DOT", name: "Polkadot", price: 7.2, accent: "#e6007a" },
+  { symbol: "UNI", name: "Uniswap", price: 13, accent: "#ec4899" },
 ];
 
 type Asset = (typeof ASSETS)[number];
@@ -39,7 +45,26 @@ const MODES: { value: Mode; label: string }[] = [
   { value: "candle", label: "Candle" },
 ];
 
-const COUNTS = [1, 3, 5];
+const COUNTS = [1, 3, 5, 10];
+
+/** Which charts did any work in the last second. */
+function RunningCount({ stats }: { stats: SharedValue<LiveChartFrameStats>[] }) {
+  const [running, setRunning] = useState(stats.length);
+  useEffect(() => {
+    let last = stats.map((s) => s.get().frames);
+    const timer = setInterval(() => {
+      const frames = stats.map((s) => s.get().frames);
+      setRunning(frames.filter((n, i) => n !== last[i]).length);
+      last = frames;
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [stats]);
+  return (
+    <Text style={styles.running}>
+      {`${running} of ${stats.length} charts running`}
+    </Text>
+  );
+}
 
 /** One chart with its own feed. Unmounting it stops the feed's timer. */
 function FeedChart({
@@ -48,6 +73,8 @@ function FeedChart({
   paused,
   link,
   hasTimeAxis,
+  pauseOffscreen,
+  stats,
 }: {
   asset: Asset;
   mode: Mode;
@@ -55,6 +82,8 @@ function FeedChart({
   /** Shared by charts that move together. */
   link: ChartLink | undefined;
   hasTimeAxis: boolean;
+  pauseOffscreen: boolean;
+  stats: SharedValue<LiveChartFrameStats>;
 }) {
   const { data, value, candles, liveCandle } = useSimulatedChartData({
     multiSeries: false,
@@ -94,6 +123,8 @@ function FeedChart({
           accentColor={asset.accent}
           paused={paused}
           autoSleep
+          pauseOffscreen={pauseOffscreen}
+          debugFrameStats={stats}
           timeScroll
           // Only the chart whose button is tapped would glide back; the others would jump.
           returnToLive={!link}
@@ -118,6 +149,11 @@ export default function FiveLiveChartsScreen() {
   const [count, setCount] = useState(5);
   const [paused, setPaused] = useState(false);
   const [isLinked, setIsLinked] = useState(true);
+  const [pauseOffscreen, setPauseOffscreen] = useState(true);
+  const [allStats] = useState(() =>
+    ASSETS.map(() => makeMutable<LiveChartFrameStats>({ frames: 0, published: 0, skipped: 0 })),
+  );
+  const stats = useMemo(() => allStats.slice(0, count), [allStats, count]);
   const link = useChartLink();
   const meter = useRef<FrameMeterHandle>(null);
   // Linked charts show the same times, so the last one's axis is enough.
@@ -127,7 +163,12 @@ export default function FiveLiveChartsScreen() {
     <DemoScreen
       title="Five live charts"
       description="Drag, pinch, hold to scrub, or drag the prices to stretch: linked charts all follow. Judge frame rate on a phone."
-      pinned={<FrameMeter ref={meter} />}
+      pinned={
+        <>
+          <FrameMeter ref={meter} />
+          <RunningCount key={count} stats={stats} />
+        </>
+      }
       chart={ASSETS.slice(0, count).map((asset, i) => (
         <View key={asset.symbol} style={styles.cell}>
           <FeedChart
@@ -136,6 +177,8 @@ export default function FiveLiveChartsScreen() {
             paused={paused}
             link={isLinked ? link : undefined}
             hasTimeAxis={hasTimeAxis(i)}
+            pauseOffscreen={pauseOffscreen}
+            stats={stats[i]}
           />
         </View>
       ))}
@@ -150,6 +193,7 @@ export default function FiveLiveChartsScreen() {
           />
         ))}
         <ToggleChip label="Linked" value={isLinked} onChange={setIsLinked} />
+        <ToggleChip label="Pause off screen" value={pauseOffscreen} onChange={setPauseOffscreen} />
         {COUNTS.map((n) => (
           <Chip
             key={n}
@@ -175,4 +219,5 @@ const styles = StyleSheet.create({
   symbol: { fontSize: 13, fontFamily: APP_FONT_FAMILY_SEMIBOLD },
   name: { color: colors.textFaint, fontSize: 9, fontFamily: APP_FONT_FAMILY },
   chart: { flex: 1 },
+  running: { color: colors.textFaint, fontSize: 11, fontFamily: APP_FONT_FAMILY, textAlign: "center" },
 });

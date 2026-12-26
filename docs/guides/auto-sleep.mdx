@@ -84,6 +84,6 @@ continuous one. With several charts like that on a screen, consider `pulse={fals
 `dot={{ pulse: false }}` on `LiveChartSeries`.
 
 `paused` alone freezes the picture, but its clock still draws once per half pixel.
-Add `autoSleep` to stop that. For a chart that is off screen, set
-`isFrameLoopActive` to `false`, or use `static` for one that never moves. All three
-work on `LiveChart` and `LiveChartSeries`.
+Add `autoSleep` to stop that. For a chart that can be scrolled out of view, add
+`pauseOffscreen`; use `static` for one that never moves. All three work on `LiveChart`
+and `LiveChartSeries`.

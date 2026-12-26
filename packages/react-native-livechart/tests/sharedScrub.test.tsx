@@ -56,6 +56,7 @@ interface Options {
   closedHours?: ClosedHours | null;
   enabled?: boolean;
   isShared?: boolean;
+  frameGate?: SharedValue<boolean>;
 }
 
 type Crosshair = ReturnType<typeof useCrosshair>;
@@ -76,6 +77,7 @@ function Linked({
   closedHours = null,
   enabled = true,
   isShared = true,
+  frameGate,
 }: Options & { chart: Chart; sharedTime: SharedValue<number | null> }) {
   const crosshair = useCrosshair(
     chart.engine, padding, palette, String, String, font, enabled, chart.onScrub,
@@ -94,6 +96,7 @@ function Linked({
       latchedTime={crosshair.latchedTime}
       publishedTime={crosshair.publishedTime}
       freeY={crosshair.freeY}
+      frameGate={frameGate}
     />
   ) : null;
 }
@@ -257,6 +260,20 @@ describe("scrub.sharedTime", () => {
     expect(view.charts.map((c) => c.crosshair.freeY!.get())).toEqual([70, -1, -1]);
     await view.down(1, T0 + 30, 90);
     expect(view.charts.map((c) => c.crosshair.freeY!.get())).toEqual([-1, 90, -1]);
+  });
+
+  it("skips a chart that stands still, and catches it up", async () => {
+    const frameGate = makeMutable<boolean>(false);
+    const view = await setup([{}, { frameGate }]);
+    await view.down(0, T0 + 20);
+    expect(view.times()).toEqual([20, null]);
+    await act(async () => frameGate.set(true));
+    expect(view.times()).toEqual([20, 20]);
+    await act(async () => frameGate.set(false));
+    await view.lift(0);
+    expect(view.sharedTime.get()).toBeNull();
+    await act(async () => frameGate.set(true));
+    expect(view.times()).toEqual([null, null]);
   });
 
   it("drops the crosshair when scrubbing is turned off", async () => {
