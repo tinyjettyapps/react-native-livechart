@@ -1,5 +1,5 @@
 import { DashPathEffect, Group, Path, type SkFont } from "@shopify/react-native-skia";
-import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo } from "react";
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, type ReactNode } from "react";
 import { useDerivedValue, useSharedValue, type SharedValue } from "react-native-reanimated";
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import { buildCandleBodyPath } from "../draw/candleBodyPath";
@@ -195,6 +195,7 @@ export function IndicatorLegends({
   padding,
   palette,
   font,
+  tooltip,
 }: {
   areas: IndicatorPanelArea[];
   readouts: SharedValue<IndicatorReadouts>;
@@ -205,6 +206,8 @@ export function IndicatorLegends({
   padding: ChartPadding;
   palette: LiveChartPalette;
   font: SkFont;
+  /** The chart's own tooltip, drawn before this and tall enough to reach a panel. */
+  tooltip?: { layout: SharedValue<TooltipLayout>; opacity: SharedValue<number> } | null;
 }) {
   const { canvasHeight } = engine;
   const { left, right } = padding;
@@ -237,7 +240,29 @@ export function IndicatorLegends({
     }
     return result;
   }, [areas, readouts, scrubTime, lockTime, canvasHeight, left, right, gridLabel, font]);
-  return <ColoredTexts texts={texts} font={font} />;
+  const legends = <ColoredTexts texts={texts} font={font} />;
+  return tooltip ? <OutsideTooltip {...tooltip}>{legends}</OutsideTooltip> : legends;
+}
+
+function OutsideTooltip({
+  layout,
+  opacity,
+  children,
+}: {
+  layout: SharedValue<TooltipLayout>;
+  opacity: SharedValue<number>;
+  children: ReactNode;
+}) {
+  const box = useDerivedValue(() => {
+    if (opacity.get() === 0) return { x: 0, y: 0, width: 0, height: 0 };
+    const { x, y, w, h } = layout.get();
+    return { x, y, width: w, height: h };
+  });
+  return (
+    <Group clip={box} invertClip>
+      {children}
+    </Group>
+  );
 }
 
 /** The price plot's indicators, in the space the tooltip keeps for them. */

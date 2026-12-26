@@ -300,6 +300,20 @@ describe("in a chart", () => {
     expect(texts()).toContainEqual(row);
   });
 
+  it("keeps panel legends out from under the tooltip's text", async () => {
+    const { root } = await show(<Rsi />);
+    const hole = () => root!.queryAll((node) => node.props.invertClip === true)[0]?.props.clip;
+    expect(hole().get()).toMatchObject({ width: 0, height: 0 });
+    await holdAt(925);
+    await act(async () => {
+      mockCrosshair.crosshairOpacity.set(1);
+      runMapperPass(3);
+    });
+    const { x, y, w, h } = mockCrosshair.tooltipLayout.get();
+    expect(w).toBeGreaterThan(0);
+    expect(hole().get()).toEqual({ x, y, width: w, height: h });
+  });
+
   it("leaves indicators out of a tooltip that only shows the time", async () => {
     await show(<MovingAverage period={1} />, { mode: "line", scrub: { tooltipShowValue: false } });
     await holdAt(925);

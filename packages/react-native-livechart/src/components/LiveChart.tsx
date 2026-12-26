@@ -4447,6 +4447,11 @@ function ChartCanvas({
               padding={effectivePadding}
               palette={palette}
               font={model.skiaFont}
+              tooltip={
+                model.scrubCfg?.tooltip && !model.renderTooltip
+                  ? { layout: model.crosshair.tooltipLayout, opacity: model.crosshair.crosshairOpacity }
+                  : null
+              }
             />
           </Group>
         </Group>
