@@ -176,9 +176,9 @@ export default function HyperliquidScreen() {
               yAxis={{ scaleGesture: true }}
               resetButton
             >
-              {isBandsOn && <BollingerBands color="#818cf8" />}
-              {isAverageOn && <MovingAverage period={20} color="#f59e0b" />}
-              {isVwapOn && <Vwap color="#ec4899" />}
+              {!isLive && isBandsOn && <BollingerBands color="#818cf8" />}
+              {!isLive && isAverageOn && <MovingAverage period={20} color="#f59e0b" />}
+              {!isLive && isVwapOn && <Vwap color="#ec4899" />}
             </LiveChart>
           </View>
         </>
@@ -186,11 +186,13 @@ export default function HyperliquidScreen() {
     >
       <ChipRow label="Market" options={COINS} value={coin} onChange={setCoin} />
       <ChipRow label="View" options={VIEWS} value={view} onChange={setView} />
-      <ControlRow label="Indicators">
-        <ToggleChip label="Average 20" value={isAverageOn} onChange={setAverageOn} />
-        <ToggleChip label="Bollinger" value={isBandsOn} onChange={setBandsOn} />
-        {!isLive && <ToggleChip label="VWAP" value={isVwapOn} onChange={setVwapOn} />}
-      </ControlRow>
+      {!isLive && (
+        <ControlRow label="Indicators">
+          <ToggleChip label="Average 20" value={isAverageOn} onChange={setAverageOn} />
+          <ToggleChip label="Bollinger" value={isBandsOn} onChange={setBandsOn} />
+          <ToggleChip label="VWAP" value={isVwapOn} onChange={setVwapOn} />
+        </ControlRow>
+      )}
       <ControlRow label="Price axis">
         <ToggleChip label="Show percent change" value={isPercent} onChange={setPercent} />
       </ControlRow>
