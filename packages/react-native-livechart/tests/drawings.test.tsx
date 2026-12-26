@@ -248,17 +248,16 @@ describe("a fixed drawing", () => {
     expect(view.container.queryAll(({ props }) => String(props.intervals) === "4,2")).toHaveLength(1);
   });
 
-  it("defers no touch and leaves the gesture off", async () => {
-    const isOn = () => (drawings().gesture as unknown as { config: { enabled: boolean } }).config.enabled;
+  it("lets every touch through", async () => {
     await show(chart(<TrendLine {...LINE} />));
-    expect(isOn()).toBe(false);
     const { x, y } = place(LINE.to);
+    expect(press({ x, y }).fail).toHaveBeenCalledTimes(1);
     expect(drawings().hitTest(x, y)).toBe(false);
     await show(chart(<TrendLine {...LINE} onChange={() => {}} />));
-    expect(isOn()).toBe(true);
+    expect(press({ x, y }).fail).not.toHaveBeenCalled();
   });
 
-  it("never swaps the chart's gestures once mounted, only turns its own on", async () => {
+  it("never swaps the chart's gestures once mounted", async () => {
     const counts = new Set<number>();
     mockOnGesture = (gesture) => counts.add(gesture.toGestureArray().length);
     const view = await show(chart(<TrendLine {...LINE} onChange={() => {}} />));

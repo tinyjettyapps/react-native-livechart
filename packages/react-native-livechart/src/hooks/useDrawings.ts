@@ -66,9 +66,11 @@ function settleDrawing(drag: SharedValue<DrawingDrag | null>, id: string, drop: 
 
 /**
  * The drawings among a chart's children, and the pan that moves them. Only those with
- * `onChange` register. Until one does the gesture is off, and `hitTest` finds nothing.
- * It is mounted all the same: drawings register after the chart mounted, and adding a
- * gesture then would detach the chart's others, along with any touch they are handling.
+ * `onChange` register. Until one does the pan fails on every touch, and `hitTest` finds
+ * nothing. It is mounted all the same: drawings register after the chart mounted, and
+ * adding a gesture then would detach the chart's others, along with any touch they are
+ * handling. Don't turn it off with `enabled`: on web a gesture that starts disabled still
+ * begins, and everything composed behind it waits forever.
  *
  * Like {@link useReferenceDrag}, the pan claims a touch that starts on a drawing and
  * fails at once on any other, so compose it ahead of the chart's gestures with
@@ -161,7 +163,6 @@ export function useDrawings(
   const gesture = useMemo(() => {
     if (!hasChildren) return null;
     return Gesture.Pan()
-      .enabled(isEditable)
       .maxPointers(1)
       .manualActivation(true)
       .onTouchesDown((event, manager) => {
@@ -222,7 +223,7 @@ export function useDrawings(
         drag.set({ ...current, dropped, drop });
         scheduleOnRN(emitChange, current.id, dropped, drop);
       });
-  }, [hasChildren, isEditable, drawings, grab, drag, drops, scale, emitChange]);
+  }, [hasChildren, drawings, grab, drag, drops, scale, emitChange]);
 
   const layer = useMemo(
     () => ({ scale, drag, setDrawing, removeDrawing, settle }),

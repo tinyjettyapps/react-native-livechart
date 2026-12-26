@@ -22,6 +22,7 @@ it.each<[string, Partial<LiveChartProps>, boolean]>([
 ])("tracks the finger relatively %s", async (_, props, relative) => {
   const spy = jest.spyOn(crosshairHooks, "useCrosshair");
   await render(<Harness {...props} />);
-  expect(spy.mock.calls.at(-1)?.at(-1)).toBe(relative);
+  // Followed by what a drawing and a panel edge hold on to.
+  expect(spy.mock.calls.at(-1)?.at(-3)).toBe(relative);
   spy.mockRestore();
 });

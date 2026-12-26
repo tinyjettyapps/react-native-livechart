@@ -214,7 +214,6 @@ const plotGestures = () => mockGesture.toGestureArray();
 /** Two pans decide for themselves when they start. The drawings' goes first. */
 const resizeGesture = () =>
   plotGestures().filter(({ config }) => (config as { manualActivation?: boolean }).manualActivation).at(-1);
-const isResizeOn = () => resizeGesture()?.config.enabled === true;
 
 /** Puts fingers down. Every gesture hears of it, as on a device. */
 async function press(x: number, y: number, numberOfTouches = 1) {
@@ -229,7 +228,7 @@ async function press(x: number, y: number, numberOfTouches = 1) {
       );
     }
   });
-  return { isEdgeGrabbed: isResizeOn() && !failed.has(resizeGesture()!) };
+  return { isEdgeGrabbed: resizeGesture() !== undefined && !failed.has(resizeGesture()!) };
 }
 /** Moves the finger. `false` when the edge doesn't follow. */
 async function move(x: number, y: number) {
@@ -400,7 +399,7 @@ describe.each(CHARTS)("in %s", (_, chart) => {
     const view = await show(chart(null));
     expect(resizeGesture()).toBeUndefined();
     await view.update(chart(<>{average}<Rsi /></>));
-    expect(isResizeOn()).toBe(false);
+    expect((await press(200, 298)).isEdgeGrabbed).toBe(false);
     expect(view.marks()).toEqual([]);
     await view.update(chart(<>{average}<Rsi resizable /><Atr height={50} /></>));
     expect((await press(200, 248)).isEdgeGrabbed).toBe(true);
@@ -412,12 +411,25 @@ describe.each(CHARTS)("in %s", (_, chart) => {
     // Another number of them makes react-native-gesture-handler attach them all again.
     mockGestureCounts.length = 0;
     const view = await show(chart(<>{average}<Rsi resizable /></>));
-    expect(isResizeOn()).toBe(true);
+    expect((await press(200, 298)).isEdgeGrabbed).toBe(true);
+    await letGo(false);
     await view.update(chart(<>{average}<Rsi /></>));
-    expect(isResizeOn()).toBe(false);
+    expect((await press(200, 298)).isEdgeGrabbed).toBe(false);
     await view.update(chart(average));
     expect(mockGestureCounts.length).toBeGreaterThan(3);
     expect(new Set(mockGestureCounts).size).toBe(1);
+  });
+
+  it("never makes a touch wait for a gesture that is off", async () => {
+    // On web, one that starts disabled still begins, and holds up all that wait for it.
+    for (const children of [average, <Rsi key="rsi" />, <TrendLine key="line" />]) {
+      const view = await show(chart(children));
+      mockGesture.prepare();
+      const awaited = plotGestures().flatMap(({ config }) => (config.requireToFail ?? []) as GestureType[]);
+      expect(awaited.length).toBeGreaterThan(0);
+      expect(awaited.filter(({ config }) => config.enabled === false)).toEqual([]);
+      await view.unmount();
+    }
   });
 
   it("keeps a new drag going while the last one is laid out", async () => {

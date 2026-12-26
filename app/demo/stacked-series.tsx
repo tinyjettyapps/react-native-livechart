@@ -182,8 +182,8 @@ export default function StackedSeriesScreen() {
             {isTrendOn && shown.map((id) => (
               <MovingAverage key={id} seriesId={id} period={20} type="exponential" color={COLORS[id]} intervals={[4, 4]} />
             ))}
-            {isVolumeOn && <Volume seriesId="BTC" height={PANEL_HEIGHT} />}
-            {isRsiOn && shown.map((id) => <Rsi key={id} seriesId={id} color={COLORS[id]} height={PANEL_HEIGHT} />)}
+            {isVolumeOn && <Volume seriesId="BTC" height={PANEL_HEIGHT} resizable />}
+            {isRsiOn && shown.map((id) => <Rsi key={id} seriesId={id} color={COLORS[id]} height={PANEL_HEIGHT} resizable />)}
             {isLineOn && <TrendLine from={line?.from} to={line?.to} onChange={setLine} color="#f43f5e" />}
           </LiveChartSeries>
         </View>

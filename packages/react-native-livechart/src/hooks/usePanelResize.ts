@@ -44,7 +44,8 @@ export function usePanelResize({
   /**
    * Whether the chart can have panels at all. They register after the chart mounted,
    * and adding a gesture then would reattach the others and cancel their touches. So
-   * it is there from the start, switched off until a panel is `resizable`.
+   * it is there from the start, and fails on every touch until a panel is `resizable`.
+   * Not with `enabled`: on web a gesture that starts disabled blocks those behind it.
    */
   hasChildren: boolean;
   areas: IndicatorPanelArea[];
@@ -78,7 +79,7 @@ export function usePanelResize({
       if (grabbed.get() === null) drag.set(null);
     });
   }, [drag, grabbed, releases]);
-  // A gesture that is switched off during a drag might never report its end.
+  // Its edge is gone from under the finger.
   useLayoutEffect(() => {
     if (!isResizable) return;
     return () => {
@@ -108,7 +109,6 @@ export function usePanelResize({
     };
 
     return Gesture.Pan()
-      .enabled(isResizable)
       .maxPointers(1)
       .manualActivation(true)
       .onTouchesDown(({ allTouches, numberOfTouches }, manager) => {
@@ -150,7 +150,7 @@ export function usePanelResize({
         if (!success) drag.set(null);
       });
   }, [
-    hasChildren, isResizable, areas, left, right, top, bottom, canvasWidth, canvasHeight, deferHit, grabbed, start, drag,
+    hasChildren, areas, left, right, top, bottom, canvasWidth, canvasHeight, deferHit, grabbed, start, drag,
     release,
   ]);
 
