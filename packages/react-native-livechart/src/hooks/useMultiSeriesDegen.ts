@@ -10,7 +10,7 @@ import { runOnJS } from "react-native-worklets";
 import { DEGEN_STRIDE } from "../constants";
 import type { ResolvedDegenConfig } from "../core/resolveConfig";
 import type { MultiEngineState } from "../core/useLiveChartEngine";
-import { lineTipX, type ChartPadding } from "../draw/line";
+import { lineTipX, livePriceY, type ChartPadding } from "../draw/line";
 import { computeShake, spawnBurst, tickParticles } from "../math/degenTick";
 import { detectMomentum } from "../math/momentum";
 import type { DegenShakePayload } from "../types";
@@ -199,7 +199,13 @@ export function useMultiSeriesDegen(
         const oy =
           valRange === 0
             ? padding.top + chartH / 2
-            : padding.top + priceToFraction(v, dMin, dMax, engine.isLog) * chartH;
+            : livePriceY(
+                padding.top + priceToFraction(v, dMin, dMax, engine.isLog) * chartH,
+                padding,
+                ch,
+              );
+        // No burst for a price that is off the plot.
+        if (oy < 0 || oy > ch) continue;
         writeRot.set(
           spawnBurst(buf, {
             ox,

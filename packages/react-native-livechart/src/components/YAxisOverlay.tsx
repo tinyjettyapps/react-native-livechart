@@ -22,6 +22,7 @@ import {
   gutterCenteredTextLeftX,
   gutterRightAlignedTextLeftX,
   pillTextLeftX,
+  pinToPlotY,
   type ChartPadding,
 } from "../draw/line";
 import { useLabelSlots } from "../hooks/useLabelSlots";
@@ -161,7 +162,7 @@ export function YAxisOverlay({
     const labelHeight = fm.descent - fm.ascent;
     const badgeIsVisible = badgeOpacity === undefined || badgeOpacity.get() > 0;
     const resolvedBadgeCenterY = badgeCenterY && badgeIsVisible
-      ? badgeCenterY.get() + badgeOffsetY
+      ? pinToPlotY(badgeCenterY.get(), padding, canvasHeight.get()) + badgeOffsetY
       : null;
     const badgeHeight =
       badgeFontSize === undefined

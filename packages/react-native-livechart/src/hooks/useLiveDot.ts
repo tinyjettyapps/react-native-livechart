@@ -4,14 +4,15 @@ import type {
   ChartEngineScroll,
   SingleEngineState,
 } from "../core/useLiveChartEngine";
-import type { ChartPadding } from "../draw/line";
+import { livePriceY, type ChartPadding } from "../draw/line";
 import { priceToFraction } from "../math/priceScale";
 
 /**
  * Derive the live dot position (right edge of the chart, mapped to current value).
  * Returns `{ dotX, dotY, indicatorValue, isFollowingViewEdge }` as shared values.
  * Coordinates are set to `-100` (off-screen sentinel) when canvas dimensions are
- * unavailable.
+ * unavailable. `dotY` leaves the canvas when the price is outside the plot (see
+ * {@link livePriceY}).
  *
  * With `followViewEdge` + `edgeValue`, the dot (and the value line that shares
  * `dotY`) tracks the visible window's right-edge price while scrolled back, so it
@@ -122,7 +123,11 @@ export function useLiveDot(
     const dMax = displayMax.value;
     const valRange = dMax - dMin;
     if (valRange === 0) return padding.top + chartH / 2;
-    return padding.top + priceToFraction(indicatorValue.value, dMin, dMax, isLog) * chartH;
+    return livePriceY(
+      padding.top + priceToFraction(indicatorValue.value, dMin, dMax, isLog) * chartH,
+      padding,
+      h,
+    );
   });
 
   return { dotX, dotY, indicatorValue, isFollowingViewEdge } as const;

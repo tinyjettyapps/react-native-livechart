@@ -5,6 +5,7 @@ import {
   computeScrubDotY,
   computeTimeBadgeLayout,
   computeValueAtY,
+  inPlotY,
   pinnedPlotY,
   pointInRect,
   snapPrice,
@@ -39,6 +40,11 @@ describe("pinnedPlotY", () => {
   it("pins a valid projection of exactly -1 rather than treating it as missing layout", () => {
     expect(computeScrubDotY(105, 0, 100, 300, 12, 28)).toBe(-1);
     expect(pinnedPlotY(105, 0, 100, 300, 12, 28)).toBe(12);
+  });
+
+  it("has no scrub dot for a price outside the plot", () => {
+    expect([12, 100, 272, 11.6].map((y) => inPlotY(y, 12, 300, 28))).toEqual([12, 100, 272, 11.6]);
+    expect([-40, 11, 273, 500, -1].map((y) => inPlotY(y, 12, 300, 28))).toEqual([-1, -1, -1, -1, -1]);
   });
 
   it("preserves the centered flat range and NaN projection", () => {

@@ -1,7 +1,7 @@
 import { DashPathEffect, Group, Path } from "@shopify/react-native-skia";
 
 import { useDerivedValue } from "react-native-reanimated";
-import { lineTipX, type ChartPadding } from "../draw/line";
+import { lineTipX, livePriceY, type ChartPadding } from "../draw/line";
 import type { ResolvedValueLineConfig } from "../core/resolveConfig";
 import type { MultiEngineState } from "../core/useLiveChartEngine";
 import { usePathBuilder } from "../hooks/usePathBuilder";
@@ -36,9 +36,13 @@ function SeriesValueLineAtIndex({
       const y =
         valRange === 0
           ? padding.top + chartH / 2
-          : padding.top + priceToFraction(v, dMin, dMax, engine.isLog) * chartH;
+          : livePriceY(
+              padding.top + priceToFraction(v, dMin, dMax, engine.isLog) * chartH,
+              padding,
+              h,
+            );
 
-      if (y >= 0) {
+      if (y >= 0 && y <= h) {
         b.moveTo(padding.left, y);
         b.lineTo(lineTipX(engine.timestamp.get(), engine.displayWindow.get(), engine.tipTime?.get() ?? engine.timestamp.get(), engine.canvasWidth.get(), padding), y);
       }

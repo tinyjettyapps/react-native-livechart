@@ -16,6 +16,8 @@ import {
   resolveAutoLeft,
   resolveAutoRight,
   resolvePadding,
+  livePriceY,
+  pinToPlotY,
   seriesPlotClip,
 } from "../../src/draw/line";
 import { BADGE_METRICS_DEFAULTS } from "../../src/constants";
@@ -177,6 +179,27 @@ describe("resolvePadding", () => {
   it("widens left padding when badgeOnLeft is true", () => {
     const r = resolvePadding(undefined, false, false, true);
     expect(r.left).toBe(resolveAutoLeft(true));
+  });
+});
+
+describe("livePriceY", () => {
+  // The plot runs from 10 to 270; 8% of it is 20.8 px.
+  const padding = { top: 10, right: 40, bottom: 30, left: 5 };
+
+  it("leaves a price inside the plot where it is", () => {
+    expect([10, 150, 270].map((y) => livePriceY(y, padding, 300))).toEqual([10, 150, 270]);
+  });
+
+  it("waits at the edge just past the plot", () => {
+    expect(livePriceY(-10, padding, 300)).toBe(10);
+    expect(livePriceY(290, padding, 300)).toBe(270);
+  });
+
+  it("leaves the canvas further out, on the side the price is on", () => {
+    expect(livePriceY(-11, padding, 300)).toBe(-100);
+    expect(livePriceY(291, padding, 300)).toBe(400);
+    expect(pinToPlotY(-100, padding, 300)).toBe(10);
+    expect(pinToPlotY(400, padding, 300)).toBe(270);
   });
 });
 

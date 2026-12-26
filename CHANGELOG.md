@@ -62,6 +62,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A stretched or panned price axis could leave the live dot, its ring, the value line and the
+  badge outside the plot, over the time axis or cut off by the chart's edge. The dot and the
+  line now hide while the live price is out of view, and the badge stays at the plot's edge.
+  The scrub dot hides for a price out of view too, and so do the dots, lines and labels of
+  `LiveChartSeries`.
 - A pinch works when one of its fingers lands on the price axis first, on charts with
   `yAxis={{ scaleGesture: true }}`. The axis used to take the whole touch at once. It now
   takes it when the finger has moved 4 px.

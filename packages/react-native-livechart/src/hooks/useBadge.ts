@@ -20,6 +20,7 @@ import { rightAnchoredYAxisColumnLayout, type YAxisEntry } from "../draw/grid";
 import {
   badgeTailAndCap,
   pillTextLeftX,
+  pinToPlotY,
   type ChartPadding,
 } from "../draw/line";
 import { axisBadgeBounds } from "../math/axisBadgeLayout";
@@ -125,7 +126,12 @@ export function useBadge(
     const dotY =
       valRange === 0
         ? padding.top + chartH / 2
-        : padding.top + priceToFraction(liveVal, dMin, dMax, engine.isLog) * chartH;
+        : // A price outside the plot keeps its tag, at the edge it left by.
+          pinToPlotY(
+            padding.top + priceToFraction(liveVal, dMin, dMax, engine.isLog) * chartH,
+            padding,
+            h,
+          );
 
     const text = formatAxisPrice(liveVal, formatValue, axisUnits);
     const textW = measureFontTextWidth(font, text, textWidthCacheRef.current);

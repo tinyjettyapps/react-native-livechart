@@ -8,7 +8,7 @@ import {
   useSharedValue,
   type SharedValue,
 } from "react-native-reanimated";
-import { lineTipX, type ChartPadding } from "../draw/line";
+import { lineTipX, livePriceY, type ChartPadding } from "../draw/line";
 import type {
   ResolvedDotGlowConfig,
   ResolvedDotRingConfig,
@@ -113,7 +113,11 @@ function SeriesDotAtIndex({
     const valRange = dMax - dMin;
     const v = displays[index] ?? s[index].value;
     if (valRange === 0) return padding.top + chartH / 2;
-    return padding.top + priceToFraction(v, dMin, dMax, engine.isLog) * chartH;
+    return livePriceY(
+      padding.top + priceToFraction(v, dMin, dMax, engine.isLog) * chartH,
+      padding,
+      h,
+    );
   });
 
   const opacity = useDerivedValue(() => {

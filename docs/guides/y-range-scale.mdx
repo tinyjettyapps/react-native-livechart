@@ -43,6 +43,10 @@ canvas size, left-side inset, and right-anchored label column. On single-series
 floating axes it follows the measured label column. Touches below the price
 plot, including candle volume and time labels, are excluded.
 
+Zooming in can move the live price out of view. The dot and the value line then hide, and the
+price badge stays at the edge the price left by, so it can still be read. On `LiveChartSeries`
+a series' dot, value line and label hide together.
+
 Axis touches take priority over scrubbing, time scrolling, pinch zoom, and a
 parent's scrolling. Start those gestures in the plot or time axis as usual.
 Interactive markers and reference-line badges retain their tap/drag priority.

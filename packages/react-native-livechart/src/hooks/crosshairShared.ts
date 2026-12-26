@@ -265,6 +265,18 @@ export function computeScrubDotY(
   return padTop + priceToFraction(value, displayMin, displayMax, isLog) * chartH;
 }
 
+/** `-1` ("no dot") for a scrubbed price a stretched or panned axis left outside the plot. */
+export function inPlotY(
+  y: number,
+  padTop: number,
+  canvasHeight: number,
+  padBottom: number,
+): number {
+  "worklet";
+  // Half a pixel, for a price that rounds onto the edge.
+  return y < padTop - 0.5 || y > canvasHeight - padBottom + 0.5 ? -1 : y;
+}
+
 /**
  * A reference value's canvas Y pinned to the plot: a value off the visible range
  * sits on the nearest plot edge. `-1` when there is no plot height (not laid out,

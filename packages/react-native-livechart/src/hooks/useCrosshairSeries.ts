@@ -21,6 +21,7 @@ import {
 import {
   computeCrosshairOpacity,
   computeScrubDotY,
+  inPlotY,
   computeScrubTime,
   HIDDEN_TOOLTIP,
   resolveScrubHitSlop,
@@ -153,14 +154,19 @@ export function useCrosshairSeries(
   // Y pixel of the scrub intersection (leading-series value) — used by the
   // selection dot. -1 when there's no value to mark.
   const scrubDotY = useDerivedValue(() =>
-    computeScrubDotY(
-      scrubValue.get(),
-      engine.displayMin.get(),
-      engine.displayMax.get(),
-      engine.canvasHeight.get(),
+    inPlotY(
+      computeScrubDotY(
+        scrubValue.get(),
+        engine.displayMin.get(),
+        engine.displayMax.get(),
+        engine.canvasHeight.get(),
+        padding.top,
+        padding.bottom,
+        engine.isLog,
+      ),
       padding.top,
+      engine.canvasHeight.get(),
       padding.bottom,
-      engine.isLog,
     ),
   );
 

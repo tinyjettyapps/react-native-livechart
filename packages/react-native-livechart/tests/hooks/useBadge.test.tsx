@@ -65,6 +65,52 @@ describe("useBadge", () => {
     expect(result.current.value.text).toBe("");
   });
 
+  it("keeps the badge at the plot's edge for a price outside it", async () => {
+    const textY = async (value: number) => {
+      const engine = makeEngine(400, 300);
+      engine.displayValue.value = value;
+      const { result } = await renderHook(() =>
+        useBadge(engine, DEFAULT_PADDING, palette, (v) => v.toFixed(2), font),
+      );
+      expect(result.current.value.text).toBe(value.toFixed(2));
+      return result.current.value.textY;
+    };
+    expect(await textY(400)).toBe(await textY(100));
+    expect(await textY(-400)).toBe(await textY(0));
+    expect(await textY(100)).toBeCloseTo(DEFAULT_PADDING.top + 3.6);
+  });
+
+  it("clears the axis label under a badge held at the edge", async () => {
+    const alphas = async (dotY: number) => {
+      const entries = {
+        value: [
+          { y: DEFAULT_PADDING.top, label: "top", alpha: 1 },
+          { y: 150, label: "middle", alpha: 1 },
+          { y: 300 - DEFAULT_PADDING.bottom, label: "bottom", alpha: 1 },
+        ],
+      };
+      const shared = withSharedValueAccessors({ entries, dotY: { value: dotY } });
+      const screen = await render(
+        <YAxisOverlay
+          entries={shared.entries as unknown as SharedValue<YAxisEntry[]>}
+          engine={makeEngine(400, 300)}
+          padding={DEFAULT_PADDING}
+          palette={palette}
+          font={font}
+          badgeCenterY={shared.dotY as unknown as SharedValue<number>}
+          badgeFontSize={12}
+        />,
+      );
+      return ["top", "middle", "bottom"].map(
+        (label) =>
+          getAllByHostType(screen, View).find((view) => view.props.text?.value === label)?.parent
+            ?.props.opacity?.value,
+      );
+    };
+    expect(await alphas(-100)).toEqual([0, 1, 1]);
+    expect(await alphas(400)).toEqual([1, 1, 0]);
+  });
+
   it("builds badge with tail for default variant", async () => {
     const { result } = await renderHook(() =>
       useBadge(

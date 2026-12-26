@@ -65,6 +65,20 @@ describe("useLiveDot", () => {
     expect(result.current.dotY.value).toBeGreaterThan(0);
   });
 
+  it("takes the dot off the canvas when a stretched axis leaves the price outside the plot", async () => {
+    const y = async (displayValue: number) => {
+      const { result } = await renderHook(() =>
+        useLiveDot(engine({ displayValue, displayMin: 0, displayMax: 10 }), DEFAULT_PADDING),
+      );
+      return result.current.dotY.value;
+    };
+    expect(await y(20)).toBe(-100);
+    expect(await y(-20)).toBe(200);
+    // An eased range trails a new high for a moment: the dot waits at the edge.
+    expect(await y(10.5)).toBe(DEFAULT_PADDING.top);
+    expect(await y(-0.5)).toBe(100 - DEFAULT_PADDING.bottom);
+  });
+
   it("tracks the edge value when followViewEdge is set", async () => {
     const edgeValue = { value: 9 } as unknown as SharedValue<number>;
     const { result } = await renderHook(() =>

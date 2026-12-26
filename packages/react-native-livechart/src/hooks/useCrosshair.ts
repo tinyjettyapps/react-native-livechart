@@ -39,6 +39,7 @@ import {
   computeLatestPointX,
   computeLineGapTooltipLayout,
   computeScrubDotY,
+  inPlotY,
   computeScrubTime,
   computeTimeBadgeLayout,
   computeValueAtY,
@@ -579,7 +580,9 @@ export function useCrosshair(
       scrubGap.set(snapshot.gap);
       scrubValue.set(snapshot.value);
       crosshairOpacity.set(snapshot.opacity);
-      scrubDotY.set(snapshot.dotY);
+      scrubDotY.set(
+        inPlotY(snapshot.dotY, padding.top, engine.canvasHeight.get(), padding.bottom),
+      );
       tooltipLayout.set(snapshot.layout);
       if (readoutsSV) scrubIndicators.set(snapshot.indicators);
     },

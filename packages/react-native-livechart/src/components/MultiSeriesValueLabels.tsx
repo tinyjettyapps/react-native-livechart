@@ -5,7 +5,7 @@ import {
 } from "@shopify/react-native-skia";
 import { useDerivedValue } from "react-native-reanimated";
 
-import { lineTipX, type ChartPadding } from "../draw/line";
+import { lineTipX, livePriceY, type ChartPadding } from "../draw/line";
 import type { MultiEngineState } from "../core/useLiveChartEngine";
 import { priceToFraction } from "../math/priceScale";
 
@@ -46,7 +46,11 @@ function SeriesValueLabelAtIndex({
     const y =
       valRange === 0
         ? padding.top + chartH / 2
-        : padding.top + priceToFraction(v, dMin, dMax, engine.isLog) * chartH;
+        : livePriceY(
+            padding.top + priceToFraction(v, dMin, dMax, engine.isLog) * chartH,
+            padding,
+            h,
+          );
 
     const fm = font.getMetrics();
     return y - (fm.ascent + fm.descent) / 2;

@@ -218,7 +218,8 @@ export function useDegen(
         if (ok) {
           const cw = engine.canvasWidth.get();
           const ch = engine.canvasHeight.get();
-          if (cw >= 1 && ch >= 1) {
+          // No burst for a price that is off the plot.
+          if (cw >= 1 && ch >= 1 && dotY.get() >= 0 && dotY.get() <= ch) {
             const isUp = m === "up";
             writeRot.set(
               spawnBurst(buf, {
