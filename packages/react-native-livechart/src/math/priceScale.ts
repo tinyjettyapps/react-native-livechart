@@ -55,26 +55,28 @@ export function scaleRange(
   ];
 }
 
-/**
- * Slide a range just far enough to show `price` at least `margin` (a share of the
- * range's height) from either end. Its height stays the same.
- */
-export function slideToShow(
+/** Move a range down by `slide`, a share of its height. Its height stays the same. */
+export function slideRange(
   min: number,
   max: number,
-  price: number,
-  margin: number,
+  slide: number,
   isLog = false,
 ): [number, number] {
   "worklet";
-  const at = priceToFraction(price, min, max, isLog);
-  const slide = at < margin ? at - margin : at > 1 - margin ? at - 1 + margin : 0;
-  // NaN as well as zero.
-  if (!slide) return [min, max];
+  if (slide === 0) return [min, max];
   return [
     fractionToPrice(1 + slide, min, max, isLog),
     fractionToPrice(slide, min, max, isLog),
   ];
+}
+
+/**
+ * The slide nearest to `slide` that keeps a price at least `margin` from either end.
+ * `at` is where the price sits without one (see {@link priceToFraction}).
+ */
+export function slideToShow(at: number, slide: number, margin: number): number {
+  "worklet";
+  return Math.min(Math.max(slide, at - 1 + margin), at - margin);
 }
 
 /** Keep a positive range at least `minRange` wide and at most `maxValue` high. */

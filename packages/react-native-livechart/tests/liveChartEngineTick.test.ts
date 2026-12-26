@@ -1530,6 +1530,32 @@ describe("tickLiveChartEngineFrame — snap (one-shot settle)", () => {
         inView(zoomed({ targetValue: 500, mode: "candle", points: [], candles, viewEnd: 965 }), 60);
       });
 
+      it("holds still while the live price moves about, and keeps it in view on a long climb", () => {
+        const points = [{ time: 990, value: 40 }, { time: 995, value: 60 }];
+        const state = zoomed({ targetValue: 58, points, snap: false });
+        let price = 58;
+        const run = (frames: number, move: (frame: number) => number) => {
+          let moved = 0;
+          for (let i = 0; i < frames; i++) {
+            const { displayMin, displayMax } = state;
+            price = move(i);
+            tickLiveChartEngineFrame(
+              state, scaleInput({ yRangeScale: 0.25, points, targetValue: price }),
+            );
+            inView(state, state.displayValue);
+            if (state.displayMin !== displayMin || state.displayMax !== displayMax) moved++;
+          }
+          return moved;
+        };
+        run(200, () => 58);
+        const wave = (i: number) => 57.5 + 1.5 * Math.sin(i / 10);
+        // Nearing the top moves it once, for a few frames. Then there is room.
+        expect(run(200, wave)).toBeLessThan(30);
+        expect(run(200, wave)).toBe(0);
+        const start = price;
+        expect(run(400, (i) => start - (start - 41) * (i / 400))).toBeLessThan(400);
+      });
+
       it("never leaves what is drawn for a price that is not", () => {
         // The last point before the window is far below everything in it.
         const state = zoomed({

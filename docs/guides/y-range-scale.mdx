@@ -102,9 +102,10 @@ require an overlay or a mirrored plot rectangle.
 ## Behavior
 
 - Zooming in on `LiveChart` keeps the newest visible price in view: once the zoomed range would
-  leave it out, the range slides just far enough to show it. That is the live price while the
-  chart follows live, and the last price on screen while it is scrolled back. `LiveChartSeries`
-  has a newest price per line and always zooms around the midpoint.
+  leave it out, the range slides to show it, and then holds still until the price nears an end
+  again. That is the live price while the chart follows live, and the last price on screen while
+  it is scrolled back. `LiveChartSeries` has a newest price per line and always zooms around the
+  midpoint.
 - The multiplier is applied after the normal margin and minimum-range fit, so auto-fit continues
   tracking the visible data while scaled.
 - On `LiveChartSeries`, the multiplier applies to the shared range after hidden series are excluded.

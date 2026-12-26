@@ -17,7 +17,14 @@ import { lerp } from "../math/lerp";
 import { rangeAnimationSpeed } from "../math/rangeAnimation";
 import { thresholdRangeMinMax } from "../math/threshold";
 import { previousCandleCloseAtTime } from "../math/candleGaps";
-import { boundLogRange, easeLogBound, fitLogRange, slideToShow } from "../math/priceScale";
+import {
+  boundLogRange,
+  easeLogBound,
+  fitLogRange,
+  priceToFraction,
+  slideRange,
+  slideToShow,
+} from "../math/priceScale";
 
 /** Scratch for the threshold range fold — only alive within one tick call. */
 const THRESHOLD_RANGE_SCRATCH: [number, number] = [0, 0];
@@ -73,6 +80,10 @@ export interface EngineTickMutable {
   adjustedViewRangeMax?: number;
   /** Previous frame's yRangeScale — detects an in-flight scale drag. */
   lastYRangeScale?: number;
+  /** How far a zoomed-in range sits from the middle of the fit, to show the newest price. */
+  zoomSlide?: number;
+  /** Where {@link zoomSlide} is easing to. */
+  zoomSlideTarget?: number;
   /** Canvas width observed by the previous measured tick. */
   lastCanvasWidth?: number;
   /** Canvas height observed by the previous measured tick. */
@@ -197,6 +208,9 @@ export interface EngineTickInput {
   candleGapBridgeUnavailable?: boolean;
   candleGapBridgeUnknown?: boolean;
 }
+
+/** Where a zoomed-in range puts a price that neared an end: this share of its height away. */
+const ZOOM_SLIDE_ROOM = 0.25;
 
 const SUBPIXEL_SETTLE_THRESHOLD = 0.5;
 
@@ -672,13 +686,35 @@ export function tickLiveChartEngineFrame(
         }
       }
     }
-    if (yScale < 1) {
-      [tMin, tMax] = slideToShow(tMin, tMax, newest, isExaggerate ? 0.005 : 0.08, isLogFit);
-    }
     // Snap only while the scale is actively moving, so the drag tracks the
     // finger but a parked scale (and the reset back to 1) keeps the eased fit.
     const yScaleDragging = yScale !== 1 && yScale !== state.lastYRangeScale;
     state.lastYRangeScale = yScale;
+
+    if (yScale < 1) {
+      const at = priceToFraction(newest, tMin, tMax, isLogFit);
+      const margin = isExaggerate ? 0.005 : 0.08;
+      let slide = state.zoomSlide ?? 0;
+      if (snap || yScaleDragging || scrolledBack) {
+        slide = slideToShow(at, 0, margin);
+        state.zoomSlideTarget = slide;
+      } else {
+        // Following every tick would redo the whole chart each time. Hold still until
+        // the price nears an end, then give it room.
+        if (slideToShow(at, slide, margin / 2) !== slide) {
+          state.zoomSlideTarget = slideToShow(at, 0, ZOOM_SLIDE_ROOM);
+        }
+        slide = lerpAndSettle(
+          slide, state.zoomSlideTarget ?? slide, speed, input.dt, 1 / input.canvasHeight,
+        );
+        slide = slideToShow(at, slide, margin / 4);
+      }
+      [tMin, tMax] = slideRange(tMin, tMax, slide, isLogFit);
+      state.zoomSlide = slide;
+    } else if (state.zoomSlide) {
+      state.zoomSlide = 0;
+      state.zoomSlideTarget = 0;
+    }
 
     if (input.nonNegative && tMin < 0) tMin = 0;
     const maxV = input.maxValue;

@@ -69,7 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The live dot of a line chart with a `viewport` kept vanishing while the
   chart followed live, whenever the newest price was a moment ahead of the chart's clock.
 - Zooming in on the prices of `LiveChart` could leave the newest price outside the plot. The
-  zoomed range now slides just far enough to keep it in view.
+  zoomed range now slides to keep it in view.
 - A stretched or panned price axis could leave the live dot, its ring, the value line and the
   badge outside the plot, over the time axis or cut off by the chart's edge. The dot and the
   line now hide while the live price is out of view, and the badge stays at the plot's edge.
