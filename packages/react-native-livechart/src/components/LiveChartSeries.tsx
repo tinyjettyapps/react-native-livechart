@@ -749,6 +749,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
   // long-press guard) makes "the scroll already won" a hard fact; `scrubActive`
   // (written by the crosshair, read by the scroll pan) is the mirror image.
   const scrollActive = useSharedValue(false);
+  const fingersOnChart = useSharedValue(0);
   const axisScaleActive = useSharedValue(false);
   // The tooltip shares the crosshair/path cutoff, including historical edges.
   const tooltipMaxTime = useDerivedValue(
@@ -850,6 +851,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     clampOnOverscrollChange: viewportCfg === null,
     fling: timeScrollFling,
     scrollActive,
+    fingers: fingersOnChart,
     // Once a scrub is engaged the chart is locked: scrolling goes inert so the
     // finger only moves the price indicator across a fixed window.
     scrubActive: crosshairGestureActive,
@@ -859,9 +861,9 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     },
   });
 
-  const fingersOnChart = useSharedValue(0);
   const pinchZoomGesture = usePinchZoom({
-    fingers: yAxisCfg?.scaleGesture ? fingersOnChart : undefined,
+    fingers: yAxisCfg?.scaleGesture || timeScrollEnabled ? fingersOnChart : undefined,
+    scrollActive,
     // Where the engine eases the shared window, a pinch here writes the drawn one too.
     engine: viewportCfg?.windowSmoothing
       ? { ...navigation, displayWindow: navigation.navigationWindow, navigationWindow: undefined }

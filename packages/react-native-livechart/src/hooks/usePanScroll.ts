@@ -92,6 +92,13 @@ export interface UsePanScrollOptions {
    */
   scrollActive?: SharedValue<boolean>;
   /**
+   * Fingers on the chart, counted by the pinch. With two down nothing scrolls, though
+   * the recognizer may run on with one of them (iOS) or start again (web): it would
+   * pull a live chart back before the pinch is recognized. A pinch that has started
+   * clears `scrollActive`, which ends the scroll for this touch.
+   */
+  fingers?: SharedValue<number>;
+  /**
    * True while the scrub crosshair owns the touch. Scrolling is inert while set,
    * so an engaged scrub locks the chart in place and the finger only moves the
    * price indicator. Cleared when the finger lifts (the scrub pan's finalize).
@@ -161,6 +168,7 @@ export function isNearLive(
 /**
  * Follow live again if the window was let go near it. Otherwise it would stay just
  * short, where it looks live but shows no live price and falls ever further behind.
+ * Returns whether it follows, or is on its way.
  */
 export function resumeLiveIfNear(
   viewEnd: SharedValue<number | null>,
@@ -169,12 +177,11 @@ export function resumeLiveIfNear(
   chartW: number,
   overscroll: number = 0,
   isReturning = false,
-): void {
+): boolean {
   "worklet";
   const end = viewEnd.get();
-  if (end === null || !isNearLive(end, liveEdge, windowSecs, chartW, overscroll, isReturning)) {
-    return;
-  }
+  if (end === null) return true;
+  if (!isNearLive(end, liveEdge, windowSecs, chartW, overscroll, isReturning)) return false;
   viewEnd.set(
     withTiming(liveEdge, { duration: RESUME_LIVE_MS }, (finished) => {
       "worklet";
@@ -182,6 +189,7 @@ export function resumeLiveIfNear(
       if (finished) viewEnd.set(null);
     }),
   );
+  return true;
 }
 
 /**
@@ -369,6 +377,7 @@ export function usePanScroll({
   mode = "holdToScrub",
   onScrollStart,
   scrollActive,
+  fingers,
   scrubActive,
   overscroll = 0,
   fling = true,
@@ -414,13 +423,15 @@ export function usePanScroll({
   // mid-drag, and native activation beats a parent ScrollView's own slop the
   // same way the horizontal offset does.
   const [priceArmed, setPriceArmed] = useState(priceActivation === "always");
+  // Without a price pan there is nothing to arm, so a pinch must not run the check.
+  const armingWindow = priceActivation === null ? undefined : viewWindow;
   useAnimatedReaction(
     () =>
       priceActivation !== null &&
       isPriceScrollArmed(
         priceActivation,
         yRangeScale?.get() ?? 1,
-        viewWindow?.get() ?? null,
+        armingWindow?.get() ?? null,
         (viewRangeGestureOwned?.get() ?? false) && (viewRange?.get() ?? null) !== null,
       ),
     /* istanbul ignore next -- UI-thread reaction; the pure predicate is unit-tested */
@@ -462,6 +473,8 @@ export function usePanScroll({
       /* istanbul ignore next -- gesture worklet runs on the UI thread, not in Jest */
       () => {
         "worklet";
+        // Ahead of the stop below, which would strand a live chart on its way back.
+        if ((fingers?.get() ?? 0) > 1) return;
         wakeEngine?.();
         // Stop an in-flight fling FIRST. `withDecay` keeps writing `viewEnd` after
         // the finger lifts, and `Gesture.Race` declares no relation between the two
@@ -485,7 +498,8 @@ export function usePanScroll({
       /* istanbul ignore next -- gesture worklet runs on the UI thread, not in Jest */
       (e: { changeX: number; changeY: number; translationY: number }) => {
         "worklet";
-        if (scrubActive?.get()) return;
+        if (scrubActive?.get() || scrollActive?.get() === false) return;
+        if ((fingers?.get() ?? 0) > 1) return;
         // Vertical travel engages the price pan at any point of the drag, so a
         // drag that starts horizontal and turns diagonal moves both axes while
         // a purely horizontal scroll keeps the Y auto-fit.
@@ -529,9 +543,9 @@ export function usePanScroll({
 
     const onEnd =
       /* istanbul ignore next -- gesture worklet runs on the UI thread, not in Jest */
-      (e: { velocityX: number; translationX: number }) => {
+      (e: { velocityX: number; translationX: number }, isLifted: boolean) => {
         "worklet";
-        if (scrubActive?.get()) return;
+        if (scrubActive?.get() || scrollActive?.get() === false) return;
         if (viewEnd.get() == null) return;
         const win = displayWindow.get();
         const chartW = canvasWidth.get() - padLeft - padRight;
@@ -544,7 +558,8 @@ export function usePanScroll({
         // `fling: false` → zero velocity: the decay resolves immediately where
         // the finger lifted, and the completion callback below still re-attaches
         // to live when the release lands inside the snap zone.
-        const velocity = fling ? flingVelocity(e.velocityX, chartW, win) : 0;
+        // A second finger ends the scroll too, and must not throw the chart away from it.
+        const velocity = fling && isLifted ? flingVelocity(e.velocityX, chartW, win) : 0;
         const isReturning = e.translationX < 0;
         cancelAnimation(viewEnd);
         viewEnd.set(
@@ -653,6 +668,7 @@ export function usePanScroll({
     isLog,
     displayWindow,
     enabled,
+    fingers,
     fitMax,
     fitMin,
     fling,
@@ -677,8 +693,6 @@ export function usePanScroll({
     viewEnd,
     viewRange,
     viewRangeGestureOwned,
-    viewWindow,
     wakeEngine,
-    yRangeScale,
   ]);
 }

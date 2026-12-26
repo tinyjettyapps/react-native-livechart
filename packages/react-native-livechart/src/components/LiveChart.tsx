@@ -1114,8 +1114,10 @@ function useAxisAutoHide({
   const fadeOutMs = resolved?.fadeOutMs ?? 250;
   const hideAfterMs = resolved?.hideAfterMs ?? 3000;
   const opacity = useSharedValue(resolved ? idleOpacity : 1);
-  const { viewEnd, viewWindow } = engine;
   const enabled = resolved !== null;
+  // Off, it watches nothing: these change on every frame of a scroll or pinch.
+  const viewEnd = enabled ? engine.viewEnd : null;
+  const viewWindow = enabled ? engine.viewWindow : null;
   const last = useRef({ enabled, idleOpacity });
   useEffect(() => {
     if (
@@ -1131,8 +1133,8 @@ function useAxisAutoHide({
   useAnimatedReaction(
     () => ({
       gesture: scrollActive.value || scrubActive.value || scaleActive.value,
-      viewEnd: viewEnd.value,
-      viewWindow: viewWindow.value,
+      viewEnd: viewEnd?.value,
+      viewWindow: viewWindow?.value,
     }),
     (current, previous) => {
       if (!enabled || previous === null) return;
@@ -2341,6 +2343,7 @@ function useLiveChartController({
   // long-press guard) makes "the scroll already won" a hard fact; `scrubActive`
   // (written by the crosshair, read by the scroll pan) is the mirror image.
   const scrollActive = useSharedValue(false);
+  const fingersOnChart = useSharedValue(0);
   const axisScaleActive = useSharedValue(false);
 
   const crosshairSettings = resolveCrosshairControllerSettings({
@@ -2464,6 +2467,7 @@ function useLiveChartController({
     overscroll: timeScrollOverscroll,
     fling: timeScrollFling,
     scrollActive,
+    fingers: fingersOnChart,
     // Once a scrub is engaged the chart is locked: scrolling goes inert so the
     // finger only moves the price indicator across a fixed window. A latched
     // crosshair has no finger on it, so it must not hold the lock: the chart
@@ -2476,10 +2480,9 @@ function useLiveChartController({
     yRangeScale: effectiveYRangeScale,
   });
 
-  // Pinch-to-zoom the visible window (two-finger). Anchors at the focal point and
-  // writes viewWindow + viewEnd; composes via Simultaneous (it's two-finger, so
+  // Pinch-to-zoom the visible window (two-finger). Writes viewWindow, and viewEnd when
+  // scrolled back; composes via Simultaneous (it's two-finger, so
   // disjoint from the one-finger pan/scrub). See `zoom`.
-  const fingersOnChart = useSharedValue(0);
   const pinchZoomGesture = usePinchZoom({
     engine,
     padding: effectivePadding,
@@ -2490,7 +2493,8 @@ function useLiveChartController({
     maxTimeWindow: zoomCfg?.maxTimeWindow,
     overscroll: timeScrollOverscroll,
     onZoomStart: clearCrosshair,
-    fingers: yAxisCfg?.scaleGesture ? fingersOnChart : undefined,
+    fingers: yAxisCfg?.scaleGesture || timeScrollEnabled ? fingersOnChart : undefined,
+    scrollActive,
   });
 
   // Floating reset-view button: visibility and placement on the UI thread, a

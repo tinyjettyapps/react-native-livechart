@@ -125,10 +125,20 @@ Default `0` (hard stops).
 ## Pinch-to-zoom (`zoom`)
 
 Enable `zoom` for **two-finger pinch-to-zoom** of the visible window. Pinch out to zoom in (a
-narrower window), pinch in to zoom out — anchored at the **focal point** between your fingers, so
-the time under your fingers stays put. It composes with `timeScroll`: zoom level and scroll position
+narrower window), pinch in to zoom out. It composes with `timeScroll`: zoom level and scroll position
 are independent, and you can pan a zoomed-in window. Pinch is two-finger, so it never competes with
 the one-finger pan / scrub.
+
+What stays in place depends on where the chart is:
+
+- **Following live**, it keeps following. The newest price stays where it is at the right, prices keep
+  arriving, and the pinch changes how far back you see. Only the distance between the fingers counts:
+  sliding both of them sideways does not scroll. To look back, drag with one finger.
+- **Scrolled back**, it zooms around the **focal point** between your fingers, so the time under them
+  stays put. Zoom out until "now" comes into view and the chart follows live again.
+
+A first finger that drags a few pixels before the second one lands (up to 16 px) still counts as
+following live. With two fingers down, or once a pinch has started, that drag is over.
 
 ```tsx
 <LiveChart data={data} value={value} timeScroll zoom />
@@ -147,7 +157,7 @@ The Y-range auto-fits the visible window as you zoom, and candle bars re-flow to
 
 Both chart components expose a `resetZoom()` method through a
 [`LiveChartHandle`](/api-reference/types#imperative-handle). Call it from any outside event to
-clear the focal-anchored pinch window and return to the configured `timeWindow` at the live edge:
+clear the pinched window and return to the configured `timeWindow` at the live edge:
 
 ```tsx
 import { useRef } from "react";
@@ -168,10 +178,9 @@ const chartRef = useRef<LiveChartHandle>(null);
 />
 ```
 
-The same handle works on `LiveChartSeries`. Resetting clears both state values changed by a
-focal pinch: the overridden window width and its shifted right edge. That means the chart resumes
-following live data instead of staying parked at the pinch anchor while its width returns to
-normal. Calling it again is a safe no-op. A paused chart remains paused, and the displayed width
+The same handle works on `LiveChartSeries`. Resetting clears both state values a pinch can
+change: the overridden window width and, on a scrolled-back chart, its shifted right edge. That
+means the chart resumes following live data while its width returns to normal. Calling it again is a safe no-op. A paused chart remains paused, and the displayed width
 uses the chart's normal `smoothing` as it settles back to `timeWindow`.
 
 The example app's **Time scroll** screen includes a **Reset zoom** button and a live visible-window

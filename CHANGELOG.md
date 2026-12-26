@@ -68,6 +68,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A chart that follows live keeps following while it is pinched, on `LiveChart` and
+  `LiveChartSeries`: the newest price stays in place and the pinch changes how far back you see.
+  Zooming in used to stop at the time under the fingers and leave live. A scrolled-back chart still
+  zooms around the fingers.
 - `isFrameLoopActive` set to `false` now stops the drawing too. New prices, and scrolling or
   scrubbing a linked chart, used to redraw a stopped chart. After a stop of a second or more the
   chart goes straight to the current price instead of easing to it.
@@ -92,6 +96,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Jest and browsers don't show.
 - A scrub tooltip too wide for either side of the crosshair stays inside the plot instead
   of running off its left edge.
+- A second finger landing during a scroll no longer throws the chart into the past, and a third
+  finger no longer makes a pinched chart jump.
 - After the visible time changed, a time label near the right edge could keep fading, and the
   chart redrawing every frame, for several seconds.
 - A chart scrolled back and then let go a hair before the live edge stayed in the past, with

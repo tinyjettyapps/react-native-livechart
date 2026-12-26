@@ -2825,7 +2825,7 @@ export interface LiveChartHandle {
   /**
    * Reset built-in pinch/time-window zoom to the configured `timeWindow`
    * (or LiveChartSeries historyStartTime span) and
-   * clear the focal-point offset so the chart follows the live edge again.
+   * follow the live edge again.
    * On LiveChart with viewport, clears the supplied end/window shared values.
    * Safe to call when already reset. A paused chart remains paused.
    *
@@ -3346,7 +3346,8 @@ export interface LiveChartCoreProps {
   returnToLive?: boolean | ReturnToLiveConfig;
   /**
    * Pinch-to-zoom the visible time window. Two-finger pinch in/out narrows or
-   * widens the window, anchored at the focal point between your fingers. Composes
+   * widens the window. A chart that follows live keeps following, with the newest
+   * price in place; a scrolled-back one zooms around the point between your fingers. Composes
    * with `timeScroll` (zoom level and scroll position are independent). Seed extra
    * history in `data` / `candles` to have room to zoom out into.
    *

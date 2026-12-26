@@ -128,6 +128,7 @@ function LinkedCharts({ assets }) {
   factor, so it means the same to every chart. Leave `priceScroll` off for the same reason.
 - Pass one `insets.right`. Automatic gutters differ with the length of the prices, and then
   one time is not at one place on every chart.
+- Charts that follow live all keep following while one of them is pinched.
 - `windowSmoothing: false` keeps the other charts level with the fingers during a pinch. Each
   chart smooths its own width, so without it they trail.
 - A reset button on any chart resets all of them. `returnToLive={false}` makes them return

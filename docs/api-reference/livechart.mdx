@@ -475,7 +475,8 @@ not expand the automatic Y range. See [Hiding off-screen pills](/guides/referenc
 
 <ParamField body="zoom" type="boolean | ZoomConfig" default="false">
   Pinch-to-zoom the visible time window. Two-finger pinch in/out narrows or
-  widens the window, anchored at the focal point between your fingers. Composes
+  widens the window. A chart that follows live keeps following; a scrolled-back one
+  zooms around the focal point between your fingers. Composes
   with `timeScroll` (zoom level and scroll position are independent). `true` uses
   sensible default bounds; pass a [`ZoomConfig`](/api-reference/types#config-objects)
   to set `minTimeWindow` / `maxTimeWindow`. **@experimental.** See
@@ -559,7 +560,7 @@ not expand the automatic Y range. See [Hiding off-screen pills](/guides/referenc
 
 Attach a `ref` typed as [`LiveChartHandle`](/api-reference/types#imperative-handle) and call
 `ref.current?.resetZoom()` from a button or any other outside event. It returns the visible width
-to `timeWindow`, clears the focal-point offset, and resumes following the live edge. The reset is
+to `timeWindow` and resumes following the live edge. The reset is
 scheduled on the UI thread and is safe when the chart is already reset. A paused chart remains
 paused. See [Time-scroll → Reset zoom from a button](/guides/time-scroll#reset-zoom-from-a-button).
 

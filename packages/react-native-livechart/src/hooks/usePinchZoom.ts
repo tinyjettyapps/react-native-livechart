@@ -81,6 +81,8 @@ export interface UsePinchZoomOptions {
   overscroll?: number;
   /** Kept at the number of fingers on the chart, for a gesture that sees only its own. */
   fingers?: SharedValue<number>;
+  /** Cleared when a pinch starts: it takes the chart from a scroll (see {@link usePanScroll}). */
+  scrollActive?: SharedValue<boolean>;
 }
 
 /** Clamp a window width to `[minWin, maxWin]`. */
@@ -151,15 +153,18 @@ export function zoomViewEnd(
 }
 
 /**
- * Pinch-to-zoom the visible time window, anchored at the focal point between the
- * two fingers (the time under your fingers stays put). Writes `engine.viewWindow`
- * (the window width) and `engine.viewEnd` (the right edge, so the focal anchor
- * holds) — the symmetric counterpart of {@link usePanScroll}, which only moves the
- * right edge. Pinch is two-finger, so it composes with the one-finger pan/scrub
- * via `Gesture.Simultaneous`.
+ * Pinch-to-zoom the visible time window. Pinch is two-finger, so it composes with
+ * the one-finger pan/scrub via `Gesture.Simultaneous`.
  *
- * Reaching the live edge resumes following (`viewEnd → null`); the zoom level
- * (`viewWindow`) is independent of scroll position and persists.
+ * A chart that follows live keeps following: the pinch only writes the window width
+ * (`engine.viewWindow`), so the newest price stays where it is and the fingers decide
+ * how far back the chart reaches. Where they are, and whether they slide, is ignored.
+ *
+ * A chart that is scrolled back zooms around the focal point between the two fingers
+ * (the time under your fingers stays put), which moves the right edge
+ * (`engine.viewEnd`) too. Reaching the live edge resumes following (`viewEnd → null`).
+ *
+ * The zoom level is independent of scroll position and persists.
  */
 export function usePinchZoom({
   engine,
@@ -173,6 +178,7 @@ export function usePinchZoom({
   onZoomStart,
   overscroll = 0,
   fingers,
+  scrollActive,
 }: UsePinchZoomOptions): ReturnType<typeof Gesture.Pinch> {
   const { viewWindow, viewEnd, liveEdge, displayWindow, navigationWindow, canvasWidth } = engine;
   const padLeft = padding.left;
@@ -182,6 +188,9 @@ export function usePinchZoom({
   // origin (no compounding drift while pinching).
   const startWindow = useSharedValue(timeWindow);
   const startViewEnd = useSharedValue(0);
+  const startScale = useSharedValue(1);
+  const pointers = useSharedValue(2);
+  const isLive = useSharedValue(true);
 
   const wakeEngine = engine.wake;
 
@@ -193,9 +202,17 @@ export function usePinchZoom({
         wakeEngine?.();
         cancelAnimation(viewEnd);
         cancelAnimation(viewWindow);
+        scrollActive?.set(false);
         const edge = liveEdge.get();
-        startWindow.set(navigationWindow ? viewWindow.get() ?? navigationWindow.get() : displayWindow.get());
+        const win = navigationWindow ? viewWindow.get() ?? navigationWindow.get() : displayWindow.get();
+        startWindow.set(win);
         startViewEnd.set(viewEnd.get() ?? edge);
+        startScale.set(1);
+        pointers.set(2);
+        // The first finger often drags a little before the second one lands.
+        isLive.set(
+          resumeLiveIfNear(viewEnd, edge, win, canvasWidth.get() - padLeft - padRight, overscroll),
+        );
         onZoomStart?.();
       };
 
@@ -208,10 +225,18 @@ export function usePinchZoom({
         // change event computed from that jumped focal throws the window
         // sideways (and can even snap it back to following live). Ignore
         // change events once fewer than two pointers remain.
+        const isSameFingers = e.numberOfPointers === pointers.get();
+        pointers.set(e.numberOfPointers);
         if (e.numberOfPointers < 2) return;
         const chartW = canvasWidth.get() - padLeft - padRight;
         if (chartW <= 0 || e.scale <= 0) return;
         const edge = liveEdge.get();
+        // A finger more or less moves the focal point too: carry on from what is shown.
+        if (!isSameFingers) {
+          startWindow.set(viewWindow.get() ?? startWindow.get());
+          startViewEnd.set(viewEnd.get() ?? edge);
+          startScale.set(e.scale);
+        }
         const sWin = startWindow.get();
         const sEnd = startViewEnd.get();
         const span = edge - minTime.get();
@@ -223,7 +248,12 @@ export function usePinchZoom({
           fullHistoryWindow?.get(),
         );
         // Pinch out (scale > 1) ⇒ narrower window ⇒ zoom in.
-        const newWin = clampWindow(sWin / e.scale, minWin, maxWin);
+        const newWin = clampWindow((sWin * startScale.get()) / e.scale, minWin, maxWin);
+        viewWindow.set(newWin);
+        // The multi-series frame publishes both viewport edges and widths together.
+        // The single-series engine uses this write to bypass its window easing.
+        if (!navigationWindow) displayWindow.set(newWin);
+        if (isLive.get()) return;
         // Time under the fingers, mapped through the START window so the anchor
         // doesn't compound; the right edge then keeps it under the (live) focal.
         const focalT = focalTime(e.focalX, padLeft, chartW, sEnd - sWin, sWin);
@@ -232,10 +262,6 @@ export function usePinchZoom({
         if (newEnd < lo) newEnd = lo;
         const hi = overscroll > 0 ? panUpperBound(newWin, edge, overscroll) : edge;
         if (newEnd > hi) newEnd = hi;
-        viewWindow.set(newWin);
-        // The multi-series frame publishes both viewport edges and widths together.
-        // The single-series engine uses this write to bypass its window easing.
-        if (!navigationWindow) displayWindow.set(newWin);
         // Unlike the pan (see nextViewEnd), snapping to `null` mid-gesture is safe
         // here: the pinch maps cumulative scale/focal from a gesture-START snapshot
         // (`startViewEnd`), not per-frame deltas, so a snap can't re-anchor it.
@@ -288,6 +314,7 @@ export function usePinchZoom({
     enabled,
     fingers,
     fullHistoryWindow,
+    isLive,
     liveEdge,
     maxTimeWindow,
     minTime,
@@ -296,6 +323,9 @@ export function usePinchZoom({
     overscroll,
     padLeft,
     padRight,
+    pointers,
+    scrollActive,
+    startScale,
     startViewEnd,
     startWindow,
     timeWindow,
