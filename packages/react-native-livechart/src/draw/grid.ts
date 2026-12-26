@@ -5,6 +5,13 @@ import { lerp } from "../math/lerp";
 import type { GridMetrics } from "../types";
 import { fractionToPrice, priceToFraction } from "../math/priceScale";
 
+/**
+ * A label this close to its opacity takes it. Too little to see, and more than a pixel
+ * of travel changes near the plot's edge: easing after each would redraw a chart whose
+ * range keeps moving in every frame.
+ */
+const LANDED_ALPHA = 0.06;
+
 export interface YAxisEntry {
   y: number;
   label: string;
@@ -370,7 +377,7 @@ export function computeGridEntries(
     const target = targets[key] ?? 0;
     const speed = target >= alpha ? grid.fadeInSpeed : grid.fadeOutSpeed;
     let next = lerp(alpha, target, speed, dt);
-    if (Math.abs(next - target) < 0.02) next = target;
+    if (Math.abs(next - target) < LANDED_ALPHA) next = target;
     if (next < 0.01 && target === 0) {
       delete labelAlphas[key];
     } else {

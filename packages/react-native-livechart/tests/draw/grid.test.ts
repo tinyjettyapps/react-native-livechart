@@ -218,6 +218,25 @@ describe("computeGridEntries", () => {
     expect(r2.entries).toBeDefined();
   });
 
+  it("lands in one frame when a moving range changes a label's fade a little", () => {
+    // 360 px for 100 units: 0.25 units is less than a pixel of travel. The label at 5
+    // is inside the fade zone at the bottom.
+    const alphas: Record<number, number> = {};
+    let interval = 0;
+    const frame = (from: number) => {
+      interval = computeGridEntries(from, from + 100, 400, 12, 28, interval, alphas, fmt, 16.67).interval;
+      return { ...alphas };
+    };
+    for (let i = 0; i < 200; i++) frame(5);
+    const settled = frame(5);
+    const moved = frame(5.25);
+    expect(moved).not.toEqual(settled);
+    expect(frame(5.25)).toEqual(moved);
+    // A label that has to appear or go still eases.
+    const jumped = frame(30);
+    expect(frame(30)).not.toEqual(jumped);
+  });
+
   it("covers fineTarget branches via val range and chart height", () => {
     const alphas: Record<number, number> = {};
     computeGridEntries(0, 50, 300, 12, 28, 0, alphas, fmt, 16.67);
