@@ -2045,10 +2045,11 @@ function useLiveChartController({
   // a drag draws by itself, without the frame loop.
   const {
     gesture: drawingGesture,
+    isEditable: hasEditableDrawing,
     hitTest: drawingHitTest,
     grab: drawingGrab,
     layer: drawingLayer,
-  } = useDrawings(engine, effectivePadding, closedHours);
+  } = useDrawings(engine, effectivePadding, closedHours, Boolean(children));
 
   const { refGroupResult, groupHidden } = useReferenceLineGrouping({
     radius: refGroupingRadius,
@@ -2289,7 +2290,7 @@ function useLiveChartController({
     markersActive,
     refPressActive,
     refDragEnabled,
-    drawingsActive: drawingGesture !== null,
+    drawingsActive: hasEditableDrawing,
     deferTapHit,
     timeScrollEnabled,
     scrollGestureMode,

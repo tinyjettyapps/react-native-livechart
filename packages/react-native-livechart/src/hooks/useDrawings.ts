@@ -66,7 +66,9 @@ function settleDrawing(drag: SharedValue<DrawingDrag | null>, id: string, drop: 
 
 /**
  * The drawings among a chart's children, and the pan that moves them. Only those with
- * `onChange` register. Until one does there is no gesture, and `hitTest` finds nothing.
+ * `onChange` register. Until one does the gesture is off, and `hitTest` finds nothing.
+ * It is mounted all the same: drawings register after the chart mounted, and adding a
+ * gesture then would detach the chart's others, along with any touch they are handling.
  *
  * Like {@link useReferenceDrag}, the pan claims a touch that starts on a drawing and
  * fails at once on any other, so compose it ahead of the chart's gestures with
@@ -76,6 +78,7 @@ export function useDrawings(
   engine: ChartEngineLayout,
   { top, right, bottom, left }: ChartPadding,
   closedHours: ClosedHours | null,
+  hasChildren: boolean,
 ) {
   const { timestamp, displayWindow, displayMin, displayMax, canvasWidth, canvasHeight } = engine;
   const isLog = engine.isLog ?? false;
@@ -156,8 +159,9 @@ export function useDrawings(
   );
 
   const gesture = useMemo(() => {
-    if (!isEditable) return null;
+    if (!hasChildren) return null;
     return Gesture.Pan()
+      .enabled(isEditable)
       .maxPointers(1)
       .manualActivation(true)
       .onTouchesDown((event, manager) => {
@@ -218,13 +222,13 @@ export function useDrawings(
         drag.set({ ...current, dropped, drop });
         scheduleOnRN(emitChange, current.id, dropped, drop);
       });
-  }, [isEditable, drawings, grab, drag, drops, scale, emitChange]);
+  }, [hasChildren, isEditable, drawings, grab, drag, drops, scale, emitChange]);
 
   const layer = useMemo(
     () => ({ scale, drag, setDrawing, removeDrawing, settle }),
     [scale, drag, setDrawing, removeDrawing, settle],
   );
-  return { gesture, hitTest, grab, layer };
+  return { gesture, isEditable, hitTest, grab, layer };
 }
 
 export type DrawingLayerState = ReturnType<typeof useDrawings>["layer"];

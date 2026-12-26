@@ -36,9 +36,9 @@ jest.mock("../src/hooks/useDrawings", () => {
   const actual = jest.requireActual("../src/hooks/useDrawings");
   return {
     ...actual,
-    useDrawings: (engine: unknown, padding: ChartPadding, closed: unknown) => {
+    useDrawings: (engine: unknown, padding: ChartPadding, ...rest: unknown[]) => {
       mockPadding = padding;
-      return (mockHooks.drawings = actual.useDrawings(engine, padding, closed));
+      return (mockHooks.drawings = actual.useDrawings(engine, padding, ...rest));
     },
   };
 });
@@ -79,10 +79,12 @@ jest.mock("../src/hooks/useReferenceDrag", () => {
   return { ...actual, useReferenceDrag: (...args: unknown[]) => (mockHooks.lines = actual.useReferenceDrag(...args)) };
 });
 let mockGesture: GestureType | ComposedGesture;
+let mockOnGesture = (_: GestureType | ComposedGesture) => {};
 jest.mock("react-native-gesture-handler", () => ({
   ...jest.requireActual("react-native-gesture-handler"),
   GestureDetector: ({ gesture, children }: { gesture: GestureType; children: ReactNode }) => {
     mockGesture = gesture;
+    mockOnGesture(gesture);
     return children;
   },
 }));
@@ -246,16 +248,25 @@ describe("a fixed drawing", () => {
     expect(view.container.queryAll(({ props }) => String(props.intervals) === "4,2")).toHaveLength(1);
   });
 
-  it("mounts no gesture and defers no touch", async () => {
+  it("defers no touch and leaves the gesture off", async () => {
+    const isOn = () => (drawings().gesture as unknown as { config: { enabled: boolean } }).config.enabled;
     await show(chart(<TrendLine {...LINE} />));
-    expect(drawings().gesture).toBeNull();
+    expect(isOn()).toBe(false);
     const { x, y } = place(LINE.to);
     expect(drawings().hitTest(x, y)).toBe(false);
-    const fixed = (mockGesture as ComposedGesture).toGestureArray().length;
-    await show(chart(<MovingAverage />));
-    expect((mockGesture as ComposedGesture).toGestureArray()).toHaveLength(fixed);
     await show(chart(<TrendLine {...LINE} onChange={() => {}} />));
-    expect((mockGesture as ComposedGesture).toGestureArray()).toHaveLength(fixed + 1);
+    expect(isOn()).toBe(true);
+  });
+
+  it("never swaps the chart's gestures once mounted, only turns its own on", async () => {
+    const counts = new Set<number>();
+    mockOnGesture = (gesture) => counts.add(gesture.toGestureArray().length);
+    const view = await show(chart(<TrendLine {...LINE} onChange={() => {}} />));
+    await view.rerender(chart(<TrendLine {...LINE} />));
+    await view.rerender(chart(<MovingAverage />));
+    mockOnGesture = () => {};
+    // Changing their number makes the gesture handler drop and attach them all.
+    expect(counts.size).toBe(1);
   });
 
   it("costs charts without drawings nothing", async () => {

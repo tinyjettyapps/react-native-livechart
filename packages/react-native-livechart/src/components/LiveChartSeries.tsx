@@ -721,7 +721,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     hitTest: drawingHitTest,
     grab: drawingGrab,
     layer: drawingLayer,
-  } = useDrawings(engine, effectivePadding, null);
+  } = useDrawings(engine, effectivePadding, null, Boolean(children));
 
   const crosshair = useCrosshairSeries(
     engine,
