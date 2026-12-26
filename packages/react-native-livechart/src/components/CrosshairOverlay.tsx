@@ -32,6 +32,8 @@ type CrosshairOverlayProps = {
    *  text (e.g. the multi-line candle stack). Passed as children so it composes
    *  instead of being threaded through as a JSX-valued prop. */
   children?: ReactNode;
+  /** Indicator values, drawn in the tooltip below its body. */
+  indicatorRows?: ReactNode;
   /** Public custom-tooltip hook for line mode: when provided (and no `children`
    *  are passed), its result replaces the default value/time tooltip body. */
   renderTooltip?: () => ReactNode;
@@ -98,6 +100,7 @@ export function CrosshairOverlay({
   showTooltip = true,
   guides,
   children,
+  indicatorRows,
   renderTooltip,
   lineTop,
   showLine = true,
@@ -235,6 +238,7 @@ export function CrosshairOverlay({
         tooltipBorderRadius={tooltipBorderRadius}
         tooltipBackground={tooltipBackground}
         tooltipBorderColor={tooltipBorderColor}
+        indicatorRows={indicatorRows}
         renderTooltip={renderTooltip}
         tooltipShowValue={tooltipShowValue}
         effectiveTooltipShowTime={effectiveTooltipShowTime}
@@ -342,6 +346,7 @@ function CrosshairVisibleLayer({
   tooltipBackground,
   tooltipBorderColor,
   children,
+  indicatorRows,
   renderTooltip,
   tooltipShowValue,
   effectiveTooltipShowTime,
@@ -378,6 +383,7 @@ function CrosshairVisibleLayer({
   tooltipBackground?: string;
   tooltipBorderColor?: string;
   children?: ReactNode;
+  indicatorRows?: ReactNode;
   renderTooltip?: () => ReactNode;
   tooltipShowValue: boolean;
   effectiveTooltipShowTime: boolean;
@@ -420,6 +426,7 @@ function CrosshairVisibleLayer({
         borderRadius={tooltipBorderRadius}
         background={tooltipBackground ?? palette.tooltipBg}
         borderColor={tooltipBorderColor ?? palette.tooltipBorder}
+        indicatorRows={indicatorRows}
         renderTooltip={renderTooltip}
         showValue={tooltipShowValue}
         showTime={effectiveTooltipShowTime}
@@ -480,6 +487,7 @@ function CrosshairTooltip({
   background,
   borderColor,
   children,
+  indicatorRows,
   renderTooltip,
   showValue,
   showTime,
@@ -502,6 +510,7 @@ function CrosshairTooltip({
   background: string;
   borderColor: string;
   children?: ReactNode;
+  indicatorRows?: ReactNode;
   renderTooltip?: () => ReactNode;
   showValue: boolean;
   showTime: boolean;
@@ -559,6 +568,7 @@ function CrosshairTooltip({
           ) : null}
         </Group>
       )}
+      {indicatorRows}
     </>
   );
 }

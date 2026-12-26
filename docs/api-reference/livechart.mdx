@@ -76,8 +76,10 @@ provided; everything else has a default.
 ## Indicators
 
 <ParamField body="children" type="ReactNode">
-  Indicators drawn over the price: `MovingAverage`, `BollingerBands`, `Vwap`, or
-  your own formula with `Indicator`. They read the chart's prices themselves.
+  Indicators drawn over the price (`MovingAverage`, `BollingerBands`, `Vwap`,
+  `Indicator`) or in a panel of their own (`Volume`, `Rsi`, `Macd`,
+  `IndicatorPanel`). They read the chart's prices themselves, and scrubbing shows
+  their values.
   Children are drawn on the Skia canvas, so React Native views don't work here. See
   [Indicators](/guides/indicators).
 </ParamField>

@@ -18,6 +18,7 @@ export type { LiveChartTransitionProps } from "./components/LiveChartTransition"
 // ── Indicators (children of LiveChart) ───────────────────────────────────────
 
 export { BollingerBands, Indicator, MovingAverage, Vwap } from "./components/Indicator";
+export { IndicatorBars, IndicatorPanel, Macd, Rsi, Volume } from "./components/IndicatorPanel";
 
 // ── Utilities ────────────────────────────────────────────────────────────────
 
@@ -80,7 +81,10 @@ export type {
   GradientConfig,
   GridMetrics,
   GridStyleConfig,
+  IndicatorBarsProps,
   IndicatorLineStyle,
+  IndicatorPanelLayout,
+  IndicatorPanelProps,
   IndicatorPrice,
   IndicatorProps,
   IndicatorValue,
@@ -152,6 +156,10 @@ export type {
   VisibleRange,
   VolumeConfig,
   VwapProps,
+  MacdProps,
+  RsiProps,
+  ScrubIndicator,
+  VolumeProps,
   XAxisConfig,
   YAxisConfig,
   YAxisScaleGestureConfig,

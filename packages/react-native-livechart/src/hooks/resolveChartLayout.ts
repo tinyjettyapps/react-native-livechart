@@ -42,6 +42,8 @@ export interface ChartLayoutConfig {
    * `0`/omitted = no band. An explicit `insetsOverride.bottom` suppresses it.
    */
   volumeBandHeight?: number;
+  /** Heights (px) of the indicator panels above and below the price plot. */
+  panelInsets?: { top: number; bottom: number };
   /** Skia font for measuring label width. When provided with formatValue + currentValue, padding auto-sizes. */
   font?: SkFont;
   /** Worklet formatter — called on JS thread here to measure label width */
@@ -259,6 +261,17 @@ export function resolveChartLayout(
     config.insetsOverride?.bottom == null
   ) {
     padding = { ...padding, bottom: padding.bottom + config.volumeBandHeight };
+  }
+
+  // Panels take their height from the plot even next to an explicit inset, which
+  // then only covers the space beyond them.
+  const panels = config.panelInsets;
+  if (panels && panels.top + panels.bottom > 0) {
+    padding = {
+      ...padding,
+      top: padding.top + panels.top,
+      bottom: padding.bottom + panels.bottom,
+    };
   }
 
   return {

@@ -58,6 +58,8 @@ export interface PanScrollEngineRefs {
 export interface UsePanScrollOptions {
   engine: PanScrollEngineRefs;
   padding: ChartPadding;
+  /** Part of `padding.bottom` that holds indicator panels, not the time axis. */
+  panelsBelow?: number;
   /**
    * Earliest selectable time (unix seconds) — typically the first data point /
    * candle. Clamps how far back the window can pan. When there's no scrollable
@@ -317,6 +319,7 @@ export function usePanScroll({
   overscroll = 0,
   fling = true,
   clampOnOverscrollChange = true,
+  panelsBelow = 0,
   priceScroll = null,
   yRangeScale,
 }: UsePanScrollOptions): ReturnType<typeof Gesture.Pan> {
@@ -527,7 +530,7 @@ export function usePanScroll({
             "worklet";
             const t = e.changedTouches[0];
             if (!t) return;
-            if (t.y < axisBandTop(canvasHeight.get(), padBottom)) {
+            if (t.y < axisBandTop(canvasHeight.get(), padBottom - panelsBelow)) {
               armed.set(false);
               manager.fail();
               return;
@@ -607,6 +610,7 @@ export function usePanScroll({
     onScrollStart,
     overscroll,
     padBottom,
+    panelsBelow,
     padLeft,
     padRight,
     padTop,

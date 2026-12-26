@@ -14,6 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `<Indicator compute={...} />`. They read the chart's prices themselves, are
   calculated on the UI thread when a price changes, and the price range makes room
   for them. Charts without children are unchanged.
+- Indicator panels above or below the price: `Volume`, `Rsi` and `Macd`, or your own
+  with `IndicatorPanel`, `Indicator` and `IndicatorBars`. `position` and `height`
+  place them.
+- Scrubbing reads indicators too. The vertical line runs through the panels, which
+  show their values at it, and the tooltip lists the indicators on the price.
+  `onScrub` and `renderTooltip` get them as `indicators`.
+
+### Fixed
+
+- The order ticket's time badge sat inside the volume bars instead of on the time axis.
 - `LiveChartSeries` stacks candles and lines in one chart. Set `candles` on a
   series, with `liveCandle`, `candleWidth`, `upColor` and `downColor`, to draw it
   as candles on the shared price axis: several assets, or one asset under its

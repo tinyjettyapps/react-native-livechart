@@ -111,6 +111,14 @@ function measureTooltipTextWidth(
   return measured > 0 ? measured : text.length * monoCharWidth;
 }
 
+/** Indicator value below the tooltip's own rows, in the indicator's color. */
+export interface TooltipRow {
+  text: string;
+  color: string;
+}
+
+const NO_ROWS: TooltipRow[] = [];
+
 export interface TooltipLayout {
   x: number;
   y: number;
@@ -129,6 +137,8 @@ export interface TooltipLayout {
     baselineY: number;
     dim: boolean;
   }[];
+  /** Indicator values, below the rows above. */
+  indicatorRows?: { text: string; color: string; x: number; y: number }[];
   /** LiveChartSeries' opt-in Morfi-style time pill + per-series value pills. */
   perSeries?: {
     /** Idle endpoint mode: value pills only, with no guide or time pill. */
@@ -515,6 +525,7 @@ export function computeTooltipLayout(
   /** Scrub intersection Y in canvas px (see {@link computeScrubDotY}) — the
    *  anchor for `"point"` placement. -1 (default) falls back to a top pin. */
   scrubDotY = -1,
+  rows: TooltipRow[] = NO_ROWS,
 ): TooltipLayout {
   "worklet";
   if (!scrubActive || scrubValue === null) return HIDDEN_TOOLTIP;
@@ -535,8 +546,9 @@ export function computeTooltipLayout(
 
   const fm = font.getMetrics();
   const lineH = -fm.ascent + fm.descent;
+  const allRows = rowCount + rows.length;
   const totalH =
-    TOOLTIP_PAD_Y * 2 + lineH * rowCount + TOOLTIP_LINE_GAP * (rowCount - 1);
+    TOOLTIP_PAD_Y * 2 + lineH * allRows + TOOLTIP_LINE_GAP * (allRows - 1);
 
   // Use actual glyph bounds for every visible-row variant. The old
   // character-count approximation made punctuation-heavy dates/times appear
@@ -544,7 +556,8 @@ export function computeTooltipLayout(
   const valueW = measureTooltipTextWidth(font, valueStr, monoCharWidth);
   const timeW = measureTooltipTextWidth(font, timeStr, monoCharWidth);
   // Only the visible rows contribute to the pill width.
-  const contentW = Math.max(sv ? valueW : 0, st ? timeW : 0);
+  const rowWidths = rows.map(({ text }) => measureTooltipTextWidth(font, text, monoCharWidth));
+  const contentW = Math.max(sv ? valueW : 0, st ? timeW : 0, ...rowWidths);
   const pillW = contentW + TOOLTIP_PAD_X * 2;
 
   const rightEdge = canvasWidth - padding.right;
@@ -612,6 +625,11 @@ export function computeTooltipLayout(
     line1Y,
     line2Y,
     stackedLines: undefined,
+    indicatorRows: rows.map((row, i) => ({
+      ...row,
+      x: pillX + TOOLTIP_PAD_X + (contentW - rowWidths[i]) / 2,
+      y: firstBaseline + (lineH + TOOLTIP_LINE_GAP) * (rowCount + i),
+    })),
   };
 }
 
@@ -627,6 +645,7 @@ export function computeTooltipLayoutMulti(
   font: SkFont,
   /** Monospace advance width fallback when font measurement returns zero. */
   monoCharWidth = 0,
+  rows: TooltipRow[] = NO_ROWS,
 ): TooltipLayout {
   "worklet";
   if (!scrubActive || lines.length === 0) return HIDDEN_TOOLTIP;
@@ -635,9 +654,11 @@ export function computeTooltipLayoutMulti(
   const lineH = -fm.ascent + fm.descent;
   const lineGap = TOOLTIP_LINE_GAP;
   const n = lines.length;
-  const totalH = TOOLTIP_PAD_Y * 2 + lineH * n + lineGap * Math.max(0, n - 1);
+  const allRows = n + rows.length;
+  const totalH = TOOLTIP_PAD_Y * 2 + lineH * allRows + lineGap * Math.max(0, allRows - 1);
 
-  let contentW = 0;
+  const rowWidths = rows.map(({ text }) => measureTooltipTextWidth(font, text, monoCharWidth));
+  let contentW = Math.max(0, ...rowWidths);
   const lineWidths: number[] = [];
   for (let i = 0; i < n; i++) {
     const w = measureTooltipTextWidth(font, lines[i].text, monoCharWidth);
@@ -669,6 +690,7 @@ export function computeTooltipLayoutMulti(
     });
     y += lineH + lineGap;
   }
+  const rowsY = y;
 
   return {
     x: pillX,
@@ -682,6 +704,11 @@ export function computeTooltipLayoutMulti(
     line1Y: 0,
     line2Y: 0,
     stackedLines,
+    indicatorRows: rows.map((row, i) => ({
+      ...row,
+      x: pillX + TOOLTIP_PAD_X + (contentW - rowWidths[i]) / 2,
+      y: rowsY + (lineH + lineGap) * i,
+    })),
   };
 }
 
@@ -701,6 +728,7 @@ export function computeCandleTooltipLayout(
   monoCharWidth = 0,
   gap: CandleGap | null = null,
   gapValue: number | null = null,
+  rows: TooltipRow[] = NO_ROWS,
 ): TooltipLayout {
   "worklet";
   if (!scrubActive || (!candle && !gap)) return HIDDEN_TOOLTIP;
@@ -730,6 +758,7 @@ export function computeCandleTooltipLayout(
     canvasWidth,
     font,
     monoCharWidth,
+    rows,
   );
   // Surface the close + time as the single-value strings too. The built-in
   // OHLC stack renders `stackedLines`, but a custom `renderTooltip` reads
@@ -1059,6 +1088,7 @@ export function deriveCrosshairTooltipSingle(
   canvasHeight = 0,
   margin = TOOLTIP_TOP_MARGIN,
   scrubDotY = -1,
+  rows: TooltipRow[] = NO_ROWS,
 ): TooltipLayout {
   "worklet";
   if (!scrubActive || scrubTime < 0) return HIDDEN_TOOLTIP;
@@ -1079,5 +1109,6 @@ export function deriveCrosshairTooltipSingle(
     canvasHeight,
     margin,
     scrubDotY,
+    rows,
   );
 }

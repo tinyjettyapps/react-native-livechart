@@ -12,6 +12,7 @@ jest.mock("react-native-livechart", () => ({
     return null;
   },
   BollingerBands: "BollingerBands", Indicator: "Indicator", MovingAverage: "MovingAverage", Vwap: "Vwap",
+  Volume: "Volume", Rsi: "Rsi", Macd: "Macd",
 }));
 
 beforeEach(() => jest.useFakeTimers());
@@ -22,12 +23,18 @@ const shown = () => (Children.toArray(props().children) as ReactElement[]).map((
 
 it("adds and removes each indicator while prices keep moving", async () => {
   const screen = await render(<IndicatorsScreen />);
-  expect(shown()).toEqual(["BollingerBands", "MovingAverage"]);
+  expect(shown()).toEqual(["BollingerBands", "MovingAverage", "Volume", "Rsi"]);
 
   await fireEvent.press(screen.getByText("Bollinger"));
   await fireEvent.press(screen.getByText("VWAP"));
   await fireEvent.press(screen.getByText("Highest 10"));
-  expect(shown()).toEqual(["MovingAverage", "Vwap", "Indicator"]);
+  expect(shown()).toEqual(["MovingAverage", "Vwap", "Indicator", "Volume", "Rsi"]);
+
+  await fireEvent.press(screen.getByText("MACD"));
+  await fireEvent.press(screen.getByText("Above"));
+  await fireEvent.press(screen.getByText("Line"));
+  const panels = (Children.toArray(props().children) as ReactElement<{ position?: string }>[]).slice(-2);
+  expect(panels.map(({ type, props: { position } }) => [type, position])).toEqual([["Rsi", "top"], ["Macd", "top"]]);
 
   const before = props().liveCandle.get();
   await act(() => jest.advanceTimersByTime(250));

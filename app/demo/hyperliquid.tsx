@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { BollingerBands, LiveChart, MovingAverage, Vwap } from "react-native-livechart";
+import { BollingerBands, LiveChart, Macd, MovingAverage, Rsi, Volume, Vwap } from "react-native-livechart";
 import { useAnimatedReaction, type SharedValue } from "react-native-reanimated";
 import { runOnJS } from "react-native-worklets";
 
@@ -138,6 +138,9 @@ export default function HyperliquidScreen() {
   const [isAverageOn, setAverageOn] = useState(false);
   const [isBandsOn, setBandsOn] = useState(false);
   const [isVwapOn, setVwapOn] = useState(false);
+  const [isVolumeOn, setVolumeOn] = useState(true);
+  const [isRsiOn, setRsiOn] = useState(false);
+  const [isMacdOn, setMacdOn] = useState(false);
   const isLive = view === "live";
   const interval: Interval = isLive ? "1m" : view;
   const { ticks, candles, liveCandle, value, stats, status, isLoaded } = useHyperliquid(coin, interval);
@@ -169,7 +172,6 @@ export default function HyperliquidScreen() {
               formatTime={FORMAT_TIME[view]}
               priceScale={isPercent ? "percentage" : "linear"}
               pulse={{ mode: "onUpdate" }}
-              volume={!isLive}
               line={{ curve: "linear" }}
               timeScroll
               scrub={{ freeCrosshair: !isLive }}
@@ -179,6 +181,9 @@ export default function HyperliquidScreen() {
               {!isLive && isBandsOn && <BollingerBands color="#818cf8" />}
               {!isLive && isAverageOn && <MovingAverage period={20} color="#f59e0b" />}
               {!isLive && isVwapOn && <Vwap color="#ec4899" />}
+              {!isLive && isVolumeOn && <Volume height={56} />}
+              {!isLive && isRsiOn && <Rsi />}
+              {!isLive && isMacdOn && <Macd />}
             </LiveChart>
           </View>
         </>
@@ -191,6 +196,9 @@ export default function HyperliquidScreen() {
           <ToggleChip label="Average 20" value={isAverageOn} onChange={setAverageOn} />
           <ToggleChip label="Bollinger" value={isBandsOn} onChange={setBandsOn} />
           <ToggleChip label="VWAP" value={isVwapOn} onChange={setVwapOn} />
+          <ToggleChip label="Volume" value={isVolumeOn} onChange={setVolumeOn} />
+          <ToggleChip label="RSI" value={isRsiOn} onChange={setRsiOn} />
+          <ToggleChip label="MACD" value={isMacdOn} onChange={setMacdOn} />
         </ControlRow>
       )}
       <ControlRow label="Price axis">
@@ -212,7 +220,7 @@ const styles = StyleSheet.create({
   detail: { color: colors.textMuted, fontSize: 12, fontFamily: APP_FONT_FAMILY },
   status: { flexDirection: "row", alignItems: "center", gap: 6 },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  chartWrapper: { height: 390 },
+  chartWrapper: { height: 500 },
   chart: { flex: 1 },
   hint: { color: colors.textMuted, fontSize: 12, lineHeight: 18, fontFamily: APP_FONT_FAMILY, marginVertical: 8 },
 });

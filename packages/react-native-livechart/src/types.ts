@@ -33,8 +33,20 @@ export interface IndicatorPrice {
 /** An indicator's value at one price. `null` where there is none yet. */
 export type IndicatorValue = number | null;
 
+/** An indicator's value under the crosshair. */
+export interface ScrubIndicator {
+  label: string;
+  value: number;
+}
+
 /** How an indicator's line looks. */
 export interface IndicatorLineStyle {
+  /**
+   * Names the value shown while scrubbing. The built-in indicators have one, such
+   * as `MA 20`. Without a label (or with `""`) the value isn't shown on the price
+   * plot or reported by `onScrub`.
+   */
+  label?: string;
   /** Defaults to the chart's line color. */
   color?: string;
   /** Default `1.5`. */
@@ -43,7 +55,7 @@ export interface IndicatorLineStyle {
   opacity?: number;
   /** Dash pattern as `[dashLength, gapLength]`. Solid when omitted. */
   intervals?: [number, number];
-  /** Make room for the line in the price range. Default `true`. */
+  /** Make room for the line in the price range, or in its panel's. Default `true`. */
   includeInRange?: boolean;
 }
 
@@ -72,6 +84,70 @@ export interface BollingerBandsProps extends IndicatorLineStyle {
 }
 
 export type VwapProps = IndicatorLineStyle;
+
+/** Where a panel goes and how its values read. */
+export interface IndicatorPanelLayout {
+  /**
+   * `"bottom"` places it between the price plot and the time axis, `"top"` above
+   * the price plot. Panels on the same side stack downwards in the order they were
+   * added. Default `"bottom"`.
+   */
+  position?: "bottom" | "top";
+  /** Height in px, taken from the price plot. Default `72`. */
+  height?: number;
+  /** Shown in the panel's top left corner, before its values. */
+  label?: string;
+  /**
+   * Formats the panel's values. Must be a worklet with a stable identity. Default:
+   * two decimals, shortened from a thousand up (`1.24K`).
+   */
+  formatValue?: (value: number) => string;
+}
+
+export interface IndicatorPanelProps extends IndicatorPanelLayout {
+  /** Fixed ends of the panel's scale. Default: fits the visible values and `guides`. */
+  min?: number;
+  max?: number;
+  /** Values marked with a dashed line and a label in the price axis gutter. */
+  guides?: number[];
+  /** `Indicator` and `IndicatorBars`. They use the panel's scale instead of the price's. */
+  children: ReactNode;
+}
+
+export interface IndicatorBarsProps extends Pick<IndicatorProps, "compute" | "label" | "opacity"> {
+  /**
+   * What picks a bar's color: whether its own value is positive (`"value"`), or
+   * whether its candle closed at or above its open (`"candle"`). Default `"value"`.
+   */
+  colorBy?: "value" | "candle";
+  /** Default: the chart's color for rising candles. */
+  upColor?: string;
+  /** Default: the chart's color for falling candles. */
+  downColor?: string;
+}
+
+export interface RsiProps extends IndicatorPanelLayout, Pick<IndicatorLineStyle, "color" | "strokeWidth"> {
+  /** Number of price changes averaged. Default `14`. */
+  period?: number;
+  /** Marked levels. Default `[30, 70]`. */
+  guides?: number[];
+}
+
+export interface MacdProps
+  extends IndicatorPanelLayout,
+    Pick<IndicatorLineStyle, "color" | "strokeWidth">,
+    Pick<IndicatorBarsProps, "upColor" | "downColor"> {
+  /** Period of the fast average. Default `12`. */
+  fast?: number;
+  /** Period of the slow average. Default `26`. */
+  slow?: number;
+  /** Period of the signal line. Default `9`. */
+  signal?: number;
+  signalColor?: string;
+}
+
+export type VolumeProps = IndicatorPanelLayout &
+  Pick<IndicatorBarsProps, "upColor" | "downColor" | "opacity">;
 
 /** Development counters for continuous engine-frame state updates. */
 export interface LiveChartFrameStats {
@@ -1509,6 +1585,8 @@ export interface TooltipRenderProps {
    * for no-trade, unavailable, or unknown-data treatment.
    */
   gap: SharedValue<ChartGap | null>;
+  /** Labelled indicator values under the crosshair. Empty when there are none. */
+  indicators: SharedValue<ScrubIndicator[]>;
 }
 
 /** Inner plot rectangle in canvas pixels (a snapshot field of {@link ChartScale}). */
@@ -2195,6 +2273,8 @@ export interface ScrubPoint extends ScrubPointCore {
   candle?: CandlePoint;
   /** Explicit chart gap under the crosshair, when a bridged gap supplies the value. */
   gap?: ChartGap;
+  /** Labelled indicator values at this time. Omitted on charts without indicators. */
+  indicators?: ScrubIndicator[];
 }
 
 /** Scrub callback payload for multi-series charts. */
@@ -3181,9 +3261,11 @@ export interface ResetButtonRenderProps {
 /** Props for the single-series `LiveChart` component. */
 export interface LiveChartProps extends LiveChartCoreProps {
   /**
-   * Indicators drawn over the price: `MovingAverage`, `BollingerBands`, `Vwap`, or
-   * your own with `Indicator`. They read the chart's prices themselves. Children
-   * are drawn on the Skia canvas, so React Native views don't work here.
+   * Indicators drawn over the price (`MovingAverage`, `BollingerBands`, `Vwap`, or
+   * your own with `Indicator`) or in a panel of their own (`Rsi`, `Macd`, `Volume`,
+   * `IndicatorPanel`). They read the chart's prices themselves, and the crosshair
+   * shows their values. Children are drawn on the Skia canvas, so React Native
+   * views don't work here.
    */
   children?: ReactNode;
   /**

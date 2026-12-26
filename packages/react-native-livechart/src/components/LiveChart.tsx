@@ -220,6 +220,9 @@ import { FreeCrosshairOverlay } from "./FreeCrosshairOverlay";
 import { DegenParticlesOverlay } from "./DegenParticlesOverlay";
 import { DotOverlay } from "./DotOverlay";
 import { IndicatorLayer, type IndicatorRanges } from "./Indicator";
+import { IndicatorLegends, IndicatorTooltipRows } from "./IndicatorPanel";
+import { indicatorPanelAreas, useIndicatorPanels } from "../hooks/useIndicatorPanels";
+import type { IndicatorReadouts } from "../math/indicators";
 import { LeftEdgeFade } from "./LeftEdgeFade";
 import { LoadingOverlay } from "./LoadingOverlay";
 import { MarkerOverlay } from "./MarkerOverlay";
@@ -1188,6 +1191,7 @@ function resolveCrosshairControllerSettings({
   timeScrollEnabled,
   scrollGestureMode,
   effectivePadding,
+  panelsBelow,
 }: {
   scrubCfg: ReturnType<typeof resolveScrub>;
   scrubActionCfg: ReturnType<typeof resolveScrubAction>;
@@ -1198,6 +1202,7 @@ function resolveCrosshairControllerSettings({
   timeScrollEnabled: boolean;
   scrollGestureMode: "holdToScrub" | "axisDrag";
   effectivePadding: ChartPadding;
+  panelsBelow: number;
 }) {
   return {
     enabled: scrubCfg !== null || scrubActionCfg !== null,
@@ -1211,7 +1216,7 @@ function resolveCrosshairControllerSettings({
     tooltipMargin: scrubCfg?.tooltipMargin ?? 8,
     scrubBottomExclude:
       timeScrollEnabled && scrollGestureMode === "axisDrag"
-        ? Math.max(effectivePadding.bottom, AXIS_GRAB_MIN_PX)
+        ? Math.max(effectivePadding.bottom - panelsBelow, AXIS_GRAB_MIN_PX)
         : 0,
     clampToPlot: scrubCfg?.clampToPlot ?? false,
     snapToCandles: scrubCfg?.snapToCandles ?? false,
@@ -1331,6 +1336,7 @@ function useLiveChartLayoutResources({
   dotCfg,
   dotOuterRadius,
   volumeBandHeight,
+  panelInsets,
 }: {
   value: LiveChartProps["value"];
   fontProp: LiveChartProps["font"];
@@ -1355,6 +1361,7 @@ function useLiveChartLayoutResources({
   dotCfg: ReturnType<typeof resolveDot>;
   dotOuterRadius: number;
   volumeBandHeight: number;
+  panelInsets: { top: number; bottom: number };
 }) {
   const skiaFont = useChartSkiaFont(
     fontProp,
@@ -1415,6 +1422,7 @@ function useLiveChartLayoutResources({
     pulse: pulseConfig,
     dotGlow: dotCfg.glow,
     volumeBandHeight,
+    panelInsets,
   }), [
     badgeCfg,
     badgeUsesRightGutter,
@@ -1429,6 +1437,7 @@ function useLiveChartLayoutResources({
     lineProp?.width,
     metricsCfg.badge,
     palette,
+    panelInsets,
     pulseConfig,
     skiaFont,
     valueLayoutSample,
@@ -1754,6 +1763,8 @@ function useLiveChartController({
 
   const pinnedReferences = usePinnedReferenceBounds(allRefLines, topLabelCfg, bottomLabelCfg);
   const indicatorRanges = useSharedValue<IndicatorRanges>({});
+  const indicatorReadouts = useSharedValue<IndicatorReadouts>({});
+  const { panels, setPanel, insets: panelInsets } = useIndicatorPanels();
   const { dragValues, dragActive, refLineCustomTagWidths, liveRefValues, refTagSizes, refTagStack, refLiveBadgeRect, activeTagStack, stackObstacle } =
     useLiveReferenceState(allRefLines, draggableRefIdx, thresholdRangeValueSV, refStackEnabled, refStackReserveBadge);
 
@@ -1855,7 +1866,26 @@ function useLiveChartController({
     dotCfg,
     dotOuterRadius,
     volumeBandHeight,
+    panelInsets,
   });
+  const panelAreas = useMemo(
+    () => indicatorPanelAreas(panels, effectivePadding, panelInsets, volumeBandHeight),
+    [panels, effectivePadding, panelInsets, volumeBandHeight],
+  );
+  // Everything between the price plot and the time axis.
+  const belowPlot = volumeBandHeight + panelInsets.bottom;
+  // With panels, the crosshair and its fade run from the topmost to the time axis.
+  const crosshairPadding = useMemo(
+    () =>
+      panelAreas.length > 0
+        ? {
+            ...effectivePadding,
+            top: effectivePadding.top - panelInsets.top,
+            bottom: effectivePadding.bottom - belowPlot,
+          }
+        : effectivePadding,
+    [panelAreas, effectivePadding, panelInsets, belowPlot],
+  );
 
   const referenceValueAxis = useMemo(() => ({
     float: effectiveYAxisFloat,
@@ -2260,6 +2290,7 @@ function useLiveChartController({
     timeScrollEnabled,
     scrollGestureMode,
     effectivePadding,
+    panelsBelow: panelInsets.bottom,
   });
 
   const crosshair = useCrosshair(
@@ -2274,7 +2305,11 @@ function useLiveChartController({
     // yet becomes scrubbable on touch. `static` only kills the continuous loop.
     crosshairSettings.enabled,
     onScrub,
-    crosshairChartOpts,
+    {
+      ...crosshairChartOpts,
+      indicators: children ? indicatorReadouts : undefined,
+      belowPlot,
+    },
     scrubHoldMs,
     onGestureStart,
     onGestureEnd,
@@ -2341,6 +2376,7 @@ function useLiveChartController({
   const panScrollGesture = usePanScroll({
     engine,
     padding: effectivePadding,
+    panelsBelow: panelInsets.bottom,
     minTime: scrollMinTime,
     enabled: timeScrollEnabled,
     clampOnOverscrollChange: viewportCfg === null,
@@ -2555,6 +2591,11 @@ function useLiveChartController({
     closedHours,
     children,
     indicatorRanges,
+    indicatorReadouts,
+    panelAreas,
+    crosshairPadding,
+    belowPlot,
+    setPanel,
     lineEngineData,
     isCandle,
     isStatic,
@@ -2919,8 +2960,7 @@ function ChartXAxisLayer({
   model: LiveChartModel;
   entries: XAxisEntries;
 }) {
-  const { engine, effectivePadding, skiaFont, palette, volumeBandHeight } =
-    model;
+  const { engine, effectivePadding, skiaFont, palette, belowPlot } = model;
   return (
     // Axis auto-hide fade (1 when the feature is off).
     <Group opacity={model.axisAutoHideOpacity}>
@@ -2930,7 +2970,7 @@ function ChartXAxisLayer({
         padding={effectivePadding}
         palette={palette}
         font={skiaFont}
-        volumeBandHeight={volumeBandHeight}
+        volumeBandHeight={belowPlot}
       />
     </Group>
   );
@@ -2959,7 +2999,7 @@ function ChartFillLayer({
     xGridStyleCfg,
     engine,
     palette,
-    volumeBandHeight,
+    belowPlot,
     axisAutoHideOpacity,
     yAxisFloat,
     reveal,
@@ -3005,7 +3045,7 @@ function ChartFillLayer({
             padding={effectivePadding}
             palette={palette}
             gridStyle={xGridStyleCfg}
-            volumeBandHeight={volumeBandHeight}
+            volumeBandHeight={belowPlot}
           />
         </Group>
       ) : null}
@@ -3457,6 +3497,11 @@ function ChartMainPlotLayer({
     candleWidth,
     closedHours,
     indicatorRanges,
+    indicatorReadouts,
+    panelAreas,
+    setPanel,
+    skiaFont,
+    metricsCfg,
     children,
   } = model;
 
@@ -3479,18 +3524,25 @@ function ChartMainPlotLayer({
       </Group>
       {isCandle ? <ChartCandleLayer model={model} /> : null}
       {children ? (
-        <Group opacity={seriesOpacity} clip={seriesClip}>
+        <Group opacity={seriesOpacity}>
           <Group opacity={reveal.lineOpacity}>
             <IndicatorLayer
               engine={engine}
               padding={effectivePadding}
+              palette={palette}
+              font={skiaFont}
+              metrics={metricsCfg.candle}
               points={lineEngineData}
-              candles={isCandle ? candlesEngine : null}
+              candles={candlesEngine}
               liveCandle={liveEngine}
-              candleWidth={candleWidth}
+              candleWidth={isCandle ? candleWidth : null}
               closedHours={closedHours}
               ranges={indicatorRanges}
-              defaultColor={palette.line}
+              readouts={indicatorReadouts}
+              clip={seriesClip}
+              panels={panelAreas}
+              setPanel={setPanel}
+              axisSide={yAxisCfg ? (yAxisCfg.side ?? "right") : null}
             >
               {children}
             </IndicatorLayer>
@@ -3839,6 +3891,7 @@ function ChartScrubLayer({
     scrubCfg,
     palette,
     effectivePadding,
+    crosshairPadding,
     skiaFont,
     crosshair,
     isCandle,
@@ -3869,7 +3922,7 @@ function ChartScrubLayer({
       time={crosshair.scrubTime}
       engine={model.engine}
       padding={effectivePadding}
-      volumeBandHeight={model.volumeBandHeight}
+      volumeBandHeight={model.belowPlot}
       side={model.yAxisCfg?.side ?? "right"}
       font={skiaFont}
       metrics={model.metricsCfg.badge}
@@ -3896,7 +3949,7 @@ function ChartScrubLayer({
         crosshairOpacity={crosshair.crosshairOpacity}
         tooltipLayout={crosshair.tooltipLayout}
         engine={model.engine}
-        padding={effectivePadding}
+        padding={crosshairPadding}
         palette={palette}
         font={skiaFont}
         showTooltip={scrubCfg.tooltip && !customTooltipActive}
@@ -3926,6 +3979,11 @@ function ChartScrubLayer({
         tooltipShowValue={scrubCfg.tooltipShowValue}
         tooltipShowTime={scrubCfg.tooltipShowTime}
         opaqueCanvas={canvasMode === "opaque"}
+        indicatorRows={
+          model.children ? (
+            <IndicatorTooltipRows tooltipLayout={crosshair.tooltipLayout} font={skiaFont} />
+          ) : null
+        }
       >
         {/* Candle charts render a multi-line OHLC tooltip; the line
             chart falls back to CrosshairOverlay's default value/time
@@ -4178,7 +4236,6 @@ function ChartScrubActionLayer({ model }: { model: LiveChartModel }) {
     scrubActionCfg,
     crosshair,
     engine,
-    effectivePadding,
     palette,
     skiaFont,
   } = model;
@@ -4199,7 +4256,7 @@ function ChartScrubActionLayer({ model }: { model: LiveChartModel }) {
       actionBadge={crosshair.actionBadge}
       timeBadge={crosshair.timeBadge}
       engine={engine}
-      padding={effectivePadding}
+      padding={model.crosshairPadding}
       palette={palette}
       font={skiaFont}
       icon={scrubActionCfg.icon}
@@ -4389,6 +4446,23 @@ function ChartCanvas({
         <ChartTradeStreamLayer model={model} degen={degen} />
       ) : null}
       <ChartScrubLayer model={model} degen={degen} />
+      {model.panelAreas.length > 0 ? (
+        <Group opacity={model.seriesOpacity}>
+          <Group opacity={model.reveal.lineOpacity}>
+            <IndicatorLegends
+              areas={model.panelAreas}
+              readouts={model.indicatorReadouts}
+              scrubTime={model.crosshair.scrubTime}
+              lockTime={model.crosshair.lockTime}
+              candleWidth={model.isCandle ? model.candleWidth : null}
+              engine={engine}
+              padding={effectivePadding}
+              palette={palette}
+              font={model.skiaFont}
+            />
+          </Group>
+        </Group>
+      ) : null}
       {model.badgeCfg ? (
         <ChartBadgeLayer
           model={model}
@@ -4471,6 +4545,7 @@ function ChartNativeOverlays({ model }: { model: LiveChartModel }) {
           scrubCandle={crosshair.scrubCandle}
           scrubGap={crosshair.scrubGap}
           scrubMarkers={crosshair.scrubMarkers}
+          scrubIndicators={crosshair.scrubIndicators}
           tooltipLayout={crosshair.tooltipLayout}
           engine={engine}
           padding={effectivePadding}

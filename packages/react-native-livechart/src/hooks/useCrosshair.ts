@@ -14,6 +14,7 @@ import type { ResolvedScrubActionConfig } from "../core/resolveConfig";
 import type { SingleEngineState } from "../core/useLiveChartEngine";
 import { type ChartPadding } from "../draw/line";
 import { lineGapContainsData, previousLineValueAtTime } from "../draw/lineGap";
+import { indicatorReadings, type IndicatorReading, type IndicatorReadouts } from "../math/indicators";
 import { interpolateAtTime } from "../math/interpolate";
 import {
   pickCandleGapAtTime,
@@ -27,6 +28,7 @@ import type {
   LiveChartPalette,
   Marker,
   ScrubActionPoint,
+  ScrubIndicator,
   ScrubPoint,
 } from "../types";
 import {
@@ -52,6 +54,7 @@ import {
   snapScrubXToCandleCenter,
   startPlainScrub,
   type CrosshairState,
+  type TooltipRow,
   updatePlainScrub,
 } from "./crosshairShared";
 import {
@@ -122,11 +125,18 @@ export interface CrosshairChartOpts {
   bridgeNoTrades?: boolean;
   bridgeUnavailable?: boolean;
   bridgeUnknown?: boolean;
+  /** Values of the chart's indicators. Omitted when it has none. */
+  indicators?: SharedValue<IndicatorReadouts>;
+  /** Space (px) between the price plot and the time axis: volume bars and panels. */
+  belowPlot?: number;
 }
 
 /** Stable empty gap list so the crosshair worklets that capture it aren't
  *  re-registered on every render when the chart has no gaps. */
 const EMPTY_GAPS: CandleGap[] = [];
+const NO_READINGS: IndicatorReading[] = [];
+const NO_INDICATORS: ScrubIndicator[] = [];
+const NO_ROWS: TooltipRow[] = [];
 
 function resolveCrosshairSettings(
   chartOpts: CrosshairChartOpts | undefined,
@@ -153,6 +163,8 @@ function resolveCrosshairSettings(
     bridgeNoTrades: chartOpts?.bridgeNoTrades ?? false,
     bridgeUnavailable: chartOpts?.bridgeUnavailable ?? false,
     bridgeUnknown: chartOpts?.bridgeUnknown ?? false,
+    readoutsSV: chartOpts?.indicators,
+    belowPlot: chartOpts?.belowPlot ?? 0,
   };
 }
 
@@ -237,6 +249,8 @@ export function useCrosshair(
   relativeTracking = false,
 ): CrosshairState & {
   latchedTime: SharedValue<number>;
+  lockTime: SharedValue<number>;
+  scrubIndicators: SharedValue<ScrubIndicator[]>;
   hitTestActionBadge: (x: number, y: number) => boolean;
 } {
   // Config objects may be recreated without changing the plot geometry. Keep
@@ -309,6 +323,8 @@ export function useCrosshair(
     bridgeNoTrades,
     bridgeUnavailable,
     bridgeUnknown,
+    readoutsSV,
+    belowPlot,
   } = resolveCrosshairSettings(
     chartOpts,
     scrubAction,
@@ -377,6 +393,7 @@ export function useCrosshair(
   const scrubCandle = useSharedValue<CandlePoint | null>(null);
   const scrubGap = useSharedValue<CandleGap | null>(null);
   const scrubValue = useSharedValue<number | null>(null);
+  const scrubIndicators = useSharedValue<ScrubIndicator[]>(NO_INDICATORS);
   const crosshairOpacity = useSharedValue(0);
   const scrubDotY = useSharedValue(-1);
   const tooltipLayout = useSharedValue(HIDDEN_TOOLTIP);
@@ -453,6 +470,16 @@ export function useCrosshair(
         padding.bottom,
         engine.isLog,
       );
+      const readings =
+        readoutsSV && value !== null && !gap
+          ? indicatorReadings(readoutsSV.get(), time, isCandleMode ? candleWidthSecs : null)
+          : NO_READINGS;
+      const rows =
+        readings.length > 0 && tooltipShowValue
+          ? readings
+              .filter(({ panel }) => panel === null)
+              .map(({ label, value: reading, color }) => ({ text: `${label} ${formatValue(reading)}`, color }))
+          : NO_ROWS;
       const layout = isCandleMode
         ? computeCandleTooltipLayout(
             active,
@@ -467,6 +494,7 @@ export function useCrosshair(
             monoCharWidth,
             gap,
             gapValue,
+            rows,
           )
         : gap
           ? computeLineGapTooltipLayout(
@@ -503,6 +531,7 @@ export function useCrosshair(
               canvasHeight,
               tooltipMargin,
               dotY,
+              rows,
             );
       return {
         time,
@@ -512,6 +541,10 @@ export function useCrosshair(
         opacity: computeCrosshairOpacity(active, x, canvasWidth, padding.right),
         dotY,
         layout,
+        indicators:
+          readings.length > 0
+            ? readings.map(({ label, value: reading }) => ({ label, value: reading }))
+            : NO_INDICATORS,
       };
     },
     (snapshot) => {
@@ -523,6 +556,7 @@ export function useCrosshair(
       crosshairOpacity.set(snapshot.opacity);
       scrubDotY.set(snapshot.dotY);
       tooltipLayout.set(snapshot.layout);
+      if (readoutsSV) scrubIndicators.set(snapshot.indicators);
     },
   );
 
@@ -624,7 +658,7 @@ export function useCrosshair(
               x,
               formatTime(time),
               canvasWidth,
-              canvasHeight - padding.bottom + X_AXIS_LABEL_OFFSET_Y,
+              canvasHeight - padding.bottom + belowPlot + X_AXIS_LABEL_OFFSET_Y,
               font,
               badgeMetrics.padX,
               badgeMetrics.padY,
@@ -666,6 +700,7 @@ export function useCrosshair(
     candleJson: string | null,
     gapJson: string | null,
     markerUpdate: Marker[] | undefined,
+    indicators: ScrubIndicator[] | undefined,
   ) => {
     const candle: CandlePoint | undefined = candleJson
       ? (JSON.parse(candleJson) as CandlePoint)
@@ -677,6 +712,7 @@ export function useCrosshair(
     onScrub?.({
       time, value, x, y, candle, gap,
       ...(markerOptions ? { markers: jsScrubMarkers.current } : {}),
+      ...(indicators ? { indicators } : {}),
     });
   });
 
@@ -736,7 +772,10 @@ export function useCrosshair(
       const gap = scrubGap.get();
       const gapJson = gap ? JSON.stringify(gap) : null;
       return {
-        point: JSON.stringify([time, val, x, dotY, candleJson, gapJson]),
+        point: JSON.stringify([
+          time, val, x, dotY, candleJson, gapJson,
+          ...(readoutsSV ? [scrubIndicators.get()] : []),
+        ]),
         markers: markerOptions ? scrubMarkers.get() : undefined,
       };
     },
@@ -763,9 +802,10 @@ export function useCrosshair(
         number,
         string | null,
         string | null,
+        ScrubIndicator[] | undefined,
       ];
       scheduleOnRN(handleScrub, row[2], row[3], row[0], row[1], row[4], row[5],
-        markersChanged ? curr.markers : undefined);
+        markersChanged ? curr.markers : undefined, row[6]);
     },
   );
 
@@ -1357,6 +1397,8 @@ export function useCrosshair(
     lockX,
     lockY,
     lockPrice,
+    lockTime,
+    scrubIndicators,
     actionBadge,
     hitTestActionBadge,
     timeBadge,

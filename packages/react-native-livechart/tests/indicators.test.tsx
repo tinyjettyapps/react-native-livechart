@@ -13,7 +13,7 @@ import {
   simpleAverage,
   volumeWeightedAverage,
 } from "../src/math/indicators";
-import type { CandlePoint, IndicatorPrice, LiveChartProps } from "../src/types";
+import type { CandlePoint, IndicatorPrice, LiveChartPoint, LiveChartProps } from "../src/types";
 import { installMapperRegistry, mapperCount, mapperRunsDuring, runMapperPass } from "./support/mapperRuns";
 
 let mockEngine: SingleEngineState;
@@ -123,7 +123,8 @@ describe("in a chart", () => {
     });
     return view;
   }
-  const drawn = () => mockBuild.mock.lastCall[0];
+  const drawn = () =>
+    mockBuild.mock.lastCall[0].map(({ time, value: price }: LiveChartPoint) => ({ time, value: price }));
   const ranges = () => Object.values(mockRanges.get());
 
   beforeEach(() => {
@@ -194,7 +195,7 @@ describe("in a chart", () => {
     await plain.unmount();
     await show(<MovingAverage />);
     expect(mapperRunsDuring(() => mockEngine.timestamp.set(941)) - counts[1]).toBe(2);
-    expect(mapperCount() - counts[0]).toBe(5);
+    expect(mapperCount() - counts[0]).toBe(9);
   });
 
   it("explains itself outside a chart", async () => {

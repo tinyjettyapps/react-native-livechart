@@ -1,7 +1,37 @@
 import { toRealTime, type ClosedHours } from "./closedHours";
-import type { CandlePoint, IndicatorPrice, IndicatorValue, LiveChartPoint } from "../types";
+import type {
+  CandlePoint,
+  IndicatorPrice,
+  IndicatorValue,
+  LiveChartPoint,
+  ScrubIndicator,
+} from "../types";
+import { interpolateAtTime } from "./interpolate";
 
 const SECONDS_PER_DAY = 86_400;
+
+/** An indicator's value where it is drawn. `up` picks a bar's color. */
+export interface IndicatorPoint extends LiveChartPoint {
+  up: boolean;
+}
+
+/** What one indicator has to say at any time, for the crosshair and the legends. */
+export interface IndicatorReadout {
+  label: string;
+  /** Text colors of its `up` and other values. */
+  colors: [string, string];
+  /** The panel it is in, or `null` on the price plot. */
+  panel: string | null;
+  points: IndicatorPoint[];
+}
+
+export type IndicatorReadouts = Record<string, IndicatorReadout>;
+
+/** A value the crosshair points at. */
+export interface IndicatorReading extends ScrubIndicator {
+  color: string;
+  panel: string | null;
+}
 
 /** The chart's prices as indicators read them: the points, or the candles with the forming one. */
 export function indicatorPrices(
@@ -35,20 +65,82 @@ export function simpleAverage(prices: IndicatorPrice[], period: number): Indicat
   });
 }
 
-/** Average that weighs recent prices more. Starts from the first simple average. */
-export function exponentialAverage(prices: IndicatorPrice[], period: number): IndicatorValue[] {
+/** Exponential average of any values, starting from the first simple average. */
+function smooth(values: IndicatorValue[], period: number): IndicatorValue[] {
   "worklet";
   const weight = 2 / (period + 1);
+  let count = 0;
   let sum = 0;
   let average = 0;
-  return prices.map(({ value }, i) => {
-    if (i < period) {
+  return values.map((value) => {
+    if (value === null) return null;
+    count++;
+    if (count <= period) {
       sum += value;
       average = sum / period;
-      return i === period - 1 ? average : null;
+      return count === period ? average : null;
     }
     average += (value - average) * weight;
     return average;
+  });
+}
+
+/** Average that weighs recent prices more. Starts from the first simple average. */
+export function exponentialAverage(prices: IndicatorPrice[], period: number): IndicatorValue[] {
+  "worklet";
+  return smooth(prices.map(({ value }) => value), period);
+}
+
+/** Relative strength index with Wilder's smoothing, from 0 to 100. */
+export function relativeStrength(prices: IndicatorPrice[], period: number): IndicatorValue[] {
+  "worklet";
+  let gain = 0;
+  let loss = 0;
+  return prices.map(({ value }, i) => {
+    if (i === 0) return null;
+    const change = value - prices[i - 1].value;
+    // A plain average of the first `period` changes, then a running one.
+    const kept = i <= period ? 1 : (period - 1) / period;
+    gain = gain * kept + Math.max(change, 0) / period;
+    loss = loss * kept + Math.max(-change, 0) / period;
+    if (i < period) return null;
+    return gain + loss === 0 ? 50 : (100 * gain) / (gain + loss);
+  });
+}
+
+/** Fast exponential average minus the slow one. */
+export function macdLine(prices: IndicatorPrice[], fast: number, slow: number): IndicatorValue[] {
+  "worklet";
+  const slowAverage = exponentialAverage(prices, slow);
+  return exponentialAverage(prices, fast).map((value, i) => {
+    const other = slowAverage[i];
+    return value === null || other === null ? null : value - other;
+  });
+}
+
+/** Exponential average of the MACD line. */
+export function macdSignal(
+  prices: IndicatorPrice[],
+  fast: number,
+  slow: number,
+  period: number,
+): IndicatorValue[] {
+  "worklet";
+  return smooth(macdLine(prices, fast, slow), period);
+}
+
+/** The MACD line minus its signal. */
+export function macdHistogram(
+  prices: IndicatorPrice[],
+  fast: number,
+  slow: number,
+  period: number,
+): IndicatorValue[] {
+  "worklet";
+  const line = macdLine(prices, fast, slow);
+  return smooth(line, period).map((signal, i) => {
+    const value = line[i];
+    return signal === null || value === null ? null : value - signal;
   });
 }
 
@@ -84,4 +176,61 @@ export function volumeWeightedAverage(prices: IndicatorPrice[]): IndicatorValue[
     traded += volume;
     return traded > 0 ? paid / traded : null;
   });
+}
+
+/**
+ * The value at a time on the chart's axis: the candle's own in candle mode, or a
+ * point on the drawn line. `null` before the first value and for candles without one.
+ */
+export function indicatorPointAt(
+  points: IndicatorPoint[],
+  time: number,
+  /** `null` in line mode. */
+  candleWidth: number | null,
+): IndicatorPoint | null {
+  "worklet";
+  let first = 0;
+  let last = points.length;
+  while (first < last) {
+    const mid = (first + last) >> 1;
+    if (points[mid].time <= time) first = mid + 1;
+    else last = mid;
+  }
+  if (candleWidth === null) {
+    const value = first > 0 ? interpolateAtTime(points, time) : null;
+    return value === null ? null : { time, value, up: points[first - 1].up };
+  }
+  // Values sit at the middle of their candle, so it's one of the two around `time`.
+  for (let i = Math.max(0, first - 1); i <= first && i < points.length; i++) {
+    const offset = time - points[i].time;
+    if (offset >= -candleWidth / 2 && offset < candleWidth / 2) return points[i];
+  }
+  return null;
+}
+
+/** Every labelled value at a time, in the order the indicators were added. */
+export function indicatorReadings(
+  readouts: IndicatorReadouts,
+  time: number,
+  candleWidth: number | null,
+): IndicatorReading[] {
+  "worklet";
+  const readings: IndicatorReading[] = [];
+  for (const id in readouts) {
+    const { label, colors, panel, points } = readouts[id];
+    const point = label ? indicatorPointAt(points, time, candleWidth) : null;
+    if (point) readings.push({ label, value: point.value, color: colors[point.up ? 0 : 1], panel });
+  }
+  return readings;
+}
+
+/** Short text for a panel's value, such as `56.21`, `1.24K` or `-0.0031`. */
+export function formatIndicatorValue(value: number): string {
+  "worklet";
+  const size = Math.abs(value);
+  if (size >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
+  if (size >= 1e6) return `${(value / 1e6).toFixed(2)}M`;
+  if (size >= 1e3) return `${(value / 1e3).toFixed(2)}K`;
+  if (size >= 0.1 || size === 0) return value.toFixed(2);
+  return Number(value.toPrecision(2)).toString();
 }

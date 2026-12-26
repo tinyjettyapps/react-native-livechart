@@ -4,7 +4,10 @@ import {
   BollingerBands,
   Indicator,
   LiveChart,
+  Macd,
   MovingAverage,
+  Rsi,
+  Volume,
   Vwap,
   type CandlePoint,
   type IndicatorPrice,
@@ -20,6 +23,10 @@ import { APP_THEME, colors } from "../../demo-lib/theme";
 const MODES = [
   { value: "candle", label: "Candles" },
   { value: "line", label: "Line" },
+] as const;
+const POSITIONS = [
+  { value: "bottom", label: "Below" },
+  { value: "top", label: "Above" },
 ] as const;
 const COLORS = { average: "#f59e0b", bands: "#818cf8", vwap: "#ec4899", highest: "#14b8a6" };
 
@@ -76,6 +83,10 @@ export default function IndicatorsScreen() {
   const [isBandsOn, setBandsOn] = useState(true);
   const [isVwapOn, setVwapOn] = useState(false);
   const [isHighestOn, setHighestOn] = useState(false);
+  const [isVolumeOn, setVolumeOn] = useState(true);
+  const [isRsiOn, setRsiOn] = useState(true);
+  const [isMacdOn, setMacdOn] = useState(false);
+  const [position, setPosition] = useState<"bottom" | "top">("bottom");
 
   const [initial] = useState(history);
   const candles = useSharedValue(initial.slice(0, -1));
@@ -99,8 +110,9 @@ export default function IndicatorsScreen() {
   return (
     <DemoScreen
       title="Indicators"
-      description="Moving averages, Bollinger Bands, VWAP and your own formulas, added as children of the chart."
+      description="Moving averages, volume, RSI, MACD and your own formulas, added as children of the chart. Hold to read them all."
       docs="guides/indicators"
+      chartWrapperStyle={{ height: 460 }}
       chart={
         <View style={styles.chart}>
           <LiveChart
@@ -120,20 +132,29 @@ export default function IndicatorsScreen() {
             {isBandsOn && <BollingerBands period={20} color={COLORS.bands} />}
             {isAverageOn && <MovingAverage period={9} type="exponential" color={COLORS.average} />}
             {isVwapOn && <Vwap color={COLORS.vwap} strokeWidth={2} />}
-            {isHighestOn && <Indicator compute={highest} color={COLORS.highest} intervals={[4, 4]} />}
+            {isHighestOn && <Indicator compute={highest} label="High 10" color={COLORS.highest} intervals={[4, 4]} />}
+            {isVolumeOn && mode === "candle" && <Volume position={position} height={56} />}
+            {isRsiOn && <Rsi position={position} />}
+            {isMacdOn && <Macd position={position} />}
           </LiveChart>
         </View>
       }
     >
       <ChipRow label="Chart" options={MODES} value={mode} onChange={setMode} />
-      <ControlRow label="Indicators">
+      <ControlRow label="Panels">
+        <ToggleChip label="Volume" value={isVolumeOn} onChange={setVolumeOn} />
+        <ToggleChip label="RSI" value={isRsiOn} onChange={setRsiOn} />
+        <ToggleChip label="MACD" value={isMacdOn} onChange={setMacdOn} />
+      </ControlRow>
+      <ChipRow label="Panels go" options={POSITIONS} value={position} onChange={setPosition} />
+      <ControlRow label="On the price">
         <ToggleChip label="Average" value={isAverageOn} onChange={setAverageOn} />
         <ToggleChip label="Bollinger" value={isBandsOn} onChange={setBandsOn} />
         <ToggleChip label="VWAP" value={isVwapOn} onChange={setVwapOn} />
         <ToggleChip label="Highest 10" value={isHighestOn} onChange={setHighestOn} />
       </ControlRow>
       <Text style={styles.hint}>
-        Highest 10 is a formula written in this screen. VWAP needs volume, so it only shows on candles.
+        Highest 10 is a formula written in this screen. VWAP and volume only show on candles, because a line has no volume.
       </Text>
     </DemoScreen>
   );

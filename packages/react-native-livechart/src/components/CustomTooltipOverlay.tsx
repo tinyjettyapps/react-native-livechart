@@ -10,7 +10,7 @@ import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import type { ChartPadding } from "../draw/line";
 import type { TooltipLayout } from "../hooks/crosshairShared";
 import { resolveCrosshairVisibleOpacity } from "../hooks/useCrosshairVisibleOpacity";
-import type { CandleGap, CandlePoint, Marker, TooltipRenderProps } from "../types";
+import type { CandleGap, CandlePoint, Marker, TooltipRenderProps, ScrubIndicator } from "../types";
 
 // Mirror the Skia tooltip's offsets (see crosshairShared.ts) so a custom pill
 // lines up with where the built-in one would sit. The vertical edge gap is
@@ -44,6 +44,7 @@ export function CustomTooltipOverlay({
   scrubCandle,
   scrubGap,
   scrubMarkers,
+  scrubIndicators,
   tooltipLayout,
   engine,
   padding,
@@ -64,6 +65,7 @@ export function CustomTooltipOverlay({
   /** Explicit line or candle gap under the crosshair; omitted/`null` outside one. */
   scrubGap?: SharedValue<CandleGap | null>;
   scrubMarkers?: SharedValue<Marker[]>;
+  scrubIndicators?: SharedValue<ScrubIndicator[]>;
   tooltipLayout: SharedValue<TooltipLayout>;
   engine: ChartEngineLayout;
   padding: ChartPadding;
@@ -91,6 +93,7 @@ export function CustomTooltipOverlay({
   const nullCandle = useSharedValue<CandlePoint | null>(null);
   const nullGap = useSharedValue<CandleGap | null>(null);
   const emptyMarkers = useSharedValue<Marker[]>([]);
+  const noIndicators = useSharedValue<ScrubIndicator[]>([]);
 
   const ctx: TooltipRenderProps = {
     markers: scrubMarkers ?? emptyMarkers,
@@ -101,6 +104,7 @@ export function CustomTooltipOverlay({
     active: scrubActive,
     candle: scrubCandle ?? nullCandle,
     gap: scrubGap ?? nullGap,
+    indicators: scrubIndicators ?? noIndicators,
   };
   const element = renderTooltip(ctx);
 

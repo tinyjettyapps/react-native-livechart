@@ -170,6 +170,7 @@ interface IndicatorPrice {
 type IndicatorValue = number | null; // null: no value yet
 
 interface IndicatorLineStyle {
+  label?: string;                // names the value while scrubbing; "" hides it
   color?: string;                // default: the chart's line color
   strokeWidth?: number;          // default 1.5
   opacity?: number;              // default 1
@@ -193,6 +194,61 @@ interface BollingerBandsProps extends IndicatorLineStyle {
 }
 
 type VwapProps = IndicatorLineStyle;
+
+// Shared by every panel.
+interface IndicatorPanelLayout {
+  position?: "bottom" | "top";              // default "bottom"
+  height?: number;                          // px; default 72
+  label?: string;
+  formatValue?: (value: number) => string;  // a worklet
+}
+
+interface IndicatorPanelProps extends IndicatorPanelLayout {
+  min?: number;         // default: fits the visible values and guides
+  max?: number;
+  guides?: number[];
+  children: ReactNode;  // Indicator and IndicatorBars
+}
+
+// Only inside an IndicatorPanel.
+interface IndicatorBarsProps {
+  compute: IndicatorProps["compute"];
+  label?: string;
+  opacity?: number;
+  colorBy?: "value" | "candle";  // default "value"
+  upColor?: string;
+  downColor?: string;
+}
+
+interface RsiProps extends IndicatorPanelLayout {
+  period?: number;     // default 14
+  guides?: number[];   // default [30, 70]
+  color?: string;
+  strokeWidth?: number;
+}
+
+interface MacdProps extends IndicatorPanelLayout {
+  fast?: number;       // default 12
+  slow?: number;       // default 26
+  signal?: number;     // default 9
+  color?: string;
+  signalColor?: string;
+  upColor?: string;    // histogram
+  downColor?: string;
+  strokeWidth?: number;
+}
+
+interface VolumeProps extends IndicatorPanelLayout {
+  upColor?: string;
+  downColor?: string;
+  opacity?: number;    // default 0.6
+}
+
+// In `ScrubPoint.indicators` and `TooltipRenderProps.indicators`.
+interface ScrubIndicator {
+  label: string;
+  value: number;
+}
 ```
 
 ## Momentum
@@ -414,6 +470,7 @@ interface ScrubPointCore {
 interface ScrubPoint extends ScrubPointCore {
   candle?: CandlePoint; // candle mode only
   gap?: ChartGap; // line or candle mode, when a bridged declared gap supplies value
+  indicators?: ScrubIndicator[]; // labelled indicator values; omitted without indicators
 }
 
 interface ScrubPointMulti extends ScrubPointCore {
@@ -1050,6 +1107,8 @@ interface TooltipRenderProps {
   candle: SharedValue<CandlePoint | null>;
   // Line or candle mode: the declared gap under the crosshair (null otherwise).
   gap: SharedValue<ChartGap | null>;
+  // Labelled indicator values under the crosshair ([] when there are none).
+  indicators: SharedValue<ScrubIndicator[]>;
 }
 ```
 

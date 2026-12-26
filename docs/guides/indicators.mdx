@@ -1,7 +1,7 @@
 ---
 title: Indicators
 icon: "chart-line"
-description: "Add moving averages, Bollinger Bands, VWAP or your own formulas as children of the chart."
+description: "Add moving averages, Bollinger Bands, VWAP, volume, RSI, MACD or your own formulas as children of the chart."
 ---
 
 <Note>
@@ -10,22 +10,25 @@ description: "Add moving averages, Bollinger Bands, VWAP or your own formulas as
   in the example app under **Annotations & overlays → Indicators**.
 </Note>
 
-Put an indicator inside `LiveChart` and it draws itself over the price. It reads the
-chart's own prices, so there is nothing to pass in and nothing to calculate first:
+Put an indicator inside `LiveChart` and it draws itself over the price, or in a panel
+of its own. It reads the chart's own prices, so there is nothing to pass in and
+nothing to calculate first:
 
 ```tsx
-import { BollingerBands, LiveChart, MovingAverage } from "react-native-livechart";
+import { BollingerBands, LiveChart, MovingAverage, Rsi, Volume } from "react-native-livechart";
 
 <LiveChart data={data} value={value} mode="candle" candles={candles} liveCandle={liveCandle}>
   <BollingerBands period={20} color="#818cf8" />
   <MovingAverage period={9} type="exponential" color="#f59e0b" />
+  <Volume height={56} />
+  <Rsi period={14} />
 </LiveChart>;
 ```
 
 Stack as many as you like. Later ones are drawn on top, and an ordinary condition
 such as `{isOn && <Vwap />}` turns one on and off.
 
-## Built in
+## On the price
 
 | Component        | Options                                                                      |
 | ---------------- | ---------------------------------------------------------------------------- |
@@ -36,6 +39,49 @@ such as `{isOn && <Vwap />}` turns one on and off.
 All of them, and `Indicator` below, take `color`, `strokeWidth`, `opacity`,
 `intervals` for a dashed line, and `includeInRange`. The price range makes room for
 an indicator by default. Set `includeInRange={false}` to let it run off the plot.
+
+## In a panel
+
+| Component | Options                                                                                                                |
+| --------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `Volume`  | `upColor`, `downColor`, `opacity`. Needs candles with `volume`                                                         |
+| `Rsi`     | `period` (default `14`), `guides` (default `[30, 70]`), `color`, `strokeWidth`                                         |
+| `Macd`    | `fast` (`12`), `slow` (`26`), `signal` (`9`), `color`, `signalColor`, `upColor`, `downColor`, `strokeWidth`            |
+
+Every panel also takes:
+
+- `position`: `"bottom"` (default) puts it between the price and the time axis, `"top"`
+  above the price.
+- `height` in px, `72` by default.
+- `label`, shown in its top left corner, and `formatValue` for its values.
+
+```tsx
+<Volume position="top" height={48} />
+<Macd fast={8} slow={21} signal={5} />
+```
+
+Panels on the same side stack downwards in the order they were added. One you turn on
+later goes last. Their height comes out of the price plot, so give a chart with
+several of them more height. An `insets.top` or `insets.bottom` of your own covers
+only the space beyond the panels.
+
+<Note>
+  `Volume` and the chart's [`volume`](/guides/candlestick) prop show the same bars. The
+  prop is lighter. The component can go on top, has a label and reads out its value.
+</Note>
+
+## Reading values
+
+While someone scrubs, the vertical line runs through every panel and each value
+follows it:
+
+- Indicators on the price are listed in the tooltip, below the price and time.
+- A panel shows its values next to its label. Without a crosshair they are the latest.
+
+`onScrub` gets the same values in `point.indicators`, and a custom `renderTooltip` in
+`indicators`: a list of `{ label, value }`. The built-in indicators have labels such as
+`MA 20`. Give your own a `label`, or it is left out of all three. `label=""` hides a
+built-in one.
 
 ## Your own formula
 
@@ -54,7 +100,7 @@ function highestOfTen(prices: IndicatorPrice[]) {
   });
 }
 
-<Indicator compute={highestOfTen} color="#14b8a6" />;
+<Indicator compute={highestOfTen} label="High 10" color="#14b8a6" />;
 ```
 
 Each price has `time`, `value`, `open`, `high`, `low` and `volume`. `value` is a
@@ -68,6 +114,25 @@ export const HighestOfTen = (style: IndicatorLineStyle) => (
   <Indicator {...style} compute={highestOfTen} />
 );
 ```
+
+### In a panel of its own
+
+A formula whose values are nowhere near the price needs its own scale. Put it in an
+`IndicatorPanel`, together with anything else that shares that scale:
+
+```tsx
+import { Indicator, IndicatorBars, IndicatorPanel } from "react-native-livechart";
+
+<IndicatorPanel label="Range" height={60} position="bottom">
+  <IndicatorBars compute={candleRange} label="Range" colorBy="candle" />
+  <Indicator compute={averageRange} label="Average" color="#f59e0b" />
+</IndicatorPanel>;
+```
+
+`IndicatorBars` draws bars from zero. `colorBy="value"` (default) colors them by their
+sign, `"candle"` by whether their candle rose. The panel fits its visible values and
+any `guides`, which are dashed lines with a label at the price axis. Fix either end
+with `min` and `max`.
 
 ### Don't use an effect
 
@@ -94,8 +159,6 @@ you show, and its line reaches the left edge.
 
 - `LiveChart` only. In [`LiveChartSeries`](/guides/stacked-series), pass your own
   line as another series.
-- Indicators share the price axis. Ones with a scale of their own, such as RSI or
-  MACD, don't fit on it.
 - Children are drawn on the Skia canvas. React Native views belong in
   [`renderOverlay`](/guides/overlay-bridge).
-- The scrub tooltip and `onScrub` report the price, not indicator values.
+- Panel heights are fixed. They can't be dragged.
