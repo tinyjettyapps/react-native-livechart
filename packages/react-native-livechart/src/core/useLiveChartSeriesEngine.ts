@@ -20,6 +20,7 @@ import {
   type MultiEngineTickInput,
   type MultiEngineTickMutable,
 } from "./liveChartSeriesEngineTick";
+import type { RebasedSeries } from "../hooks/useRebasedSeries";
 import type { IndicatorReadouts } from "../math/indicators";
 import type { HistoryRevision } from "./historyRangeCache";
 import { useHistoryRevision } from "./useHistoryRevision";
@@ -172,6 +173,8 @@ export interface MultiEngineFrameRefs {
    * tick. Optional for callers/tests.
    */
   snapSV?: SharedValue<boolean>;
+  /** What the last frame's values were measured in, to tell when that changes. */
+  drawnUnits?: SharedValue<string>;
   /** Wait for measured, visible data before fitting the initial range. */
   initialFitPendingSV?: SharedValue<boolean>;
   extremaMinValue: SharedValue<number>;
@@ -261,6 +264,17 @@ export function applyLiveChartSeriesEngineFrame(
   // and clear it below so only this frame snaps (live ticks stay smoothed).
   const snap = sv.snapSV?.value ?? false;
   const seriesSnap = sv.series.value;
+  const isMeasured = sv.canvasWidth.value !== 0 && sv.canvasHeight.value !== 0;
+  // Percentages replacing prices move every value; easing there would sweep the chart.
+  // Read from what is drawn: a flag set by the render that switches is used up by a last
+  // frame of the old units, and the converted series arrive frames later.
+  const visibleBase = sv.visibleBaseSV?.value;
+  const drawnUnits = sv.drawnUnits?.value ?? "";
+  let units = drawnUnits;
+  if (visibleBase) units = `visible ${visibleBase}`;
+  else if (seriesSnap.length > 0) units = (seriesSnap[0] as Partial<RebasedSeries>).units ?? "price";
+  const hasNewUnits = drawnUnits !== "" && units !== drawnUnits;
+  if (isMeasured && units !== drawnUnits && sv.drawnUnits) sv.drawnUnits.value = units;
   let initialFit = false;
   if (sv.initialFitPendingSV?.value && sv.canvasWidth.value > 0 && sv.canvasHeight.value > 0) {
     for (let i = 0; i < seriesSnap.length; i++) {
@@ -337,7 +351,8 @@ export function applyLiveChartSeriesEngineFrame(
   input.adaptiveSpeedBoost = sv.adaptiveSpeedBoostSV?.value;
   input.exaggerate = sv.exaggerateSV.value;
   input.referenceValue = sv.referenceValue.value;
-  input.visibleBase = sv.visibleBaseSV?.value;
+  input.visibleBase = visibleBase;
+  if (hasNewUnits) state.rebased = undefined;
   const ranges = sv.indicatorRanges?.value;
   let levels = sv.referenceValues?.value;
   if (input.visibleBase) {
@@ -365,7 +380,7 @@ export function applyLiveChartSeriesEngineFrame(
   input.revision = revision;
   input.nowSeconds = Date.now() / 1000;
   input.paused = sv.pausedSV.value;
-  input.snap = snap || initialFit || sv.staticSV?.value === true;
+  input.snap = snap || hasNewUnits || initialFit || sv.staticSV?.value === true;
   input.viewEnd = sv.viewEndSV?.value;
   input.allowFutureViewEnd = sv.allowFutureViewEndSV?.value ?? false;
   // A static chart gets no further frames to glide in.
@@ -414,7 +429,7 @@ export function applyLiveChartSeriesEngineFrame(
   // Clear the one-shot snap so the next frame eases normally again — but only
   // once a real (measured) frame consumed it (the tick early-returns on a
   // zero-size canvas before applying the snap). See applyLiveChartEngineFrame.
-  if (snap && sv.snapSV && sv.canvasWidth.value !== 0 && sv.canvasHeight.value !== 0) {
+  if (snap && sv.snapSV && isMeasured) {
     sv.snapSV.value = false;
   }
 }
@@ -519,6 +534,7 @@ export function useLiveChartSeriesEngine(
   // A placeholder 0–1 range must not delay the first visible chart when
   // expansion animation is enabled. Consume this only after data and size arrive.
   const initialFitPendingSV = useSharedValue(true);
+  const drawnUnits = useSharedValue("");
   const lastSnapKey = useRef(config.snapKey);
   // Layout effect so the snap flag lands before the commit paints — a passive
   // effect leaves one frame of new data in the old framing (mirrors useLiveChartEngine).
@@ -589,6 +605,7 @@ export function useLiveChartSeriesEngine(
     liveEdgeSV: liveEdge,
     followingSV: following,
     snapSV,
+    drawnUnits,
     initialFitPendingSV,
     extremaMinValue,
     extremaMaxValue,

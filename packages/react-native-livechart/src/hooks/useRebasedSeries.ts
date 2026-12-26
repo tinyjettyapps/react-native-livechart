@@ -4,8 +4,13 @@ import { isRebased, toAxisUnits } from "../math/priceScale";
 import { rebaseCandle } from "../math/visibleBase";
 import type { PriceScaleMode, SeriesConfig } from "../types";
 
+/** A series whose prices were converted, and to what. */
+export interface RebasedSeries extends SeriesConfig {
+  units: PriceScaleMode;
+}
+
 /** Each series measured from its own reference price. */
-export function rebaseSeries(series: SeriesConfig[], mode: PriceScaleMode): SeriesConfig[] {
+export function rebaseSeries(series: SeriesConfig[], mode: PriceScaleMode): RebasedSeries[] {
   "worklet";
   return series.map((item) => {
     const { candles, liveCandle } = item;
@@ -20,6 +25,7 @@ export function rebaseSeries(series: SeriesConfig[], mode: PriceScaleMode): Seri
         value: toAxisUnits(point.value, base, mode),
       })),
       value: toAxisUnits(item.value, base, mode),
+      units: mode,
     };
   });
 }
@@ -32,6 +38,6 @@ export function useRebasedSeries(
   const isActive = isRebased(mode);
   const noSeries = useSharedValue<SeriesConfig[]>([]);
   const source = isActive ? series : noSeries;
-  const rebased = useDerivedValue(() => rebaseSeries(source.get(), mode));
+  const rebased = useDerivedValue<SeriesConfig[]>(() => rebaseSeries(source.get(), mode));
   return isActive ? rebased : series;
 }

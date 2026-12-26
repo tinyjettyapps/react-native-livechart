@@ -651,7 +651,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     // An `onUpdate` pulse animates by itself, so it lets the engine sleep.
     keepAwake: (dotCfg.show && dotCfg.pulse?.mode === "continuous") || degenCfg !== null,
     revealProgress: reveal.morphT,
-    // Switching units moves every value; easing there would sweep the chart.
+    // A static chart draws again when this changes. Others see new units by themselves.
     snapKey: isRebased(priceScale) ? `${priceScale}:${visibleBase !== undefined}:${snapKey}` : snapKey,
     scrollEnabled: timeScrollEnabled,
     allowFutureViewEnd: timeScrollOverscroll > 0,

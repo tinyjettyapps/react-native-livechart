@@ -257,6 +257,44 @@ describe("the start of the screen", () => {
   });
 });
 
+describe("changing the units", () => {
+  const PRICE = "linear";
+  const FIRST = "percentage";
+  const INDEX = { mode: "indexedTo100", base: "visible" } as const;
+  const range = () => [mockEngine.displayMin.get(), mockEngine.displayMax.get(), ...mockEngine.displaySeriesValues.get()];
+  it.each([
+    ["prices", PRICE, "the left edge", VISIBLE],
+    ["the left edge", VISIBLE, "prices", PRICE],
+    ["prices", PRICE, "the first point", FIRST],
+    ["the first point", FIRST, "prices", PRICE],
+    ["the first point", FIRST, "the left edge", VISIBLE],
+    ["percentages", VISIBLE, "an index", INDEX],
+    ["an index", INDEX, "percentages", VISIBLE],
+  ] as const)("from %s (%j) to %s redraws the axis at once", async (_from, before, _to, after) => {
+    const series = makeMutable(pair());
+    const props = { paused: true };
+    const { update } = await show(series, { ...props, priceScale: before }, <MovingAverage period={9} />);
+    const old = [...active].map((id) => callbacks.get(id)!);
+    await update({ ...props, priceScale: after }, <MovingAverage period={9} />);
+    // On a phone the old frame callback can still run after the render that replaced it.
+    await act(async () => {
+      for (const callback of old) callback({ timestamp: now, timeSincePreviousFrame: 1000 / 60 });
+      runMapperPass(1);
+    });
+    await pass(3);
+    const soon = range();
+    const drawn = mockEngine.series.get().map(({ data }) => data[data.length - 1].value);
+    await pass(300);
+    const settled = range();
+    const height = settled[1] - settled[0];
+    soon.forEach((value, i) => expect(Math.abs(value - settled[i])).toBeLessThan(height / 100));
+    expect(drawn).toEqual(mockEngine.series.get().map(({ data }) => data[data.length - 1].value));
+    // The numbers of the new units, not converted points kept from the old ones.
+    if (after === INDEX) for (const value of starts()) expect(value).toBeCloseTo(100);
+    if (after === VISIBLE) for (const value of starts()) expect(value).toBeCloseTo(0);
+  });
+});
+
 it("shows the same numbers in the tooltip, `onScrub`, the dots and the lines", async () => {
   const series = makeMutable(pair());
   const onScrub = jest.fn<void, [ScrubPointMulti | null]>();

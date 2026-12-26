@@ -65,6 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The live badge kept the whole chart redrawing for seconds after its color had
   visibly finished changing. This also held `static` and `autoSleep` charts awake.
 - Every half-pixel step of the time axis drew the chart twice.
+- Switching `LiveChartSeries` between prices, percentages and an index could show flat
+  lines for a second or two, while the axis eased from one unit to the other.
 - A price-axis label near the plot's edge kept fading, and the chart redrawing every
   frame, while the price range moved a little at a time.
 - An indicator dropped out of the price range for good when its screen was hidden and
