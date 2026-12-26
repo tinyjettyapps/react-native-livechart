@@ -29,11 +29,15 @@ const CHARTS = [
   { value: "candle", label: "Candles" },
   { value: "compare", label: "Compare" },
 ] as const;
+const BASES = [
+  { value: true, label: "First on screen" },
+  { value: false, label: "First point" },
+];
 const HINTS: Record<PriceScaleMode, string> = {
   linear: "Equal prices are equally tall. The early moves of a coin that grew 30× are flat.",
   logarithmic: "Equal percentage moves are equally tall, so early and late moves can be compared.",
-  percentage: "Change since the first point. In Compare, each asset starts at 0%.",
-  indexedTo100: "The first point reads 100. In Compare, each asset starts at 100.",
+  percentage: "Change since a first price. In Compare, each asset starts at 0%.",
+  indexedTo100: "The first price reads 100. In Compare, each asset starts at 100.",
 };
 
 const POINTS = 240;
@@ -76,6 +80,7 @@ function toCandles(points: LiveChartPoint[]): CandlePoint[] {
 export default function PriceScaleScreen() {
   const [scale, setScale] = useState<PriceScaleMode>("logarithmic");
   const [chart, setChart] = useState<Chart>("line");
+  const [isBaseVisible, setBaseVisible] = useState(true);
   const [isGestureOn, setGestureOn] = useState(true);
 
   const [initial] = useState(() => {
@@ -114,10 +119,9 @@ export default function PriceScaleScreen() {
     return () => clearInterval(timer);
   }, [initial, data, value, candles, series]);
 
+  const isRebased = scale === "percentage" || scale === "indexedTo100";
   const common = {
     theme: APP_THEME,
-    timeWindow: POINTS,
-    priceScale: scale,
     yAxis: { scaleGesture: isGestureOn },
   };
 
@@ -131,6 +135,10 @@ export default function PriceScaleScreen() {
           {chart === "compare" ? (
             <LiveChartSeries
               {...common}
+              priceScale={isBaseVisible ? { mode: scale, base: "visible" } : scale}
+              timeWindow={POINTS / 2}
+              timeScroll
+              zoom
               series={series}
               dot={{ valueLabel: true }}
               referenceLines={scale === "percentage" ? [{ value: 0, label: "Start" }] : undefined}
@@ -138,6 +146,8 @@ export default function PriceScaleScreen() {
           ) : (
             <LiveChart
               {...common}
+              priceScale={scale}
+              timeWindow={POINTS}
               accentColor={ACCENT}
               data={data}
               value={value}
@@ -152,10 +162,20 @@ export default function PriceScaleScreen() {
     >
       <ChipRow label="Scale" options={SCALES} value={scale} onChange={setScale} />
       <ChipRow label="Chart" options={CHARTS} value={chart} onChange={setChart} />
+      {chart === "compare" && isRebased && (
+        <ChipRow label="Measure from" options={BASES} value={isBaseVisible} onChange={setBaseVisible} />
+      )}
       <ControlRow>
         <ToggleChip label="Drag price axis to scale" value={isGestureOn} onChange={setGestureOn} />
       </ControlRow>
       <Text style={styles.hint}>{HINTS[scale]}</Text>
+      {chart === "compare" && isRebased && (
+        <Text style={styles.hint}>
+          {isBaseVisible
+            ? "Drag or pinch the chart: the lines always start together at its left edge."
+            : "Drag or pinch the chart: each line keeps the first point of its history as its start."}
+        </Text>
+      )}
     </DemoScreen>
   );
 }

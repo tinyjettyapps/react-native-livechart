@@ -225,6 +225,9 @@ With `priceScale="percentage"` or `"indexedTo100"`, an indicator on the price is
 calculated in the units of the axis, so that it lines up with its series. Your own
 `compute` gets those units there. Panels always calculate from the real prices.
 
+With [`base: "visible"`](/guides/price-scale#from-the-first-point-on-screen) your `compute` gets real
+prices on the price too, and what it returns is converted to the axis.
+
 The tooltip only lists indicators with
 [`scrub={{ seriesTooltip: true }}`](/guides/multi-series#per-series-scrub-tooltip),
 below the time. Its `formatSeriesValue` formats them. `onScrub` gets `indicators`

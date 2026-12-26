@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   price moves across it, with the line's value, the price and the direction. It also works
   while the chart is paused, asleep or scrolled back, and never fires because the line
   moved. The app has to be running.
+- `priceScale={{ mode: "percentage", base: "visible" }}` on `LiveChartSeries` measures
+  each series from its price at the left edge of the screen, so all lines start at 0%
+  (or 100 with `"indexedTo100"`) wherever the chart is scrolled or zoomed to. The mode
+  on its own keeps measuring from the first point or `SeriesConfig.base`.
 - `LiveChartSeries` accepts `autoSleep`, `static` and `isFrameLoopActive`, as `LiveChart`
   does. A paused, parked, still or off-screen chart can now stop drawing entirely.
 

@@ -128,6 +128,7 @@ export type {
   PriceScrollConfig,
   PriceScaleConfig,
   PriceScaleMode,
+  SeriesPriceScaleConfig,
   PulseConfig,
   RangeAnimationConfig,
   RectangleProps,

@@ -146,6 +146,9 @@ import { usePanelResize } from "../hooks/usePanelResize";
 import type { IndicatorReadouts } from "../math/indicators";
 import { formatIndexed, formatPercent, isRebased } from "../math/priceScale";
 
+/** Up to ten times this fits next to the plot. */
+const LAYOUT_PERCENTAGE = 10;
+
 function defaultSeriesFormat(scale: PriceScaleMode) {
   if (scale === "percentage") return formatPercent;
   return scale === "indexedTo100" ? formatIndexed : defaultFormatValue;
@@ -180,7 +183,7 @@ function resolveLiveChartSeriesInputs({
   nonNegative = false,
   maxValue,
   minRange,
-  priceScale = "linear",
+  priceScale: priceScaleProp = "linear",
   yRangeScale,
   windowBuffer = 0,
   windowBufferSeconds = 0,
@@ -190,7 +193,7 @@ function resolveLiveChartSeriesInputs({
   accessibilityLabel,
   accessibilityRole = "image",
   emptyText = "No data",
-  formatValue = defaultSeriesFormat(priceScale),
+  formatValue: formatValueProp,
   formatTime = defaultFormatTime,
   yAxis = true,
   xAxis = true,
@@ -225,6 +228,10 @@ function resolveLiveChartSeriesInputs({
   renderOffAxisReferenceLine,
   leftEdgeFade = true,
 }: LiveChartSeriesProps) {
+  const { mode: priceScale, base } =
+    typeof priceScaleProp === "object" ? priceScaleProp : { mode: priceScaleProp };
+  const visibleBase = base === "visible" && isRebased(priceScale) ? priceScale : undefined;
+  const formatValue = formatValueProp ?? defaultSeriesFormat(priceScale);
   const markerClusterCfg = resolveMarkerCluster(markerCluster);
   const markersActive = markers != null;
   const yAxisCfg = resolveYAxis(yAxis);
@@ -312,6 +319,7 @@ function resolveLiveChartSeriesInputs({
     maxValue,
     minRange,
     priceScale,
+    visibleBase,
     yRangeScale,
     windowBuffer,
     windowBufferSeconds,
@@ -470,6 +478,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     maxValue,
     minRange,
     priceScale,
+    visibleBase,
     yRangeScale,
     windowBuffer,
     windowBufferSeconds,
@@ -529,8 +538,9 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     renderOffAxisReferenceLine,
   } = resolveLiveChartSeriesInputs(props);
   // Percentages are measured in front of everything else, so the rest of the
-  // chart needs no knowledge of them.
-  const series = useRebasedSeries(sourceSeries, priceScale);
+  // chart needs no knowledge of them. From the left edge the engine measures them,
+  // since it decides where that edge is.
+  const series = useRebasedSeries(sourceSeries, visibleBase ? "linear" : priceScale);
   const fullSeriesOpacity = useSharedValue(1);
   const resolvedSeriesOpacity = seriesOpacity ?? fullSeriesOpacity;
   const emptyMarkers = useSharedValue<Marker[]>([]);
@@ -585,7 +595,8 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     xAxis: xAxisCfg !== null,
     font: skiaFont,
     formatValue,
-    currentValue: valueLayoutSample,
+    // Prices say nothing about how wide their percentages are.
+    currentValue: visibleBase ? LAYOUT_PERCENTAGE : valueLayoutSample,
     pulse: dotCfg.pulse,
     dotGlow: dotCfg.glow,
     multiSeriesDotRadius: dotOuterRadius,
@@ -641,7 +652,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     keepAwake: (dotCfg.show && dotCfg.pulse?.mode === "continuous") || degenCfg !== null,
     revealProgress: reveal.morphT,
     // Switching units moves every value; easing there would sweep the chart.
-    snapKey: isRebased(priceScale) ? `${priceScale}:${snapKey}` : snapKey,
+    snapKey: isRebased(priceScale) ? `${priceScale}:${visibleBase !== undefined}:${snapKey}` : snapKey,
     scrollEnabled: timeScrollEnabled,
     allowFutureViewEnd: timeScrollOverscroll > 0,
     returnToLiveMs,
@@ -651,10 +662,12 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     exaggerate,
     referenceValues: refValues,
     indicatorRanges,
+    indicatorReadouts,
     nonNegative,
     maxValue,
     minRange,
     isLog: priceScale === "logarithmic",
+    visibleBase,
     yRangeScale: effectiveYRangeScale,
     windowBuffer,
     windowBufferSeconds,
@@ -934,7 +947,8 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     children,
     indicatorRanges,
     indicatorReadouts,
-    seriesOnAxis: series,
+    seriesOnAxis: visibleBase ? engine.series : series,
+    visibleBase,
     isRebasedScale: isRebased(priceScale),
     presentationTime,
     drawingLayer,
@@ -1245,10 +1259,10 @@ function SeriesChartStack({ model }: { model: LiveChartSeriesModel }) {
 }
 
 function SeriesIndicatorLayer({ model }: { model: LiveChartSeriesModel }) {
-  const { yAxisCfg, seriesOnAxis, series, presentationTime } = model;
+  const { yAxisCfg, seriesOnAxis, series, visibleBase, presentationTime } = model;
   const seriesList = useMemo(
-    () => ({ onAxis: seriesOnAxis, priced: series, presentationTime }),
-    [seriesOnAxis, series, presentationTime],
+    () => ({ onAxis: seriesOnAxis, priced: series, visibleBase, presentationTime }),
+    [seriesOnAxis, series, visibleBase, presentationTime],
   );
   return (
     <Group opacity={model.seriesOpacity}>

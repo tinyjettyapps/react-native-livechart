@@ -14,6 +14,8 @@ const SECONDS_PER_DAY = 86_400;
 /** An indicator's value where it is drawn. `up` picks a bar's color. */
 export interface IndicatorPoint extends LiveChartPoint {
   up: boolean;
+  /** `value` before it was converted to the units of an axis that measures from its left edge. */
+  price?: number;
 }
 
 /** Where an indicator's prices are drawn, and whose they are. */

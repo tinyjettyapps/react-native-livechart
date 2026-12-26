@@ -141,6 +141,14 @@ export function toAxisUnits(
   return mode === "indexedTo100" ? change + 100 : change;
 }
 
+/** A value in axis units, after its reference price moved from `from` to `to`. */
+export function moveBase(value: number, from: number, to: number, mode: PriceScaleMode): number {
+  "worklet";
+  if (from === to || !isUsableBase(from) || !isUsableBase(to)) return value;
+  const change = mode === "indexedTo100" ? value - 100 : value;
+  return toAxisUnits(from + (change / 100) * Math.abs(from), to, mode);
+}
+
 /** Enough decimals to tell neighbouring grid labels apart; two without a grid. */
 function decimalsFor(tickStep: number | undefined): number {
   "worklet";

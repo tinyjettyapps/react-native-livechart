@@ -74,7 +74,9 @@ export interface IndicatorProps extends IndicatorLineStyle {
    *
    * On the price plot of a `LiveChartSeries` with a `"percentage"` or
    * `"indexedTo100"` `priceScale`, the prices are in the units of that axis. In a
-   * panel they are always the real ones.
+   * panel they are always the real ones. So they are on the plot when the scale
+   * measures from the left edge ({@link SeriesPriceScaleConfig.base}): the returned
+   * values are then converted, and nothing is calculated again while the chart scrolls.
    */
   compute: (prices: IndicatorPrice[]) => IndicatorValue[];
 }
@@ -1781,6 +1783,20 @@ export interface PriceScaleConfig {
   format?: (value: number, tickStep?: number) => string;
 }
 
+/** Object form of {@link LiveChartSeriesProps.priceScale}. */
+export interface SeriesPriceScaleConfig {
+  mode: PriceScaleMode;
+  /**
+   * `"visible"` measures each series from its price at the left edge of the screen, so
+   * on a `"percentage"` or `"indexedTo100"` axis all lines start together wherever the
+   * chart is scrolled or zoomed to. {@link SeriesConfig.base} is then ignored. A series
+   * that starts later is measured from its first point, and candles from their opens.
+   *
+   * By default each series keeps one reference: its `base`, or its first point.
+   */
+  base?: "visible";
+}
+
 /**
  * A snapshot of the chart's live scale — the value range, time window, and plot
  * rect at one frame. Carried by {@link ChartOverlayContext.scale} (a `SharedValue`
@@ -2340,6 +2356,8 @@ export interface SeriesConfig {
   /**
    * Reference price for a percentage or indexed `priceScale`, such as yesterday's
    * close. Defaults to the first point in `data`, or the first candle's open.
+   * Ignored when the scale measures from the left edge
+   * ({@link SeriesPriceScaleConfig.base}).
    */
   base?: number;
   /** Line color. Defaults to the built-in series color palette. */
@@ -3755,9 +3773,10 @@ export interface LiveChartSeriesProps extends LiveChartCoreProps {
    * ({@link SeriesConfig.base}, else its first point), so assets with very
    * different prices can be compared. Every value on the chart is then in those
    * units: `formatValue`, reference lines, marker values, `minRange` and the
-   * values `onScrub` reports. Default `"linear"`.
+   * values `onScrub` reports. The object form can measure from the left edge of the
+   * screen instead; see {@link SeriesPriceScaleConfig.base}. Default `"linear"`.
    */
-  priceScale?: PriceScaleMode;
+  priceScale?: PriceScaleMode | SeriesPriceScaleConfig;
   /**
    * UI-thread presentation clock in Unix seconds. Each frame reads this head;
    * undefined falls back to nowOverride or wall time. Paths/dots end at the

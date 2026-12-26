@@ -47,12 +47,14 @@ when width changes. Inline labels and axis badges may need extra space;
 `insets.right` remains authoritative.
 
 
-<ParamField body="priceScale" type="PriceScaleMode" default="linear">
+<ParamField body="priceScale" type="PriceScaleMode | SeriesPriceScaleConfig" default="linear">
   `"linear"`, `"logarithmic"`, `"percentage"` or `"indexedTo100"`. The last two
   measure each series from `SeriesConfig.base` or its first point, so assets
   with different prices can be compared. Every value on the chart is then in
   those units, including `formatValue`, reference lines, marker values,
-  `minRange` and `onScrub`. See [Price scale](/guides/price-scale).
+  `minRange` and `onScrub`. `{ mode: "percentage", base: "visible" }` measures
+  from the left edge of the screen instead, so all lines start together wherever
+  the chart is scrolled or zoomed to. See [Price scale](/guides/price-scale).
 </ParamField>
 
 [`closedHours`](/guides/closed-hours) is a `LiveChart` prop. This component always

@@ -14,12 +14,13 @@ import {
 import { MS_PER_FRAME_60FPS, RETURN_TO_LIVE_MS } from "../constants";
 import { useDemandFrameLoop } from "../hooks/useDemandFrameLoop";
 import { hasSameItems } from "../lib/hasSameItems";
-import type { LiveChartSeriesProps, LiveChartPoint, SeriesRangeAnimationConfig, SeriesConfig } from "../types";
+import type { LiveChartSeriesProps, LiveChartPoint, PriceScaleMode, SeriesRangeAnimationConfig, SeriesConfig } from "../types";
 import {
   tickLiveChartSeriesEngineFrame,
   type MultiEngineTickInput,
   type MultiEngineTickMutable,
 } from "./liveChartSeriesEngineTick";
+import type { IndicatorReadouts } from "../math/indicators";
 import type { HistoryRevision } from "./historyRangeCache";
 import { useHistoryRevision } from "./useHistoryRevision";
 import type { ChartEngineScroll, MultiEngineState } from "./useLiveChartEngine";
@@ -42,9 +43,13 @@ export interface MultiSeriesEngineConfig {
   referenceValues?: number[];
   /** Visible extremes of the chart's indicators, folded into the fit the same way. */
   indicatorRanges?: SharedValue<Record<string, number[]>>;
+  /** With {@link visibleBase} the extremes are prices, and this tells whose. */
+  indicatorReadouts?: SharedValue<IndicatorReadouts>;
   nonNegative?: boolean;
   /** Logarithmic price axis. */
   isLog?: boolean;
+  /** Measure each series from its price at the left edge. See {@link MultiEngineTickInput.visibleBase}. */
+  visibleBase?: PriceScaleMode;
   maxValue?: number;
   minRange?: number;
   /** Positive, finite live Y-range multiplier (1 = auto-fit); read each frame. */
@@ -126,8 +131,10 @@ export interface MultiEngineFrameRefs {
   referenceValue: FrameParameter<number | undefined>;
   referenceValues?: FrameParameter<number[] | undefined>;
   indicatorRanges?: SharedValue<Record<string, number[]>>;
+  indicatorReadouts?: SharedValue<IndicatorReadouts>;
   nonNegativeSV?: FrameParameter<boolean>;
   isLogSV?: FrameParameter<boolean>;
+  visibleBaseSV?: FrameParameter<PriceScaleMode | undefined>;
   maxValueSV?: FrameParameter<number | undefined>;
   minRangeSV?: FrameParameter<number | undefined>;
   yRangeScaleSV?: SharedValue<number>;
@@ -330,9 +337,16 @@ export function applyLiveChartSeriesEngineFrame(
   input.adaptiveSpeedBoost = sv.adaptiveSpeedBoostSV?.value;
   input.exaggerate = sv.exaggerateSV.value;
   input.referenceValue = sv.referenceValue.value;
+  input.visibleBase = sv.visibleBaseSV?.value;
   const ranges = sv.indicatorRanges?.value;
   let levels = sv.referenceValues?.value;
-  for (const id in ranges) levels = (levels ?? []).concat(ranges[id]);
+  if (input.visibleBase) {
+    const readouts = sv.indicatorReadouts?.value;
+    input.indicatorPrices = [];
+    for (const id in ranges) input.indicatorPrices.push({ seriesId: readouts?.[id]?.series?.id, prices: ranges[id] });
+  } else {
+    for (const id in ranges) levels = (levels ?? []).concat(ranges[id]);
+  }
   input.referenceValues = levels;
   input.nonNegative = sv.nonNegativeSV?.value ?? false;
   input.isLog = sv.isLogSV?.value ?? false;
@@ -347,6 +361,8 @@ export function applyLiveChartSeriesEngineFrame(
   input.windowBuffer = sv.windowBufferSV?.value ?? 0;
   input.windowBufferSeconds = sv.windowBufferSecondsSV?.value ?? 0;
   input.series = seriesSnap;
+  const revision = sv.seriesRevision?.value;
+  input.revision = revision;
   input.nowSeconds = Date.now() / 1000;
   input.paused = sv.pausedSV.value;
   input.snap = snap || initialFit || sv.staticSV?.value === true;
@@ -384,13 +400,13 @@ export function applyLiveChartSeriesEngineFrame(
   // calculated their range and tips. Publish from the same measured frame and
   // the same input read above. Copy entries because producers can mutate live
   // values in place; retain history arrays to avoid copying every point per frame.
-  const revision = sv.seriesRevision?.value;
+  const drawn = input.visibleBase && state.rebased ? state.rebased.series.map((item) => item.series) : seriesSnap;
   if (sv.renderedSeries && input.canvasWidth !== 0 && input.canvasHeight !== 0 &&
-    (!revision || revision !== scratch?.drawnRevision || !hasSameItems(sv.renderedSeries.value, seriesSnap))) {
+    (!revision || revision !== scratch?.drawnRevision || !hasSameItems(sv.renderedSeries.value, drawn))) {
     if (scratch) scratch.drawnRevision = revision;
     const rendered: SeriesConfig[] = [];
-    for (let i = 0; i < seriesSnap.length; i++) {
-      rendered.push({ ...seriesSnap[i] });
+    for (let i = 0; i < drawn.length; i++) {
+      rendered.push({ ...drawn[i] });
     }
     sv.renderedSeries.value = rendered;
   }
@@ -444,6 +460,7 @@ export function useLiveChartSeriesEngine(
   const referenceValues = { value: config.referenceValues };
   const nonNegativeSV = { value: config.nonNegative ?? false };
   const isLogSV = { value: config.isLog ?? false };
+  const visibleBaseSV = { value: config.visibleBase };
   const maxValueSV = { value: config.maxValue };
   const minRangeSV = { value: config.minRange };
   const nowOverrideSV = { value: config.nowOverride };
@@ -511,7 +528,7 @@ export function useLiveChartSeriesEngine(
     snapSV.set(true);
   }, [config.snapKey, snapSV]);
 
-  const { series, indicatorRanges } = config;
+  const { series, indicatorRanges, indicatorReadouts } = config;
   const seriesRevision = useHistoryRevision(series, config.seriesChangeSource);
 
   // Reused per-frame output buffers (ping-ponged) — see applyLiveChartSeriesEngineFrame.
@@ -548,8 +565,10 @@ export function useLiveChartSeriesEngine(
     referenceValue,
     referenceValues,
     indicatorRanges,
+    indicatorReadouts,
     nonNegativeSV,
     isLogSV,
+    visibleBaseSV,
     maxValueSV,
     minRangeSV,
     yRangeScaleSV: config.yRangeScale,

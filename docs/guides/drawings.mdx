@@ -155,6 +155,11 @@ price, even when [`priceScale`](/guides/price-scale) labels the axis in percent.
 `LiveChartSeries` a percentage or indexed scale has no single price, so a drawing's values
 are percent or index points there. Drop drawings when you change the scale.
 
+With [`base: "visible"`](/guides/price-scale#from-the-first-point-on-screen) those percentages are
+measured from the left edge of the screen. A drawing at +5% stays at +5%, so it comes off the lines it
+was drawn on as the chart scrolls, and slowly at the live edge too. To mark something on a line, use
+one of the other references.
+
 A trend line is straight on the screen, also on a logarithmic axis.
 
 `time` is always real time. With [`closedHours`](/guides/closed-hours), an end inside

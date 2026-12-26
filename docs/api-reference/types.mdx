@@ -81,7 +81,7 @@ interface SeriesConfig {
                            // Source history stays unchanged. An explicit
                            // presentationTime uses already-recorded values immediately.
   base?: number;            // reference price for a percentage/indexed priceScale; default: first point,
-                           // or the first candle's open
+                           // or the first candle's open. Ignored with `base: "visible"`, below
   color?: string;
   label?: string;
   visible?: boolean;        // default true
@@ -96,8 +96,8 @@ interface SeriesConfig {
 }
 ```
 
-`priceScale` on both chart components takes a mode; `LiveChart` also takes the object form. See
-[Price scale](/guides/price-scale).
+`priceScale` on both chart components takes a mode or an object: `PriceScaleConfig` on `LiveChart`,
+`SeriesPriceScaleConfig` on `LiveChartSeries`. See [Price scale](/guides/price-scale).
 
 ```ts
 type PriceScaleMode = "linear" | "logarithmic" | "percentage" | "indexedTo100";
@@ -106,6 +106,13 @@ interface PriceScaleConfig {
   mode: PriceScaleMode;
   base?: number;      // reference price; default: first data point (first candle's open)
   format?: (value: number, tickStep?: number) => string; // worklet; axis labels only
+}
+
+interface SeriesPriceScaleConfig {
+  mode: PriceScaleMode;
+  // Measure each series from its price at the left edge of the screen.
+  // Default: from its own `base`, or its first point.
+  base?: "visible";
 }
 ```
 

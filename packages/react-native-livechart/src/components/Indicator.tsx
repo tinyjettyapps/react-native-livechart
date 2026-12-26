@@ -1,5 +1,5 @@
 import { DashPathEffect, Group, Path, type SkFont } from "@shopify/react-native-skia";
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, type ReactNode } from "react";
 import { useAnimatedReaction, useDerivedValue, type SharedValue } from "react-native-reanimated";
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import type { ChartPadding } from "../draw/line";
@@ -18,6 +18,7 @@ import {
   type IndicatorSlots,
 } from "../math/indicators";
 import type { IndicatorPanelArea, SetIndicatorPanel } from "../hooks/useIndicatorPanels";
+import { toAxisUnits } from "../math/priceScale";
 import { buildReferenceLineSeriesPoints } from "../math/referenceLineSeries";
 import { seriesCandleWidth } from "../math/seriesCandles";
 import type {
@@ -26,14 +27,19 @@ import type {
   CandlePoint,
   IndicatorPrice,
   IndicatorProps,
+  IndicatorValue,
   LiveChartPalette,
   LiveChartPoint,
   MovingAverageProps,
+  PriceScaleMode,
   SeriesConfig,
   VwapProps,
 } from "../types";
 
-/** Lowest and highest visible value of each indicator, by its id. */
+/**
+ * Lowest and highest visible value of each indicator, by its id. Prices when the axis
+ * measures from its left edge, so that nothing changes here while that edge moves.
+ */
 export type IndicatorRanges = Record<string, number[]>;
 
 /** What an indicator's values are drawn against: the price plot or a panel. */
@@ -53,6 +59,14 @@ interface IndicatorSource {
   slots: SharedValue<IndicatorSlots>;
   /** The panel these were picked for: its prices are not in the units of the price axis. */
   panel: string | null;
+  /** Set when these are prices and the axis they are drawn on measures from its left edge. */
+  units?: VisibleUnits;
+}
+
+interface VisibleUnits {
+  mode: PriceScaleMode;
+  /** As drawn: `base` is what each is measured from. */
+  drawn: SharedValue<SeriesConfig[]>;
 }
 
 /** What `seriesId` picks from in `LiveChartSeries`. */
@@ -61,6 +75,8 @@ export interface IndicatorSeriesList {
   onAxis: SharedValue<SeriesConfig[]>;
   /** As the app passed them. */
   priced: SharedValue<SeriesConfig[]>;
+  /** The axis' units when it measures from the left edge. `onAxis` then ends at the screen's. */
+  visibleBase: PriceScaleMode | undefined;
   presentationTime: SharedValue<number | undefined> | undefined;
 }
 
@@ -172,12 +188,14 @@ export function SeriesPrices({ seriesId, children }: { seriesId: string | undefi
 function PickedSeries({
   onAxis,
   priced,
+  visibleBase,
   presentationTime,
   seriesId,
   panel,
   children,
 }: IndicatorSeriesList & { seriesId: string | undefined; panel: string | null; children: ReactNode }) {
-  const all = panel === null ? onAxis : priced;
+  const mode = panel === null ? visibleBase : undefined;
+  const all = panel === null && !mode ? onAxis : priced;
   // The newest price a replay has reached. It moves price by price, so nothing is
   // calculated again on the frames in between.
   const lastTime = useDerivedValue(() => {
@@ -205,7 +223,10 @@ function PickedSeries({
       series: { id: item.id, name: item.label ?? item.id },
     };
   }, [all, seriesId, lastTime]);
-  const source = useMemo(() => ({ prices, slots, panel }), [prices, slots, panel]);
+  const source = useMemo(
+    () => ({ prices, slots, panel, units: mode && { mode, drawn: onAxis } }),
+    [prices, slots, panel, mode, onAxis],
+  );
   return <IndicatorSourceContext.Provider value={source}>{children}</IndicatorSourceContext.Provider>;
 }
 
@@ -236,21 +257,44 @@ export function useIndicatorValues({
   fromZero: boolean;
 }) {
   const { engine, readouts } = useIndicatorChart();
-  const { prices, slots } = useIndicatorSource();
+  const { prices, slots, units } = useIndicatorSource();
   const { panel, ranges } = useContext(IndicatorScaleContext)!;
   const { timestamp, displayWindow } = engine;
   const headTime = engine.tipTime ?? timestamp;
 
+  const { mode, drawn } = units ?? {};
+  // Not captured otherwise: they would run this on every frame.
+  const edge = units && timestamp;
+  const width = units && displayWindow;
+  // Scrolling moves the units, not the prices.
+  const calculated = useRef<{ from?: IndicatorPrice[]; by?: typeof compute; values: IndicatorValue[] }>({ values: [] });
   const points = useDerivedValue<IndicatorPoint[]>(() => {
     const all = prices.get();
-    const values = compute(all);
-    const at = slots.get().times;
+    const { times: at, series } = slots.get();
+    let values: IndicatorValue[];
+    let base = NaN;
+    let start = -Infinity;
+    let end = Infinity;
+    if (mode && drawn && edge && width) {
+      const last = calculated.current;
+      if (last.from !== all || last.by !== compute) calculated.current = { from: all, by: compute, values: compute(all) };
+      values = calculated.current.values;
+      base = indicatorSeries(drawn.get(), series?.id)?.base ?? NaN;
+      end = edge.get();
+      start = end - width.get();
+    } else {
+      values = compute(all);
+    }
     const result: IndicatorPoint[] = [];
     for (let i = 0; i < Math.min(values.length, at.length); i++) {
-      const value = values[i];
-      if (value === null || !Number.isFinite(value)) continue;
+      // The line enters from the last one before the left edge.
+      if (at[i + 1] < start) continue;
+      if (at[i - 1] > end) break;
+      const price = values[i];
+      if (price === null || !Number.isFinite(price)) continue;
+      const value = mode ? toAxisUnits(price, base, mode) : price;
       const up = colorBy === "candle" ? all[i].value >= all[i].open : value >= 0;
-      result.push({ time: at[i], value, up });
+      result.push(mode ? { time: at[i], value, up, price } : { time: at[i], value, up });
     }
     return result;
   });
@@ -277,8 +321,9 @@ export function useIndicatorValues({
       let max = -Infinity;
       for (let i = all.length - 1; i >= 0 && all[i].time > start; i--) {
         if (all[i].time > end) continue;
-        min = Math.min(min, all[i].value);
-        max = Math.max(max, all[i].value);
+        const value = all[i].price ?? all[i].value;
+        min = Math.min(min, value);
+        max = Math.max(max, value);
       }
       if (min > max) return "";
       // A string compares by content, so unchanged frames write nothing.

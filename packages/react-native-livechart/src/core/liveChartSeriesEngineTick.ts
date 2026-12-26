@@ -1,9 +1,10 @@
 import { MOTION_METRICS_DEFAULTS } from "../constants";
 import { rangeAnimationSpeed } from "../math/rangeAnimation";
 import { smoothstep } from "../math/squiggly";
-import type { LiveChartPoint, SeriesRangeAnimationConfig, SeriesConfig } from "../types";
+import type { LiveChartPoint, PriceScaleMode, SeriesRangeAnimationConfig, SeriesConfig } from "../types";
 import { seriesCandleWidth } from "../math/seriesCandles";
-import { easeLogBound, fitLogRange } from "../math/priceScale";
+import { easeLogBound, fitLogRange, moveBase, toAxisUnits } from "../math/priceScale";
+import { basePriceAt, rebaseVisible, type VisibleRebase } from "../math/visibleBase";
 import { advanceTimestampByPixel, lerpAndSettle } from "./liveChartEngineTick";
 
 const NO_POINTS: LiveChartPoint[] = [];
@@ -48,6 +49,8 @@ export interface MultiEngineTickMutable {
   extremaMaxTime: number;
   /** Previous frame's yRangeScale — detects an in-flight scale drag. */
   lastYRangeScale?: number;
+  /** With {@link MultiEngineTickInput.visibleBase}: what was drawn, and from which left edge. */
+  rebased?: { start: number; series: VisibleRebase[] };
 }
 
 export interface MultiEngineTickInput {
@@ -76,6 +79,15 @@ export interface MultiEngineTickInput {
   /** Logarithmic price scale: fit and ease the range by ratio, not difference. */
   isLog?: boolean;
   series: SeriesConfig[];
+  /**
+   * Measure each series from its price at the left edge, in these units. `series` holds
+   * prices, and everything written to the state is in axis units.
+   */
+  visibleBase?: PriceScaleMode;
+  /** With {@link visibleBase}, visible prices of indicators and whose they are, to fit too. */
+  indicatorPrices?: { seriesId: string | undefined; prices: number[] }[];
+  /** Replaced whenever a history changes, in place or not. */
+  revision?: object;
   nowSeconds?: number;
   /** Override the engine's "now" (unix seconds). */
   nowOverride?: number;
@@ -214,18 +226,8 @@ export function tickLiveChartSeriesEngineFrame(
   // One-shot settle (snapKey change): collapse this frame's easing so the
   // window / range / tips land on target instantly. See `MultiEngineTickInput.snap`.
   const snap = input.snap === true;
-  const series = input.series;
+  let series = input.series;
   const n = series.length;
-
-  while (state.displayValues.length < n) {
-    const i = state.displayValues.length;
-    state.displayValues.push(series[i].value);
-    state.opacities.push(series[i].visible !== false ? 1 : 0);
-  }
-  if (state.displayValues.length > n) {
-    state.displayValues.length = n;
-    state.opacities.length = n;
-  }
 
   // Pinch-zoom: ease toward the zoom override when set, else the configured
   // window (mirrors the single-series tick).
@@ -249,6 +251,43 @@ export function tickLiveChartSeriesEngineFrame(
   // Fit against the ordinary left edge. Reconstructing it from the extended
   // edge and width can round past a sample sitting exactly on the boundary.
   const winStart = anchoredFollowing ? start! : state.timestamp - state.displayWindow;
+
+  // The window above reads only times, so prices can be measured from its left edge
+  // here: what is drawn, fitted and labelled this frame then has one base.
+  const mode = input.visibleBase;
+  let rangeAnimation = input.rangeAnimation;
+  // Each series' old and new base, once the edge has moved.
+  let moves: { from: number; to: number }[] = [];
+  if (mode) {
+    const previous = state.rebased;
+    const end = scrolledBack ? state.timestamp : Infinity;
+    const rebased = series.map((item, i) =>
+      rebaseVisible(item, winStart, end, mode, input.revision, previous?.series[i]));
+    state.rebased = { start: winStart, series: rebased };
+    series = rebased.map((item) => item.series);
+    if (previous && previous.start !== winStart) {
+      // The old base comes from today's prices: a series whose prices were replaced has
+      // not scrolled.
+      moves = rebased.map(({ base }, i) => ({ from: basePriceAt(input.series[i], previous.start), to: base }));
+      // The tips keep their place on the lines.
+      for (let i = 0; i < n && i < state.displayValues.length; i++) {
+        state.displayValues[i] = moveBase(state.displayValues[i], moves[i].from, moves[i].to, mode);
+      }
+      // A fast scroll moves all lines at once. An eased expansion would let them leave the plot.
+      if (rangeAnimation && !unzoomedFollowing) rangeAnimation = { ...rangeAnimation, animateExpansion: false };
+    }
+  }
+
+  while (state.displayValues.length < n) {
+    const i = state.displayValues.length;
+    state.displayValues.push(series[i].value);
+    state.opacities.push(series[i].visible !== false ? 1 : 0);
+  }
+  if (state.displayValues.length > n) {
+    state.displayValues.length = n;
+    state.opacities.length = n;
+  }
+
   const range = state.displayMax - state.displayMin;
   const isLogRange = input.isLog === true && state.displayMin > 0;
 
@@ -268,6 +307,8 @@ export function tickLiveChartSeriesEngineFrame(
         else ehi = m;
       }
       if (elo > 0) target = pts[elo - 1].value;
+      // Not started yet: its later gain must not stretch the axis.
+      else if (mode && pts.length > 0) target = pts[0].value;
     }
     const cur = state.displayValues[i];
     const gapRatio =
@@ -298,6 +339,9 @@ export function tickLiveChartSeriesEngineFrame(
 
   let tMin = Infinity;
   let tMax = -Infinity;
+  // With `moves`: the same two, measured from the previous edge.
+  let wasMin = Infinity;
+  let wasMax = -Infinity;
   // Time of the running global min / max data point — captured so an extrema
   // label can be pinned at its x (data extrema only; the live tips folded below
   // into the Y range are snapshotted out before that).
@@ -309,6 +353,10 @@ export function tickLiveChartSeriesEngineFrame(
 
   for (let i = 0; i < n; i++) {
     if (series[i].visible === false) continue;
+    const othersMin = tMin;
+    const othersMax = tMax;
+    tMin = Infinity;
+    tMax = -Infinity;
     const { candles, liveCandle } = series[i];
     if (candles) {
       const width = seriesCandleWidth(series[i]);
@@ -373,7 +421,37 @@ export function tickLiveChartSeriesEngineFrame(
     const cv = state.displayValues[i];
     if (cv < tMin) tMin = cv;
     if (cv > tMax) tMax = cv;
+    if (mode && moves[i]) {
+      const { from, to } = moves[i];
+      const ends = [moveBase(tMin, to, from, mode), moveBase(tMax, to, from, mode)];
+      wasMin = Math.min(wasMin, ...ends);
+      wasMax = Math.max(wasMax, ...ends);
+    }
+    if (othersMin < tMin) tMin = othersMin;
+    if (othersMax > tMax) tMax = othersMax;
   }
+
+  if (mode && tMin !== Infinity) {
+    for (const { seriesId, prices } of input.indicatorPrices ?? []) {
+      const i = series.findIndex(({ id }) => id === seriesId);
+      if (i < 0) continue;
+      for (const price of prices) {
+        const value = toAxisUnits(price, series[i].base!, mode);
+        if (value < tMin) tMin = value;
+        if (value > tMax) tMax = value;
+        if (!moves[i]) continue;
+        const was = moveBase(value, moves[i].to, moves[i].from, mode);
+        if (was < wasMin) wasMin = was;
+        if (was > wasMax) wasMax = was;
+      }
+    }
+  }
+
+  // Levels stay where they are on the axis when the edge moves.
+  let levelMin = Infinity;
+  let levelMax = -Infinity;
+  // The lines enter at the reference, even when no sample is near the edge.
+  if (mode && tMin !== Infinity) levelMin = levelMax = toAxisUnits(1, 1, mode);
 
   // Snapshot the raw data extrema before the references fold in. NaN when no
   // visible series has data in the window so the extrema label hides.
@@ -388,8 +466,8 @@ export function tickLiveChartSeriesEngineFrame(
   const lowestLevel = input.isLog ? Number.MIN_VALUE : -Infinity;
   const ref = input.referenceValue;
   if (ref !== undefined && ref >= lowestLevel) {
-    if (ref < tMin) tMin = ref;
-    if (ref > tMax) tMax = ref;
+    if (ref < levelMin) levelMin = ref;
+    if (ref > levelMax) levelMax = ref;
   }
 
   const refs = input.referenceValues;
@@ -397,10 +475,14 @@ export function tickLiveChartSeriesEngineFrame(
     for (let i = 0; i < refs.length; i++) {
       const rv = refs[i];
       if (rv < lowestLevel) continue;
-      if (rv < tMin) tMin = rv;
-      if (rv > tMax) tMax = rv;
+      if (rv < levelMin) levelMin = rv;
+      if (rv > levelMax) levelMax = rv;
     }
   }
+  if (levelMin < tMin) tMin = levelMin;
+  if (levelMax > tMax) tMax = levelMax;
+  const low = tMin;
+  const high = tMax;
 
   const isExaggerate = input.exaggerate;
   if (tMin !== Infinity && tMax !== -Infinity) {
@@ -412,6 +494,7 @@ export function tickLiveChartSeriesEngineFrame(
         ? requestedYScale
         : 1;
     const isLogFit = input.isLog === true && tMin > 0;
+    let isFloored = false;
     if (isLogFit) {
       const fit = fitLogRange(tMin, tMax, isExaggerate, input.minRange, input.maxValue, yScale);
       tMin = fit.min;
@@ -463,6 +546,7 @@ export function tickLiveChartSeriesEngineFrame(
           ) {
             tMin = nextMin;
             tMax = nextMax;
+            isFloored = true;
           }
         }
       }
@@ -497,10 +581,25 @@ export function tickLiveChartSeriesEngineFrame(
     const maxV = input.maxValue;
     if (maxV !== undefined && tMax > maxV) tMax = maxV;
 
+    // The range moves along with its lines, margins included. Easing after them would
+    // draw many frames for each step of the edge.
+    if (moves.length > 0) {
+      const wasLow = Math.min(wasMin, levelMin);
+      const wasHigh = Math.max(wasMax, levelMax);
+      const growth = high - low - (wasHigh - wasLow);
+      // `minRange` keeps its width. Other margins are a share of the lines' height.
+      const shrink = isFloored ? 0 : growth / (high - low);
+      const widen = isFloored ? growth / 2 : 0;
+      if (Number.isFinite(growth) && Number.isFinite(shrink)) {
+        state.displayMin += tMin - (wasLow - (low - tMin) * (1 - shrink) - widen);
+        state.displayMax += tMax - (wasHigh + (tMax - high) * (1 - shrink) + widen);
+      }
+    }
+
     const logUnitsPerPixel = isLogFit ? Math.log(tMax / tMin) / input.canvasHeight : 0;
     const disjoint = tMin >= state.displayMax || tMax <= state.displayMin;
     // A subpixel settle must not jump across the other bound of a disjoint fit.
-    const rangeUnitsPerPixel = disjoint && input.rangeAnimation?.animateExpansion
+    const rangeUnitsPerPixel = disjoint && rangeAnimation?.animateExpansion
       ? 0
       : (tMax - tMin) / input.canvasHeight;
     if (snap || yScaleDragging) {
@@ -509,7 +608,7 @@ export function tickLiveChartSeriesEngineFrame(
       state.displayMin = easeLogBound(
         state.displayMin,
         tMin,
-        rangeAnimationSpeed(speed, input.rangeAnimation, tMin < state.displayMin, disjoint),
+        rangeAnimationSpeed(speed, rangeAnimation, tMin < state.displayMin, disjoint),
         input.dt,
         logUnitsPerPixel,
       );
@@ -517,7 +616,7 @@ export function tickLiveChartSeriesEngineFrame(
       state.displayMin = lerpAndSettle(
         state.displayMin,
         tMin,
-        rangeAnimationSpeed(speed, input.rangeAnimation, tMin < state.displayMin, disjoint),
+        rangeAnimationSpeed(speed, rangeAnimation, tMin < state.displayMin, disjoint),
         input.dt,
         rangeUnitsPerPixel,
       );
@@ -529,7 +628,7 @@ export function tickLiveChartSeriesEngineFrame(
       state.displayMax = easeLogBound(
         state.displayMax,
         tMax,
-        rangeAnimationSpeed(speed, input.rangeAnimation, tMax > state.displayMax, disjoint),
+        rangeAnimationSpeed(speed, rangeAnimation, tMax > state.displayMax, disjoint),
         input.dt,
         logUnitsPerPixel,
       );
@@ -537,7 +636,7 @@ export function tickLiveChartSeriesEngineFrame(
       state.displayMax = lerpAndSettle(
         state.displayMax,
         tMax,
-        rangeAnimationSpeed(speed, input.rangeAnimation, tMax > state.displayMax, disjoint),
+        rangeAnimationSpeed(speed, rangeAnimation, tMax > state.displayMax, disjoint),
         input.dt,
         rangeUnitsPerPixel,
       );

@@ -1,18 +1,8 @@
 import { useDerivedValue, useSharedValue, type SharedValue } from "react-native-reanimated";
 
 import { isRebased, toAxisUnits } from "../math/priceScale";
-import type { CandlePoint, PriceScaleMode, SeriesConfig } from "../types";
-
-function rebaseCandle(candle: CandlePoint, base: number, mode: PriceScaleMode): CandlePoint {
-  "worklet";
-  return {
-    ...candle,
-    open: toAxisUnits(candle.open, base, mode),
-    high: toAxisUnits(candle.high, base, mode),
-    low: toAxisUnits(candle.low, base, mode),
-    close: toAxisUnits(candle.close, base, mode),
-  };
-}
+import { rebaseCandle } from "../math/visibleBase";
+import type { PriceScaleMode, SeriesConfig } from "../types";
 
 /** Each series measured from its own reference price. */
 export function rebaseSeries(series: SeriesConfig[], mode: PriceScaleMode): SeriesConfig[] {
