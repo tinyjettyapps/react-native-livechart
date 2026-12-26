@@ -150,10 +150,22 @@ describe('pulse.mode: "onUpdate" on the live dot', () => {
     expect(ring().r.value).toBeGreaterThan(before);
     await advance(300);
     expect(ring().opacity.value).toBe(0);
+  });
 
-    await write(() => value.set(53));
-    await advance(100);
-    expect(ring().opacity.value).toBeGreaterThan(0);
+  it("leaves an interval between pulses on a busy feed", async () => {
+    const value = makeMutable(50);
+    await dot({ value });
+    let starts = 0;
+    let playing = false;
+    for (let i = 1; i <= 60; i++) {
+      await write(() => value.set(50 + i));
+      await advance(100);
+      const now = ring().opacity.value > 0;
+      if (now && !playing) starts++;
+      playing = now;
+    }
+    // 6 s at one pulse every 1.5 s.
+    expect(starts).toBe(4);
   });
 
   it("sees a live candle edited in place", async () => {

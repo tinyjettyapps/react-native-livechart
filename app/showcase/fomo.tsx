@@ -420,7 +420,7 @@ export default function FomoShowcase() {
           dot={{ radius: 4.5 }}
           // Soft glow that grows out from the dot (radius 9 → 16) and fades. A
           // thick-ish stroke reads as a glow without ballooning in size.
-          pulse={{ maxRadius: 16, strokeWidth: 7, opacity: 0.4 }}
+          pulse={{ mode: "continuous", maxRadius: 16, strokeWidth: 7, opacity: 0.4 }}
           gradient={{ topOpacity: 0.16, bottomOpacity: 0 }}
           badge={false}
           valueLine={false}

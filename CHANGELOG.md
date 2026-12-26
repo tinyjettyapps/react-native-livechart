@@ -28,7 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The live dot pulses when a price arrives instead of repeating, so a chart waiting for
   a price draws far less. Use `pulse={{ mode: "continuous" }}`, or
   `dot={{ pulse: { mode: "continuous" } }}` on `LiveChartSeries`, for the previous
-  behavior. A pulse with an `interval` still repeats. The new default is skipped under
+  behavior. A pulse with only an `interval` still repeats; with
+  `mode: "onUpdate"` it is now the shortest time between two pulses. The new default is skipped under
   the system's reduce-motion setting.
 - `LiveChartSeries` moves its time axis in half-pixel steps, as `LiveChart` already
   does, and lands its eased values, opacities, window and price range once the rest is
@@ -38,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A chart that became `static` while scrolled back stayed in the past.
 - The live badge kept the whole chart redrawing for seconds after its color had
   visibly finished changing. This also held `static` and `autoSleep` charts awake.
 - Every half-pixel step of the time axis drew the chart twice.

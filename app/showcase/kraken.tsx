@@ -378,7 +378,7 @@ export default function KrakenShowcase() {
           areaDots={{ spacing: 8, size: 1.5, color: C.areaDots }}
           gradient={false}
           dot={{ radius: 4 }}
-          pulse={{ maxRadius: 14, strokeWidth: 6, opacity: 0.3 }}
+          pulse={{ mode: "continuous", maxRadius: 14, strokeWidth: 6, opacity: 0.3 }}
           badge={false}
           valueLine={false}
           momentum={false}

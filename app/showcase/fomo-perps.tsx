@@ -827,7 +827,7 @@ function PerpsChart({
         accentColor={candleMode ? C.green : trendColor}
         line={{ color: trendColor, width: 2 }}
         gradient={{ topOpacity: 0.18, bottomOpacity: 0 }}
-        pulse={{ maxRadius: 10 }}
+        pulse={{ mode: "continuous", maxRadius: 10 }}
         metrics={{ badge: { dotGap: 4 } }}
         palette={{
           candleUp: C.green,

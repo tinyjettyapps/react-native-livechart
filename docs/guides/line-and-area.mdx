@@ -246,8 +246,8 @@ per-frame work. This is `mode: "onUpdate"`, the default.
   Edits in place with `modify()` count.
 - It is compared as a number. Writing the same value again, or appending a point at the same
   price, is not an update.
-- A change that arrives during a pulse does not restart it; the next change after it ends
-  starts a new one.
+- Pulses start at least `interval` apart, 1.5 seconds by default. A change that arrives
+  sooner does not play one, so a busy feed pulses at a steady beat.
 - The one-shot is an ordinary Reanimated animation, so it is skipped under the system's
   reduce-motion setting. It doesn't run while scrolled back (unless `dot.trackWhileParked`),
   while `isFrameLoopActive` is `false`, or on a `static` chart. A `paused` chart still pulses,
@@ -258,7 +258,7 @@ per-frame work. This is `mode: "onUpdate"`, the default.
 ### Repeating pulse
 
 `mode: "continuous"` repeats the ring whether or not prices arrive, which says "live" at all
-times but draws frames about half the time. Setting an `interval` selects it too:
+times but draws frames about half the time. Setting an `interval` without a `mode` selects it too:
 
 ```tsx
 <LiveChart data={data} value={value} pulse={{ mode: "continuous", interval: 2400 }} />

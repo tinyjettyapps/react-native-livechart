@@ -17,7 +17,7 @@ import type {
   LiveChartPalette,
   LiveChartPoint,
 } from "../types";
-import { startUpdatePulse, useUpdatePulse } from "./updatePulse";
+import { startUpdatePulse, useUpdatePulse, type UpdatePulse } from "./updatePulse";
 
 const MIN_PULSE_RADIUS = 9;
 
@@ -52,14 +52,16 @@ export interface LiveReading {
 /** Plays a pulse when the reading changes. Renders nothing. */
 function PulseOnChange({
   reading: { value, points, liveCandle },
-  progress,
+  pulse: { progress, startedAt },
   duration,
+  interval,
   viewEnd,
   isFrameLoopActive,
 }: {
   reading: LiveReading;
-  progress: SharedValue<number>;
+  pulse: UpdatePulse;
   duration: number;
+  interval: number;
   /** Omitted when a parked dot still pulses. */
   viewEnd?: SharedValue<number | null>;
   isFrameLoopActive?: SharedValue<boolean>;
@@ -79,7 +81,7 @@ function PulseOnChange({
       if (!Number.isFinite(previous) || !Number.isFinite(next)) return;
       if (next === previous) return;
       if (viewEnd?.get() != null || isFrameLoopActive?.get() === false) return;
-      startUpdatePulse(progress, duration);
+      startUpdatePulse(progress, startedAt, duration, interval);
     },
   );
   return null;
@@ -142,7 +144,8 @@ export function DotOverlay({
   // when the chart is static, so a suspended chart burns no frames here).
   const onUpdate = pulse?.mode === "onUpdate";
   const continuous = onUpdate ? null : pulse;
-  const updateProgress = useUpdatePulse();
+  const updatePulse = useUpdatePulse();
+  const updateProgress = updatePulse.progress;
   const pulseClockMs = useSharedValue(0);
   /* istanbul ignore next -- frame-callback worklet runs on the UI thread, not in Jest */
   const pulseClock = useFrameCallback((frame) => {
@@ -183,8 +186,9 @@ export function DotOverlay({
       {onUpdate && reading && (
         <PulseOnChange
           reading={reading}
-          progress={updateProgress}
+          pulse={updatePulse}
           duration={pulse.duration}
+          interval={pulse.interval}
           viewEnd={pulseWhileParked ? undefined : viewEnd}
           isFrameLoopActive={isFrameLoopActive}
         />

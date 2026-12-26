@@ -337,6 +337,7 @@ export interface EngineFrameRefs {
   allowFutureViewEndSV?: SharedValue<boolean>;
   /** "Return to live" glide progress (0→1); the right edge eases to live. Optional. */
   returnTSV?: SharedValue<number>;
+  isStaticSV?: SharedValue<boolean>;
   /** Frozen right-edge time the return glide starts from. Optional. */
   returnFromSV?: SharedValue<number>;
   /** Pinch-zoom window-width override (null = follow timeWindow). Optional for callers/tests. */
@@ -520,7 +521,8 @@ export function applyLiveChartEngineFrame(
   input.snap = snap;
   input.viewEnd = sv.viewEndSV?.value;
   input.allowFutureViewEnd = sv.allowFutureViewEndSV?.value ?? false;
-  input.returnT = sv.returnTSV?.value;
+  // A static chart gets no further frames to glide in.
+  input.returnT = sv.isStaticSV?.value ? 1 : sv.returnTSV?.value;
   input.returnFrom = sv.returnFromSV?.value;
   input.viewWindow = sv.viewWindowSV?.value;
   input.viewWindowSmoothing = sv.viewWindowSmoothingSV?.value ?? true;
@@ -850,6 +852,7 @@ export function useLiveChartEngine(
       viewEndSV: viewEnd,
       allowFutureViewEndSV,
       returnTSV: returnT,
+      isStaticSV,
       returnFromSV: returnFrom,
       viewWindowSV: viewWindow,
       viewWindowSmoothingSV,

@@ -18,7 +18,7 @@ import type { MultiEngineState } from "../core/useLiveChartEngine";
 import { priceToFraction } from "../math/priceScale";
 import type { SeriesConfig } from "../types";
 import { pulseClockTime } from "./DotOverlay";
-import { startUpdatePulse, useUpdatePulse } from "./updatePulse";
+import { startUpdatePulse, useUpdatePulse, type UpdatePulse } from "./updatePulse";
 
 const MIN_PULSE_RADIUS = 6;
 const PULSE_STAGGER_MS = 200;
@@ -27,15 +27,17 @@ const PULSE_STAGGER_MS = 200;
 function PulseOnSeriesChange({
   series,
   index,
-  progress,
+  pulse: { progress, startedAt },
   duration,
+  interval,
   viewEnd,
   isFrameLoopActive,
 }: {
   series: SharedValue<SeriesConfig[]>;
   index: number;
-  progress: SharedValue<number>;
+  pulse: UpdatePulse;
   duration: number;
+  interval: number;
   viewEnd?: SharedValue<number | null>;
   isFrameLoopActive?: SharedValue<boolean>;
 }) {
@@ -54,7 +56,7 @@ function PulseOnSeriesChange({
       }
       if (next.value === previous.value || viewEnd?.get() != null) return;
       if (isFrameLoopActive?.get() === false) return;
-      startUpdatePulse(progress, duration);
+      startUpdatePulse(progress, startedAt, duration, interval);
     },
   );
   return null;
@@ -124,7 +126,8 @@ function SeriesDotAtIndex({
   });
 
   const onUpdate = pulse?.mode === "onUpdate";
-  const updateProgress = useUpdatePulse();
+  const updatePulse = useUpdatePulse();
+  const updateProgress = updatePulse.progress;
 
   const pulseRadius = useDerivedValue(() => {
     // A live heartbeat would mislabel a frozen historical point.
@@ -153,8 +156,9 @@ function SeriesDotAtIndex({
         <PulseOnSeriesChange
           series={series}
           index={index}
-          progress={updateProgress}
+          pulse={updatePulse}
           duration={pulse.duration}
+          interval={pulse.interval}
           viewEnd={viewEnd}
           isFrameLoopActive={isFrameLoopActive}
         />

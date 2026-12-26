@@ -643,9 +643,9 @@ interface BadgeConfig {
 }
 interface PulseConfig {
   // "onUpdate" plays once when the live value changes and otherwise does no per-frame work:
-  // the same number again is not an update, a change during a pulse does not restart it, and
-  // reduce motion skips it. "continuous" repeats every interval.
-  mode?: "continuous" | "onUpdate"; // default "onUpdate", or "continuous" with an interval
+  // the same number again is not an update, and reduce motion skips it. Pulses start at least
+  // interval apart. "continuous" repeats every interval.
+  mode?: "continuous" | "onUpdate"; // default "onUpdate", or "continuous" if only interval is set
   interval?: number; duration?: number; maxRadius?: number;
   opacity?: number; strokeWidth?: number;
 }

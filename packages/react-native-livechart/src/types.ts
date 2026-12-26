@@ -1766,14 +1766,15 @@ export interface PulseConfig {
   /**
    * `"onUpdate"` plays the pulse once when the live value changes and otherwise
    * leaves the dot still, with no per-frame work. The value is compared as a
-   * number, so writing the same one again is not an update, and a change during a
-   * pulse does not restart it. Like other Reanimated animations, it is skipped
-   * under the system's reduce-motion setting. `"continuous"` repeats the pulse
-   * every {@link interval}, which draws frames even when no price arrives. Default
-   * `"onUpdate"`, or `"continuous"` when {@link interval} is set.
+   * number, so writing the same one again is not an update. Pulses start at least
+   * {@link interval} apart; changes in between do not play one. Like other
+   * Reanimated animations, it is skipped under the system's reduce-motion setting.
+   * `"continuous"` repeats the pulse every {@link interval}, which draws frames even
+   * when no price arrives. Default `"onUpdate"`, or `"continuous"` when only
+   * {@link interval} is set.
    */
   mode?: "continuous" | "onUpdate";
-  /** Time between the pulse starts of `"continuous"` in milliseconds. Default `1500`. */
+  /** Time between pulse starts in milliseconds, the shortest one for `"onUpdate"`. Default `1500`. */
   interval?: number;
   /** Duration of each pulse expansion in milliseconds. Default `900`. */
   duration?: number;

@@ -346,7 +346,8 @@ export function applyLiveChartSeriesEngineFrame(
   input.snap = snap || initialFit || sv.staticSV?.value === true;
   input.viewEnd = sv.viewEndSV?.value;
   input.allowFutureViewEnd = sv.allowFutureViewEndSV?.value ?? false;
-  input.returnT = sv.returnTSV?.value;
+  // A static chart gets no further frames to glide in.
+  input.returnT = sv.staticSV?.value ? 1 : sv.returnTSV?.value;
   input.returnFrom = sv.returnFromSV?.value;
   input.viewWindow = requestedWindow;
   tickLiveChartSeriesEngineFrame(state, input);

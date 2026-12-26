@@ -403,7 +403,7 @@ export default function BackpackShowcase() {
           dot={{ radius: 4.5 }}
           // Soft halo that grows out from the dot and fades — reads as the
           // "live" pulse at the leading edge.
-          pulse={{ maxRadius: 16, strokeWidth: 7, opacity: 0.35 }}
+          pulse={{ mode: "continuous", maxRadius: 16, strokeWidth: 7, opacity: 0.35 }}
           gradient={false}
           badge={false}
           valueLine={false}

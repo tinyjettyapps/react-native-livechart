@@ -171,7 +171,6 @@ export default function HyperliquidScreen() {
               formatValue={formatPrice}
               formatTime={FORMAT_TIME[view]}
               priceScale={isPercent ? "percentage" : "linear"}
-              pulse={{ mode: "onUpdate" }}
               line={{ curve: "linear" }}
               timeScroll
               scrub={{ freeCrosshair: !isLive }}

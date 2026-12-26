@@ -39,7 +39,6 @@ const { data, value } = useSimulatedChartData({ paused, tradesPerSecond: 12 });
   timeWindow={15}
   paused={paused}
   autoSleep
-  pulse={false}
 />
 ```
 
@@ -80,8 +79,8 @@ it moves, so these decide how often that is:
 | `pulse={{ mode: "continuous" }}` | Every frame while a ring is visible, about half the time |
 | `degen`, `loading` | Every frame while active |
 
-When prices arrive faster than once a second, the ring plays almost without a break.
-With several charts like that on a screen, consider `pulse={false}`, or
+The default ring plays at most every 1.5 seconds, so on a busy feed it costs as much as a
+continuous one. With several charts like that on a screen, consider `pulse={false}`, or
 `dot={{ pulse: false }}` on `LiveChartSeries`.
 
 `paused` alone freezes the picture, but its clock still draws once per half pixel.

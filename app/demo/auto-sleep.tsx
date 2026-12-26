@@ -41,7 +41,6 @@ export default function AutoSleepScreen() {
           paused={paused}
           autoSleep={autoSleep}
           debugFrameStats={stats}
-          pulse={false}
           momentum={false}
           smoothing={0.08}
           scrub={false}
@@ -77,7 +76,7 @@ export default function AutoSleepScreen() {
       </View>
       <Text style={styles.note}>
         Pause stops this demo&apos;s simulated feed as well as the chart clock. A paused chart
-        receiving new data can still wake. Pulse is off so it can sleep completely.
+        receiving new data can still wake.
       </Text>
     </DemoScreen>
   );

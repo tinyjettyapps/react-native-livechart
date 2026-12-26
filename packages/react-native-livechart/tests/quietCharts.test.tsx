@@ -5,7 +5,7 @@ import { LiveChart } from "../src/components/LiveChart";
 import { LiveChartSeries } from "../src/components/LiveChartSeries";
 import { Macd, Rsi, Volume } from "../src/components/IndicatorPanel";
 import { BollingerBands, Indicator } from "../src/components/Indicator";
-import type { MultiEngineState, SingleEngineState } from "../src/core/useLiveChartEngine";
+import type { ChartEngineScroll, MultiEngineState, SingleEngineState } from "../src/core/useLiveChartEngine";
 import type { CandlePoint, LiveChartPoint, Momentum, SeriesConfig } from "../src/types";
 import { DEFAULT_PADDING } from "../src/draw/line";
 import { useBadge } from "../src/hooks/useBadge";
@@ -112,6 +112,10 @@ const lines = (step: number): SeriesConfig[] =>
     const data = history(step, k);
     return { id: `s${k}`, data, value: data[199].value, color: "#3b82f6" };
   });
+
+const seriesData = makeMutable(lines(1));
+const lineData = makeMutable(history(1));
+const lineValue = makeMutable(100);
 
 const DAY = 86_400;
 const STILL = { pulse: false };
@@ -375,6 +379,33 @@ describe("LiveChartSeries without a frame loop", () => {
     await act(async () => { gate.set(true); });
     await act(async () => { busyFrames(150); });
     expect(tip()).toBe(before + 1);
+  });
+
+  it("starts no ring for a price behind a closed gate", async () => {
+    const series = makeMutable(lines(1));
+    const gate = makeMutable<boolean>(true);
+    await show(<LiveChartSeries series={series} timeWindow={60} isFrameLoopActive={gate} />);
+    await act(async () => { busyFrames(150); });
+    await act(async () => { gate.set(false); });
+    await setPrice(series, tip() + 1);
+    expect(animationFrames).toHaveLength(0);
+    await act(async () => { gate.set(true); });
+    await setPrice(series, tip() + 2);
+    expect(animationFrames).toHaveLength(1);
+  });
+
+  it.each<[string, (isStatic: boolean) => ReactElement, () => unknown]>([
+    ["LiveChartSeries", (isStatic: boolean) => <LiveChartSeries series={seriesData} timeWindow={60} timeScroll static={isStatic} />, () => mockSeriesEngine],
+    ["LiveChart", (isStatic: boolean) => <LiveChart data={lineData} value={lineValue} timeWindow={60} timeScroll static={isStatic} />, () => mockEngine],
+  ])("shows live data when a scrolled-back %s becomes static", async (_, chart, latest) => {
+    const engine = () => latest() as MultiEngineState & ChartEngineScroll;
+    const { rerender } = await show(chart(false));
+    await act(async () => { engine().viewEnd.set(seconds - 60); });
+    await act(async () => { busyFrames(5); });
+    expect(engine().timestamp.get()).toBe(seconds - 60);
+    await rerender(chart(true));
+    await act(async () => runMapperPass(5));
+    expect(engine().timestamp.get()).toBeGreaterThanOrEqual(seconds);
   });
 
   it("draws a static chart once per change", async () => {
