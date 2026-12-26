@@ -133,7 +133,7 @@ export default function PriceScaleScreen() {
               {...common}
               series={series}
               dot={{ valueLabel: true }}
-              referenceLines={scale === "percentage" ? [{ value: 0 }] : undefined}
+              referenceLines={scale === "percentage" ? [{ value: 0, label: "Start" }] : undefined}
             />
           ) : (
             <LiveChart
