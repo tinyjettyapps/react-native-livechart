@@ -167,6 +167,7 @@ function resolveLiveChartSeriesInputs({
   font: fontProp,
   insets,
   style,
+  minHeight,
   seriesOpacity,
   canvasMode = "transparent",
   timeWindow = 30,
@@ -302,6 +303,7 @@ function resolveLiveChartSeriesInputs({
     fontProp,
     insets,
     style,
+    minHeight,
     seriesOpacity,
     canvasMode,
     timeWindow,
@@ -461,6 +463,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     fontProp,
     insets,
     style,
+    minHeight,
     seriesOpacity,
     canvasMode,
     timeWindow,
@@ -910,6 +913,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     seriesOpacity: resolvedSeriesOpacity,
     seriesIndicatorOpacity,
     style,
+    minHeight,
     canvasMode,
     accessibilityLabel,
     accessibilityRole,
@@ -1743,6 +1747,7 @@ export const LiveChartSeries = forwardRef<
     rootGesture,
     backgroundColor,
     style,
+    minHeight,
     onLayout,
     accessibilityLabel,
     accessibilityRole,
@@ -1758,7 +1763,7 @@ export const LiveChartSeries = forwardRef<
 
   return (
     <View
-      style={[{ flex: 1, backgroundColor }, style]}
+      style={[{ flex: 1, minHeight, backgroundColor }, style]}
       accessible={accessibilityLabel != null}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole={accessibilityRole}

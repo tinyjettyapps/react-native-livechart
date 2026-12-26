@@ -1554,6 +1554,7 @@ function useLiveChartController({
   font: fontProp,
   insets,
   style,
+  minHeight,
   seriesOpacity,
   canvasMode = "transparent",
 
@@ -2629,6 +2630,7 @@ function useLiveChartController({
     clearCrosshair,
     // passthrough props the render needs
     style,
+    minHeight,
     canvasMode,
     accessibilityLabel,
     accessibilityRole,
@@ -4698,6 +4700,7 @@ function ChartView({
     rootGesture,
     backgroundColor,
     style,
+    minHeight,
     onLayout,
     accessibilityLabel,
     accessibilityRole,
@@ -4732,7 +4735,7 @@ function ChartView({
   return (
     <GestureDetector gesture={gestureWithReset}>
       <View
-        style={[{ flex: 1, backgroundColor }, style]}
+        style={[{ flex: 1, minHeight, backgroundColor }, style]}
         onLayout={onLayout}
         accessible={accessibilityLabel != null}
         accessibilityLabel={accessibilityLabel}

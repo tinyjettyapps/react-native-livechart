@@ -41,6 +41,9 @@ export function useLiveDot(
   // recorded or parked tip needs its position in the window, so only then connect
   // to the data, the clock and the window.
   const tipEngine = engineWhen(shouldOmitTipBeyondData, engine);
+  const parkable =
+    !followViewEdge && (shouldOmitTipBeyondData || trackWhileParked);
+  const parkedEngine = parkable ? engine : null;
   const visibleRecordedTip = useDerivedValue(() => {
     if (!shouldOmitTipBeyondData) {
       return null;
@@ -53,11 +56,13 @@ export function useLiveDot(
     if (!last || win <= 0 || chartW <= 0) {
       return null;
     }
-    if (last.time < end - win || last.time > end) {
+    // The clock moves in steps of up to a pixel, so a new point is often just ahead.
+    const lead = parkedEngine?.viewEnd.value == null ? win / chartW : 0;
+    if (last.time < end - win || last.time > end + lead) {
       return null;
     }
     return {
-      x: padding.left + ((last.time - (end - win)) / win) * chartW,
+      x: padding.left + Math.min((last.time - (end - win)) / win, 1) * chartW,
       value: last.value,
     };
   });
@@ -84,9 +89,6 @@ export function useLiveDot(
     return displayValue.value;
   });
 
-  const parkable =
-    !followViewEdge && (shouldOmitTipBeyondData || trackWhileParked);
-  const parkedEngine = parkable ? engine : null;
   const dotX = useDerivedValue(() => {
     const w = canvasWidth.value;
     if (w === 0) return -100;
@@ -110,7 +112,9 @@ export function useLiveDot(
       const x =
         padding.left +
         ((last.time - (parkedEngine.timestamp.value - win)) / win) * chartW;
-      return x < padding.left || x > right ? -100 : x;
+      // While following live, a feed whose clock runs ahead is still at the edge.
+      if (x > right) return parkedEngine.viewEnd.value == null ? right : -100;
+      return x < padding.left ? -100 : x;
     }
     return right;
   });

@@ -12,8 +12,9 @@ jest.mock("react-native-reanimated", () => ({
 }));
 
 jest.mock("../../demo-lib/DemoScreen", () => ({
-  DemoScreen: ({ chart, children }: { chart: ReactNode; children: ReactNode }) => (
+  DemoScreen: ({ pinned, chart, children }: Record<string, ReactNode>) => (
     <>
+      {pinned}
       {chart}
       {children}
     </>
@@ -137,9 +138,11 @@ it("links the charts until told not to", async () => {
   }
   // Easing and gliding back are each chart's own, and would leave the others behind.
   expect(charts().every((c) => c.viewport.windowSmoothing === false && !c.returnToLive)).toBe(true);
-  // One time axis and one reset button serve all of them.
+  // One time axis serves all of them.
   expect(charts().map((c) => c.xAxis)).toEqual([false, false, false, false, true]);
-  expect(charts().filter((c) => c.resetButton)).toHaveLength(1);
+  // Every plot is equally tall, and any reset button in view brings all of them back.
+  expect(new Set(charts().map((c) => c.minHeight - (c.xAxis ? 28 : 0))).size).toBe(1);
+  expect(charts().every((c) => c.resetButton)).toBe(true);
   // There is history to scroll into.
   expect(charts()[0].data.get().length).toBeGreaterThan(2 * charts()[0].timeWindow);
 

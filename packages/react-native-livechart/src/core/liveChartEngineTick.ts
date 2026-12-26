@@ -17,7 +17,7 @@ import { lerp } from "../math/lerp";
 import { rangeAnimationSpeed } from "../math/rangeAnimation";
 import { thresholdRangeMinMax } from "../math/threshold";
 import { previousCandleCloseAtTime } from "../math/candleGaps";
-import { boundLogRange, easeLogBound, fitLogRange } from "../math/priceScale";
+import { boundLogRange, easeLogBound, fitLogRange, slideToShow } from "../math/priceScale";
 
 /** Scratch for the threshold range fold — only alive within one tick call. */
 const THRESHOLD_RANGE_SCRATCH: [number, number] = [0, 0];
@@ -420,6 +420,50 @@ export function tickLiveChartEngineFrame(
         targetWindow / input.canvasWidth,
       );
 
+  // Edge value: the price at the visible window's right edge. Following live →
+  // track the live value (badge unchanged). Scrolled back → track the last
+  // visible point/candle close, lerped so a `followViewEdge` badge glides to the
+  // last price as you pan. Reuses the gated `scrolledBack` computed above.
+  if (!scrolledBack) {
+    state.edgeValue = state.displayValue;
+  } else {
+    let edgeTarget = state.displayValue;
+    if (input.mode === "candle") {
+      const cs = input.candles;
+      if (cs && cs.length > 0) {
+        let elo = 0;
+        let ehi = cs.length;
+        while (elo < ehi) {
+          const m = (elo + ehi) >> 1;
+          if (cs[m].time <= state.timestamp) elo = m + 1;
+          else ehi = m;
+        }
+        if (elo > 0) edgeTarget = cs[elo - 1].close;
+      }
+      const lc = input.liveCandle;
+      if (lc && lc.time <= state.timestamp) edgeTarget = lc.close;
+    } else {
+      const pts = input.points;
+      let elo = 0;
+      let ehi = pts.length;
+      while (elo < ehi) {
+        const m = (elo + ehi) >> 1;
+        if (pts[m].time <= state.timestamp) elo = m + 1;
+        else ehi = m;
+      }
+      if (elo > 0) edgeTarget = pts[elo - 1].value;
+    }
+    state.edgeValue = snap
+      ? edgeTarget
+      : lerpAndSettle(
+          state.edgeValue,
+          edgeTarget,
+          speed,
+          input.dt,
+          valueUnitsPerPixel,
+        );
+  }
+
   const winStart = state.timestamp - state.displayWindow;
 
   const candleMode = input.mode === "candle";
@@ -538,6 +582,8 @@ export function tickLiveChartEngineFrame(
 
   const isExaggerate = input.exaggerate;
   if (tMin !== Infinity && tMax !== -Infinity) {
+    // Within what the fit shows, so zooming never leaves for a price it doesn't.
+    const newest = Math.min(Math.max(state.edgeValue, tMin), tMax);
     // Treat malformed gesture output as auto-fit. A zero/negative multiplier
     // collapses or inverts the range; a non-finite/overflowing one poisons every
     // downstream price-to-Y projection. Keep the guard here on the UI thread so
@@ -626,6 +672,9 @@ export function tickLiveChartEngineFrame(
         }
       }
     }
+    if (yScale < 1) {
+      [tMin, tMax] = slideToShow(tMin, tMax, newest, isExaggerate ? 0.005 : 0.08, isLogFit);
+    }
     // Snap only while the scale is actively moving, so the drag tracks the
     // finger but a parked scale (and the reset back to 1) keeps the eased fit.
     const yScaleDragging = yScale !== 1 && yScale !== state.lastYRangeScale;
@@ -706,49 +755,5 @@ export function tickLiveChartEngineFrame(
     }
     state.displayMin = bounded.min;
     state.displayMax = bounded.max;
-  }
-
-  // Edge value: the price at the visible window's right edge. Following live →
-  // track the live value (badge unchanged). Scrolled back → track the last
-  // visible point/candle close, lerped so a `followViewEdge` badge glides to the
-  // last price as you pan. Reuses the gated `scrolledBack` computed above.
-  if (!scrolledBack) {
-    state.edgeValue = state.displayValue;
-  } else {
-    let edgeTarget = state.displayValue;
-    if (input.mode === "candle") {
-      const cs = input.candles;
-      if (cs && cs.length > 0) {
-        let elo = 0;
-        let ehi = cs.length;
-        while (elo < ehi) {
-          const m = (elo + ehi) >> 1;
-          if (cs[m].time <= state.timestamp) elo = m + 1;
-          else ehi = m;
-        }
-        if (elo > 0) edgeTarget = cs[elo - 1].close;
-      }
-      const lc = input.liveCandle;
-      if (lc && lc.time <= state.timestamp) edgeTarget = lc.close;
-    } else {
-      const pts = input.points;
-      let elo = 0;
-      let ehi = pts.length;
-      while (elo < ehi) {
-        const m = (elo + ehi) >> 1;
-        if (pts[m].time <= state.timestamp) elo = m + 1;
-        else ehi = m;
-      }
-      if (elo > 0) edgeTarget = pts[elo - 1].value;
-    }
-    state.edgeValue = snap
-      ? edgeTarget
-      : lerpAndSettle(
-          state.edgeValue,
-          edgeTarget,
-          speed,
-          input.dt,
-          valueUnitsPerPixel,
-        );
   }
 }

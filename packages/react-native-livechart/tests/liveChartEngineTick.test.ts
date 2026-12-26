@@ -1483,6 +1483,71 @@ describe("tickLiveChartEngineFrame — snap (one-shot settle)", () => {
       );
     });
 
+    describe("keeps the newest visible price in view", () => {
+      const inView = (state: ReturnType<typeof baseState>, price: number) => {
+        const height = state.displayMax - state.displayMin;
+        expect((price - state.displayMin) / height).toBeGreaterThan(0.0049);
+        expect((state.displayMax - price) / height).toBeGreaterThan(0.0049);
+      };
+      const zoomed = (over: Record<string, unknown>) => {
+        const state = { ...baseState(), displayValue: over.targetValue as number };
+        tickLiveChartEngineFrame(state, scaleInput({ snap: true, yRangeScale: 0.25, ...over }));
+        return state;
+      };
+
+      it.each([
+        ["at the top", {}],
+        ["on a log axis", { isLog: true }],
+        ["on an exaggerated axis", { exaggerate: true }],
+      ])("live price %s", (_, over) => {
+        for (const price of [40, 41, 50, 59, 60]) {
+          inView(zoomed({ targetValue: price, ...over }), price);
+        }
+      });
+
+      it("keeps the zoomed height, and the middle when that shows the price", () => {
+        const edge = zoomed({ targetValue: 60 });
+        const middle = zoomed({ targetValue: 50 });
+        expect(edge.displayMax - edge.displayMin).toBeCloseTo(
+          middle.displayMax - middle.displayMin,
+        );
+        expect((middle.displayMin + middle.displayMax) / 2).toBeCloseTo(50);
+      });
+
+      it("shows the last visible price while scrolled back, not the live one", () => {
+        const points = [
+          { time: 950, value: 40 },
+          { time: 960, value: 60 },
+          { time: 995, value: 500 },
+        ];
+        const state = zoomed({ targetValue: 500, points, viewEnd: 965 });
+        inView(state, 60);
+        expect(state.displayMax).toBeLessThan(70);
+
+        const candles = points.map(({ time, value }) => (
+          { time, open: 50, close: value, high: value + 1, low: 39 }
+        ));
+        inView(zoomed({ targetValue: 500, mode: "candle", points: [], candles, viewEnd: 965 }), 60);
+      });
+
+      it("never leaves what is drawn for a price that is not", () => {
+        // The last point before the window is far below everything in it.
+        const state = zoomed({
+          targetValue: 50, points: [{ time: 900, value: 1 }], referenceValues: [40, 60], viewEnd: 965,
+        });
+        inView(state, 40);
+      });
+
+      it("stays continuous where zooming in begins", () => {
+        const auto = baseState();
+        const height = () => auto.displayMax - auto.displayMin;
+        tickLiveChartEngineFrame(auto, scaleInput({ snap: true, targetValue: 60 }));
+        const slightly = zoomed({ targetValue: 60, yRangeScale: 0.99 });
+        expect(Math.abs(slightly.displayMin - auto.displayMin)).toBeLessThan(height() * 0.011);
+        expect(Math.abs(slightly.displayMax - auto.displayMax)).toBeLessThan(height() * 0.011);
+      });
+    });
+
     it("snaps to the scaled range while the scale is moving", () => {
       const auto = baseState();
       tickLiveChartEngineFrame(auto, scaleInput({ snap: true }));

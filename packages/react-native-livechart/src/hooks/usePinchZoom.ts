@@ -7,7 +7,7 @@ import {
 } from "react-native-reanimated";
 
 import type { ChartPadding } from "../draw/line";
-import { FOLLOW_SNAP, panLowerBound, panUpperBound } from "./usePanScroll";
+import { FOLLOW_SNAP, panLowerBound, panUpperBound, resumeLiveIfNear } from "./usePanScroll";
 
 /** Engine SharedValues the pinch-zoom gesture reads/writes. */
 export interface PinchZoomEngineRefs {
@@ -251,7 +251,24 @@ export function usePinchZoom({
         );
       };
 
-    const pinch = Gesture.Pinch().enabled(enabled).onStart(onStart).onChange(onChange);
+    const onEnd =
+      /* istanbul ignore next -- gesture worklet runs on the UI thread, not in Jest */
+      () => {
+        "worklet";
+        resumeLiveIfNear(
+          viewEnd,
+          liveEdge.get(),
+          viewWindow.get() ?? displayWindow.get(),
+          canvasWidth.get() - padLeft - padRight,
+          overscroll,
+        );
+      };
+
+    const pinch = Gesture.Pinch()
+      .enabled(enabled)
+      .onStart(onStart)
+      .onChange(onChange)
+      .onEnd(onEnd);
     if (!fingers) return pinch;
     const count = (event: { numberOfTouches: number }) => {
       "worklet";

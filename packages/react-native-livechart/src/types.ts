@@ -2953,6 +2953,12 @@ export interface LiveChartCoreProps {
   /** Container View style. */
   style?: ViewStyle;
   /**
+   * Smallest height of the whole chart in points, axes included. The chart fills its
+   * parent and never gets shorter than this, so it keeps its size in a `ScrollView`,
+   * which has no height to share out. `style.minHeight` wins. Default none.
+   */
+  minHeight?: number;
+  /**
    * UI-thread opacity multiplier for the plotted data. Set a value from `0`
    * (hidden) to `1` (fully visible), such as `0.5` while replacement data loads.
    * Applies to every plotted series — line/fill/candles, value lines, and inline

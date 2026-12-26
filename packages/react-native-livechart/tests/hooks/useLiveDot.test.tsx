@@ -112,6 +112,24 @@ describe("useLiveDot", () => {
       expect(result.current.dotX.value).toBe(-100);
     });
 
+    it("stays on the edge for a point just ahead of the clock, which moves in steps", async () => {
+      const { result } = await renderHook(() => useLiveDot(
+        engine({ timestamp: 1000, data: [{ time: 1000.1, value: 9 }], displayValue: 5 }),
+        DEFAULT_PADDING, undefined, false, false, true,
+      ));
+      expect(result.current.dotX.value).toBe(188);
+      expect(result.current.indicatorValue.value).toBe(9);
+    });
+
+    it("stays on the edge at the drawn price when the feed's clock runs ahead", async () => {
+      const { result } = await renderHook(() => useLiveDot(
+        engine({ timestamp: 1000, data: [{ time: 1003, value: 9 }], displayValue: 5 }),
+        DEFAULT_PADDING, undefined, false, false, true,
+      ));
+      expect(result.current.dotX.value).toBe(188);
+      expect(result.current.indicatorValue.value).toBe(5);
+    });
+
     it.each([{ data: [] }, { data: [{ time: 960, value: 9 }] }])("hides missing or left-of-window live data: %p", async ({ data }) => {
       const { result } = await renderHook(() => useLiveDot(
         engine({ timestamp: 1000, data }),

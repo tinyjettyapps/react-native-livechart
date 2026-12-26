@@ -135,6 +135,12 @@ visible. See [right-edge padding](/guides/historical-data#fixed-duration-padding
 
 ## Series opacity
 
+<ParamField body="minHeight" type="number">
+  Smallest height of the whole chart in points, axes included. The chart fills its parent and
+  never gets shorter than this, so it keeps its size in a `ScrollView`, which has no height to
+  share out. `style.minHeight` wins. Default none.
+</ParamField>
+
 <ParamField body="seriesOpacity" type="SharedValue<number>" default="1">
   A UI-thread opacity multiplier for every plotted series. Set it to `0.5`
   while replacement history loads, then restore it to `1` when the new data

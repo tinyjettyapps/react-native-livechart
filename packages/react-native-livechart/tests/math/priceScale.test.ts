@@ -6,6 +6,7 @@ import {
   formatPercent,
   fractionToPrice,
   priceToFraction,
+  slideToShow,
   scaleRange,
   toAxisUnits,
 } from "../../src/math/priceScale";
@@ -91,6 +92,25 @@ describe("log range fitting", () => {
     expect(bound).toBe(10);
     // A previous linear range may have started at zero.
     expect(easeLogBound(0, 10, 0.08, 16.67, 0.01)).toBe(10);
+  });
+});
+
+describe("sliding a range to a price", () => {
+  it("moves just far enough, and not at all for a price in view", () => {
+    expect(slideToShow(10, 20, 15, 0.1)).toEqual([10, 20]);
+    expect(slideToShow(10, 20, 19, 0.1)).toEqual([10, 20]);
+    expect(slideToShow(10, 20, 24, 0.1)).toEqual([15, 25]);
+    expect(slideToShow(10, 20, 6, 0.1)).toEqual([5, 15]);
+  });
+
+  it("keeps a log range's ratio", () => {
+    const [min, max] = slideToShow(10, 100, 1000, 0.1, true);
+    expect(max / min).toBeCloseTo(10);
+    expect(priceToFraction(1000, min, max, true)).toBeCloseTo(0.1);
+  });
+
+  it("leaves a range without height alone", () => {
+    expect(slideToShow(10, 10, 10, 0.1)).toEqual([10, 10]);
   });
 });
 

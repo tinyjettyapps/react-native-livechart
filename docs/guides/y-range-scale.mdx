@@ -43,9 +43,10 @@ canvas size, left-side inset, and right-anchored label column. On single-series
 floating axes it follows the measured label column. Touches below the price
 plot, including candle volume and time labels, are excluded.
 
-Zooming in can move the live price out of view. The dot and the value line then hide, and the
-price badge stays at the edge the price left by, so it can still be read. On `LiveChartSeries`
-a series' dot, value line and label hide together.
+Panning the prices with `priceScroll` can move the live price out of view. The dot and the value
+line then hide, and the price badge stays at the edge the price left by, so it can still be read.
+On `LiveChartSeries` zooming in can do it too, and a series' dot, value line and label hide
+together.
 
 Axis touches take priority over scrubbing, time scrolling, pinch zoom, and a
 parent's scrolling. Start those gestures in the plot or time axis as usual.
@@ -100,6 +101,10 @@ require an overlay or a mirrored plot rectangle.
 
 ## Behavior
 
+- Zooming in on `LiveChart` keeps the newest visible price in view: once the zoomed range would
+  leave it out, the range slides just far enough to show it. That is the live price while the
+  chart follows live, and the last price on screen while it is scrolled back. `LiveChartSeries`
+  has a newest price per line and always zooms around the midpoint.
 - The multiplier is applied after the normal margin and minimum-range fit, so auto-fit continues
   tracking the visible data while scaled.
 - On `LiveChartSeries`, the multiplier applies to the shared range after hidden series are excluded.

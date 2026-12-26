@@ -22,6 +22,8 @@ type DemoScreenProps = {
   docs?: string;
   chart: ReactNode;
   chartWrapperStyle?: ViewStyle;
+  /** Scrolls the whole page with this kept at the top. Its charts need a height of their own. */
+  pinned?: ReactNode;
   children?: ReactNode;
 };
 
@@ -31,34 +33,53 @@ export function DemoScreen({
   docs,
   chart,
   chartWrapperStyle,
+  pinned,
   children,
 }: DemoScreenProps) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
 
+  const header = (
+    <View style={demoStyles.demoHeader}>
+      <Pressable
+        onPress={() => router.back()}
+        hitSlop={12}
+        style={demoStyles.backButton}
+        accessibilityRole="button"
+        accessibilityLabel="Back to demos"
+      >
+        <Text style={demoStyles.backChevron}>‹</Text>
+        <Text style={demoStyles.backText}>Demos</Text>
+      </Pressable>
+      {title ? <Text style={demoStyles.demoHeading}>{title}</Text> : null}
+      {description ? (
+        <Text style={demoStyles.demoDesc}>{description}</Text>
+      ) : null}
+      {docs ? (
+        <Pressable onPress={() => Linking.openURL(`${DOCS_BASE}${docs}`)}>
+          <Text style={demoStyles.demoDocsLink}>Read the guide ↗</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+
+  if (pinned) {
+    return (
+      <ScrollView
+        style={[demoStyles.demoRoot, { marginTop: insets.top }]}
+        stickyHeaderIndices={[1]}
+      >
+        {header}
+        <View style={demoStyles.pinned}>{pinned}</View>
+        <View style={demoStyles.pageCharts}>{chart}</View>
+        <View style={demoStyles.controls}>{children}</View>
+      </ScrollView>
+    );
+  }
+
   return (
     <View style={[demoStyles.demoRoot, { paddingTop: insets.top }]}>
-      <View style={demoStyles.demoHeader}>
-        <Pressable
-          onPress={() => router.back()}
-          hitSlop={12}
-          style={demoStyles.backButton}
-          accessibilityRole="button"
-          accessibilityLabel="Back to demos"
-        >
-          <Text style={demoStyles.backChevron}>‹</Text>
-          <Text style={demoStyles.backText}>Demos</Text>
-        </Pressable>
-        {title ? <Text style={demoStyles.demoHeading}>{title}</Text> : null}
-        {description ? (
-          <Text style={demoStyles.demoDesc}>{description}</Text>
-        ) : null}
-        {docs ? (
-          <Pressable onPress={() => Linking.openURL(`${DOCS_BASE}${docs}`)}>
-            <Text style={demoStyles.demoDocsLink}>Read the guide ↗</Text>
-          </Pressable>
-        ) : null}
-      </View>
+      {header}
       <View style={[demoStyles.chartContainer, chartWrapperStyle]}>
         {chart}
       </View>

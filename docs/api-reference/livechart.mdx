@@ -884,6 +884,12 @@ range written by `priceScroll` or the axis-scale gesture, gliding the right edge
   Soft fade on the left edge.
 </ParamField>
 
+<ParamField body="minHeight" type="number">
+  Smallest height of the whole chart in points, axes included. The chart fills its parent and
+  never gets shorter than this, so it keeps its size in a `ScrollView`, which has no height to
+  share out. `style.minHeight` wins. Default none.
+</ParamField>
+
 <ParamField body="insets" type="ChartInsets">
   Padding for the drawing area (`top`, `right`, `bottom`, `left`).
 </ParamField>

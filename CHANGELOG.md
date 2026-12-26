@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on its own keeps measuring from the first point or `SeriesConfig.base`.
 - `LiveChartSeries` accepts `autoSleep`, `static` and `isFrameLoopActive`, as `LiveChart`
   does. A paused, parked, still or off-screen chart can now stop drawing entirely.
+- `minHeight` on both charts, for charts in a `ScrollView`.
 - `scrub={{ sharedTime }}` puts one crosshair on several charts. Charts given the same shared
   value show the same time in the same frame, each with its own price and its own `onScrub`.
   With a shared `viewport` and `yRangeScale`, whatever is done to one chart happens to all.
@@ -62,6 +63,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A chart scrolled back and then let go a hair before the live edge stayed in the past, with
+  no live dot, line or badge. Letting go near the live edge now goes back to following it: within
+  40 px after a drag toward it, or 16 px after a drag away or a pinch.
+- The live dot of a line chart with a `viewport` kept vanishing while the
+  chart followed live, whenever the newest price was a moment ahead of the chart's clock.
+- Zooming in on the prices of `LiveChart` could leave the newest price outside the plot. The
+  zoomed range now slides just far enough to keep it in view.
 - A stretched or panned price axis could leave the live dot, its ring, the value line and the
   badge outside the plot, over the time axis or cut off by the chart's edge. The dot and the
   line now hide while the live price is out of view, and the badge stays at the plot's edge.

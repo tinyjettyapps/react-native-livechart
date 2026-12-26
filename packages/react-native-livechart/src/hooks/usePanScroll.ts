@@ -6,6 +6,7 @@ import {
   useDerivedValue,
   useSharedValue,
   withDecay,
+  withTiming,
   type SharedValue,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
@@ -129,6 +130,59 @@ export interface UsePanScrollOptions {
  * live; anything further out stays parked where it stopped.
  */
 export const FOLLOW_SNAP = 0.02;
+
+/** A window let go this close (px) behind the live edge goes back to following it. */
+const RESUME_LIVE_PX = 16;
+/**
+ * The same for a drag toward the live edge. It falls short of the finger: every drag
+ * starts moving late, and the live edge moves on meanwhile.
+ */
+const RETURN_TO_LIVE_PX = 40;
+/** Duration (ms) of the slide over that last stretch. */
+const RESUME_LIVE_MS = 150;
+
+/** Whether a window let go at right edge `end` should go back to following live. */
+export function isNearLive(
+  end: number,
+  liveEdge: number,
+  windowSecs: number,
+  chartW: number,
+  overscroll: number = 0,
+  isReturning = false,
+): boolean {
+  "worklet";
+  const ahead = overscroll > 0 ? windowSecs * FOLLOW_SNAP : 1e-3;
+  if (end > liveEdge) return end - liveEdge <= ahead;
+  const px = isReturning ? RETURN_TO_LIVE_PX : RESUME_LIVE_PX;
+  const behind = chartW > 0 ? (px / chartW) * windowSecs : 0;
+  return liveEdge - end <= Math.max(ahead, behind);
+}
+
+/**
+ * Follow live again if the window was let go near it. Otherwise it would stay just
+ * short, where it looks live but shows no live price and falls ever further behind.
+ */
+export function resumeLiveIfNear(
+  viewEnd: SharedValue<number | null>,
+  liveEdge: number,
+  windowSecs: number,
+  chartW: number,
+  overscroll: number = 0,
+  isReturning = false,
+): void {
+  "worklet";
+  const end = viewEnd.get();
+  if (end === null || !isNearLive(end, liveEdge, windowSecs, chartW, overscroll, isReturning)) {
+    return;
+  }
+  viewEnd.set(
+    withTiming(liveEdge, { duration: RESUME_LIVE_MS }, (finished) => {
+      "worklet";
+      // A new touch or a reset stops the slide and decides for itself.
+      if (finished) viewEnd.set(null);
+    }),
+  );
+}
 
 /**
  * Smallest valid right-edge time: keeps the window's left edge
@@ -475,7 +529,7 @@ export function usePanScroll({
 
     const onEnd =
       /* istanbul ignore next -- gesture worklet runs on the UI thread, not in Jest */
-      (e: { velocityX: number }) => {
+      (e: { velocityX: number; translationX: number }) => {
         "worklet";
         if (scrubActive?.get()) return;
         if (viewEnd.get() == null) return;
@@ -485,22 +539,21 @@ export function usePanScroll({
         const edge = liveEdge.get();
         const lo = panLowerBound(minTime.get(), win, edge, overscroll);
         const hi = overscroll > 0 ? panUpperBound(win, edge, overscroll) : edge;
-        // With overscroll the snap-to-follow zone widens from the exact live edge
-        // to FOLLOW_SNAP of the window around it — this release callback is the
-        // ONLY place that re-attaches to live (never mid-drag, see nextViewEnd).
-        const snapZone = overscroll > 0 ? win * FOLLOW_SNAP : 1e-3;
+        // With overscroll this release callback is the ONLY place that re-attaches
+        // to live (never mid-drag, see nextViewEnd).
         // `fling: false` → zero velocity: the decay resolves immediately where
         // the finger lifted, and the completion callback below still re-attaches
         // to live when the release lands inside the snap zone.
         const velocity = fling ? flingVelocity(e.velocityX, chartW, win) : 0;
+        const isReturning = e.translationX < 0;
         cancelAnimation(viewEnd);
         viewEnd.set(
           withDecay({ velocity, clamp: [lo, hi] }, (finished) => {
             "worklet";
             // Landed near the live edge → resume following; stopped short (or
             // past, with overscroll) → stay frozen where inertia died.
-            if (finished && Math.abs((viewEnd.get() ?? edge) - edge) <= snapZone) {
-              viewEnd.set(null);
+            if (finished) {
+              resumeLiveIfNear(viewEnd, liveEdge.get(), win, chartW, overscroll, isReturning);
             }
           }),
         );

@@ -182,8 +182,9 @@ it("re-settles the floored fit when manual zoom changes without a React render",
   expect(view.result.current.displayMax.value).toBe(1000);
   scale.value = 0.5;
   expect(view.settle()).toBe(true);
-  expect(view.result.current.displayMin.value).toBeCloseTo(250);
-  expect(view.result.current.displayMax.value).toBeCloseTo(750);
+  // The prices are near 0. The middle half, 250 to 750, would show none of them.
+  expect(view.result.current.displayMin.value).toBe(0);
+  expect(view.result.current.displayMax.value).toBeCloseTo(490);
   scale.value = 1;
   expect(view.settle()).toBe(true);
   expect(view.result.current.displayMin.value).toBe(0);

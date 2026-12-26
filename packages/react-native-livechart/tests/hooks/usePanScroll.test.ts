@@ -1,11 +1,92 @@
+import { withTiming, type SharedValue } from "react-native-reanimated";
+
 import {
   axisBandTop,
   clampViewEndForOverscroll,
   flingVelocity,
+  isNearLive,
   nextViewEnd,
   panLowerBound,
   panUpperBound,
+  resumeLiveIfNear,
 } from "../../src/hooks/usePanScroll";
+
+jest.mock("react-native-reanimated", () => ({
+  ...jest.requireActual("react-native-reanimated"),
+  withTiming: jest.fn((value: number) => value),
+}));
+
+describe("isNearLive", () => {
+  // 300 s over 300 px, so 1 s is 1 px.
+  it.each([
+    [1000, true],
+    [984, true],
+    [983, false],
+    [1001, false],
+  ])("without overscroll, letting go at %p is %p", (end, near) => {
+    expect(isNearLive(end, 1000, 300, 300)).toBe(near);
+  });
+
+  it.each([
+    [984, true],
+    [983, false],
+    [1006, true],
+    [1007, false],
+  ])("with overscroll, letting go at %p is %p", (end, near) => {
+    expect(isNearLive(end, 1000, 300, 300, 0.5)).toBe(near);
+  });
+
+  it("reaches further for a drag back to live", () => {
+    expect(isNearLive(960, 1000, 300, 300, 0, true)).toBe(true);
+    expect(isNearLive(959, 1000, 300, 300, 0, true)).toBe(false);
+  });
+
+  it("measures in pixels, whatever the window", () => {
+    expect(isNearLive(999.1, 1000, 15, 300)).toBe(false);
+    expect(isNearLive(999.3, 1000, 15, 300)).toBe(true);
+  });
+
+  it("only counts the edge itself on a chart without a size", () => {
+    expect(isNearLive(1000, 1000, 300, 0)).toBe(true);
+    expect(isNearLive(999, 1000, 300, 0)).toBe(false);
+  });
+});
+
+describe("resumeLiveIfNear", () => {
+  const timing = withTiming as unknown as jest.Mock;
+  const letGoAt = (end: number | null) => {
+    timing.mockClear();
+    let current = end;
+    const viewEnd = {
+      get: () => current,
+      set: (next: number | null) => {
+        current = next;
+      },
+    } as SharedValue<number | null>;
+    resumeLiveIfNear(viewEnd, 1000, 300, 300);
+    return viewEnd;
+  };
+
+  it("slides to the live edge after a near miss, then follows it", () => {
+    const viewEnd = letGoAt(996);
+    expect(viewEnd.get()).toBe(1000);
+    timing.mock.calls[0][2](true);
+    expect(viewEnd.get()).toBeNull();
+  });
+
+  it("leaves the window to whatever stopped the slide", () => {
+    const viewEnd = letGoAt(996);
+    viewEnd.set(990);
+    timing.mock.calls[0][2](false);
+    expect(viewEnd.get()).toBe(990);
+  });
+
+  it("stays parked further back, and live when it already is", () => {
+    expect(letGoAt(960).get()).toBe(960);
+    expect(letGoAt(null).get()).toBeNull();
+    expect(timing).not.toHaveBeenCalled();
+  });
+});
 
 describe("panLowerBound", () => {
   it("keeps the window's left edge from passing minTime", () => {

@@ -64,6 +64,14 @@ export const demoStyles = StyleSheet.create({
     marginHorizontal: 12,
     minHeight: 120,
   },
+  pinned: {
+    backgroundColor: colors.background,
+    paddingHorizontal: 12,
+    paddingBottom: 4,
+  },
+  pageCharts: {
+    marginHorizontal: 12,
+  },
   controlsScroll: {
     flex: 1,
   },

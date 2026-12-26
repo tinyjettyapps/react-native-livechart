@@ -11,7 +11,9 @@ description: "Pan back through history; auto-follow resumes at the live edge."
 
 By default the chart follows the live edge. Enable `timeScroll` to **pan back through history**:
 drag (or fling) to scroll the window into the past, and the chart stops auto-following until you
-return to the live edge, where live-following resumes. One-finger plot scrubbing is unchanged.
+return to the live edge, where live-following resumes. Letting go close to it is enough: within
+40 px after a drag toward it, or 16 px after a drag away or a pinch. One-finger plot scrubbing is
+unchanged.
 
 <Note>
   **Live example:**
@@ -116,8 +118,8 @@ data lazy-loads in).
 <LiveChart data={data} value={value} timeScroll={{ overscroll: 0.9 }} />
 ```
 
-A released drag or fling that settles close to the live edge (within 2% of the window) re-attaches
-to live; anything further out stays parked where it stopped. The same bounds apply to pinch-to-zoom.
+A released drag or fling that settles close to the live edge (just behind it as above, or within 2%
+of the window past it) re-attaches to live; anything further out stays parked where it stopped. The same bounds apply to pinch-to-zoom.
 Default `0` (hard stops).
 
 ## Pinch-to-zoom (`zoom`)

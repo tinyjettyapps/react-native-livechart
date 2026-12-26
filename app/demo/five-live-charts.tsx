@@ -18,6 +18,8 @@ const TRADES_PER_SECOND = 4;
 /** The same for every chart, so that one time is at one place on all of them. */
 const PRICE_GUTTER = 90;
 const TIME_AXIS_HEIGHT = 28;
+/** Tall enough to read. Five don't fit a phone screen, so the page scrolls. */
+const CHART_HEIGHT = 180;
 /** Room for the whole history at the live rate, so old history is not evicted. */
 const MAX_POINTS = HISTORY_SECONDS * TRADES_PER_SECOND + 200;
 
@@ -46,7 +48,6 @@ function FeedChart({
   paused,
   link,
   hasTimeAxis,
-  hasResetButton,
 }: {
   asset: Asset;
   mode: Mode;
@@ -54,7 +55,6 @@ function FeedChart({
   /** Shared by charts that move together. */
   link: ChartLink | undefined;
   hasTimeAxis: boolean;
-  hasResetButton: boolean;
 }) {
   const { data, value, candles, liveCandle } = useSimulatedChartData({
     multiSeries: false,
@@ -76,9 +76,7 @@ function FeedChart({
   return (
     <>
       <View style={styles.label}>
-        <Text style={[styles.symbol, { color: asset.accent }]}>
-          {asset.symbol}
-        </Text>
+        <Text style={[styles.symbol, { color: asset.accent }]}>{asset.symbol}</Text>
         <Text style={styles.name} numberOfLines={1}>
           {asset.name}
         </Text>
@@ -101,13 +99,14 @@ function FeedChart({
           returnToLive={!link}
           zoom
           xAxis={hasTimeAxis}
-          // Three prices fit a plot this low; the usual round ones would be one or none.
-          yAxis={{ scaleGesture: true, count: 3, minGap: 18 }}
+          yAxis={{ scaleGesture: true, count: 4 }}
           insets={{ right: PRICE_GUTTER }}
+          minHeight={hasTimeAxis ? CHART_HEIGHT + TIME_AXIS_HEIGHT : CHART_HEIGHT}
           viewport={link?.viewport}
           yRangeScale={link?.yRangeScale}
           scrub={{ sharedTime: link?.scrubTime }}
-          resetButton={hasResetButton ? { placement: "bottom-right", size: 28, margin: 4 } : false}
+          // On every chart, as the page may have scrolled past the others.
+          resetButton={{ size: 28, margin: 4 }}
         />
       </View>
     </>
@@ -128,28 +127,18 @@ export default function FiveLiveChartsScreen() {
     <DemoScreen
       title="Five live charts"
       description="Drag, pinch, hold to scrub, or drag the prices to stretch: linked charts all follow. Judge frame rate on a phone."
-      chartWrapperStyle={styles.wrapper}
-      chart={
-        <>
-          <FrameMeter ref={meter} />
-          {ASSETS.map((asset, i) => (
-            // Empty slots stay, so each chart draws at the same size at any count.
-            <View key={asset.symbol} style={[styles.cell, hasTimeAxis(i) && styles.withTimeAxis]}>
-              {i < count ? (
-                <FeedChart
-                  asset={asset}
-                  mode={mode}
-                  paused={paused}
-                  link={isLinked ? link : undefined}
-                  hasTimeAxis={hasTimeAxis(i)}
-                  // One is enough to bring linked charts back.
-                  hasResetButton={i === 0 || !isLinked}
-                />
-              ) : null}
-            </View>
-          ))}
-        </>
-      }
+      pinned={<FrameMeter ref={meter} />}
+      chart={ASSETS.slice(0, count).map((asset, i) => (
+        <View key={asset.symbol} style={styles.cell}>
+          <FeedChart
+            asset={asset}
+            mode={mode}
+            paused={paused}
+            link={isLinked ? link : undefined}
+            hasTimeAxis={hasTimeAxis(i)}
+          />
+        </View>
+      ))}
     >
       <ControlRow>
         {MODES.map((m) => (
@@ -174,21 +163,14 @@ export default function FiveLiveChartsScreen() {
           active={paused}
           onPress={() => setPaused(!paused)}
         />
-        <Chip
-          label="Reset stats"
-          active={false}
-          onPress={() => meter.current?.reset()}
-        />
+        <Chip label="Reset stats" active={false} onPress={() => meter.current?.reset()} />
       </ControlRow>
     </DemoScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  // Outweighs the controls' `flex: 1` so the charts get most of a phone screen.
-  wrapper: { flex: 5 },
-  cell: { flex: 1, flexDirection: "row", alignItems: "stretch" },
-  withTimeAxis: { flexBasis: TIME_AXIS_HEIGHT },
+  cell: { flexDirection: "row" },
   label: { width: 52, justifyContent: "center" },
   symbol: { fontSize: 13, fontFamily: APP_FONT_FAMILY_SEMIBOLD },
   name: { color: colors.textFaint, fontSize: 9, fontFamily: APP_FONT_FAMILY },

@@ -1,8 +1,25 @@
 ---
 title: Scroll interaction
 icon: "arrows-up-down"
-description: "Suspend a live chart's frame work while its parent list scrolls."
+description: "Size charts in a scrolling page, and pause their frame work while it moves."
 ---
+
+## Give the chart a height
+
+A chart fills its parent, and a `ScrollView` has no height to share out. Set `minHeight` on the
+chart, axes included, so it keeps its size:
+
+```tsx
+<ScrollView>
+  <LiveChart data={data} value={value} minHeight={180} />
+  <LiveChartSeries series={series} minHeight={240} />
+</ScrollView>
+```
+
+A vertical drag on the plot scrolls the page. A horizontal drag, a hold, a pinch and a drag on
+the prices belong to the chart.
+
+## Pause while the page scrolls
 
 `LiveChart` normally follows the clock on every display frame. For a chart inside
 a long vertical list, the experimental `isFrameLoopActive` prop lets the parent
