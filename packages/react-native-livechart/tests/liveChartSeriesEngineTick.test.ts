@@ -110,6 +110,44 @@ describe("tickLiveChartSeriesEngineFrame", () => {
     }
   });
 
+  it.each([["linear", false], ["logarithmic", true]])("lands every eased value on a %s axis", (_, isLog) => {
+    const state = { ...baseMulti(), displayMin: 1, displayMax: 1000, displayWindow: 60, displayValues: [900, 900], opacities: [1, 1] };
+    const input = {
+      dt: 1000 / 60, canvasWidth: 320, canvasHeight: 200, timeWindow: 30, smoothing: 0.1, exaggerate: false,
+      referenceValue: undefined, nowOverride: 1030, isLog,
+      // The live values are ahead of the last recorded ones, so the tips ease.
+      series: [
+        { id: "a", value: 2, data: [{ time: 1000, value: 2 }, { time: 1029, value: 3 }] },
+        { id: "b", value: 500, visible: false, data: [{ time: 1000, value: 500 }] },
+      ],
+    };
+    let frames = 0;
+    let before = "";
+    for (; frames < 600 && before !== JSON.stringify(state); frames++) {
+      before = JSON.stringify(state);
+      tickLiveChartSeriesEngineFrame(state, input);
+    }
+    expect(frames).toBeLessThan(200);
+    expect(state.displayValues[0]).toBe(2);
+    expect(state.opacities).toEqual([1, 0]);
+    expect(state.displayWindow).toBe(30);
+  });
+
+  it("keeps a slow range from jumping across its other bound", () => {
+    // Everything visible lies above the current range.
+    const state = { ...baseMulti(), displayMin: 0, displayMax: 0.001, displayValues: [1000], opacities: [1] };
+    for (let i = 0; i < 300; i++) {
+      tickLiveChartSeriesEngineFrame(state, {
+        dt: 1000 / 60, canvasWidth: 320, canvasHeight: 200, timeWindow: 30, smoothing: 0.1, exaggerate: false,
+        referenceValue: undefined, nowOverride: 1030,
+        series: [{ id: "a", value: 1000, data: [{ time: 1005, value: 900 }, { time: 1030, value: 1000 }] }],
+        rangeAnimation: { animateExpansion: true, expansionSmoothing: 0.1, contractionSmoothing: 0.1 },
+      });
+      expect(state.displayMin).toBeLessThan(state.displayMax);
+    }
+    expect(state.displayMax).toBeGreaterThan(1000);
+  });
+
   it("lerps per-series tips and updates combined Y-range", () => {
     const s = baseMulti();
     tickLiveChartSeriesEngineFrame(s, {

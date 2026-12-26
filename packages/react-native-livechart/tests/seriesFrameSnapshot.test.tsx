@@ -165,3 +165,15 @@ it("publishes snapped replacements together, then resumes normal tip smoothing",
   expect(engine.displaySeriesValues.get()[0]).toBeGreaterThan(5000);
   expect(engine.displaySeriesValues.get()[0]).toBeLessThan(6000);
 });
+
+it("shows history edited in place when nothing reports edits", async () => {
+  const { result } = await mountEngine();
+  const { input, engine } = result.current;
+  engine.canvasWidth.set(320);
+  engine.canvasHeight.set(280);
+  await act(frame);
+  const before = engine.series.get();
+  input.get()[0].data.push({ time: 1059, value: 7 });
+  await act(frame);
+  expect(engine.series.get()).not.toBe(before);
+});

@@ -5,10 +5,12 @@ import { LiveChart } from "../src/components/LiveChart";
 import { LiveChartSeries } from "../src/components/LiveChartSeries";
 import { Macd, Rsi, Volume } from "../src/components/IndicatorPanel";
 import { BollingerBands, Indicator } from "../src/components/Indicator";
-import type { SingleEngineState } from "../src/core/useLiveChartEngine";
+import type { MultiEngineState, SingleEngineState } from "../src/core/useLiveChartEngine";
 import type { CandlePoint, LiveChartPoint, Momentum, SeriesConfig } from "../src/types";
 import { DEFAULT_PADDING } from "../src/draw/line";
 import { useBadge } from "../src/hooks/useBadge";
+import { useXAxis } from "../src/hooks/useXAxis";
+import { useYAxis } from "../src/hooks/useYAxis";
 import { hexToRgb, lerpColor } from "../src/math/color";
 import { resolveTheme } from "../src/theme";
 import { installMapperRegistry, mapperRunsDuring, runMapperPass } from "./support/mapperRuns";
@@ -24,6 +26,16 @@ jest.mock("../src/core/useLiveChartEngine", () => {
   return {
     ...actual,
     useLiveChartEngine: (...args: unknown[]) => (mockEngine = actual.useLiveChartEngine(...args)),
+  };
+});
+
+let mockSeriesEngine: MultiEngineState;
+jest.mock("../src/core/useLiveChartSeriesEngine", () => {
+  const actual = jest.requireActual("../src/core/useLiveChartSeriesEngine");
+  return {
+    ...actual,
+    useLiveChartSeriesEngine: (...args: unknown[]) =>
+      (mockSeriesEngine = actual.useLiveChartSeriesEngine(...args)),
   };
 });
 
@@ -218,20 +230,52 @@ it("keeps an indicator in the price range after its screen was hidden", async ()
   expect(mockEngine.displayMax.get()).toBeGreaterThan(200);
 });
 
+const font = {
+  getSize: () => 12,
+  measureText: (text: string) => ({ x: 0, y: 0, width: text.length * 7, height: 12 }),
+  getGlyphIDs: (text: string) => Array.from(text, () => 1),
+  getGlyphWidths: (ids: number[]) => ids.map(() => 7),
+  getMetrics: () => ({ ascent: -9.6, descent: 2.4, leading: 0 }),
+} as never;
+const stillEngine = () => ({
+  displayValue: makeMutable(50), displayMin: makeMutable(0), displayMax: makeMutable(100),
+  displayWindow: makeMutable(60), timeWindow: makeMutable(60), canvasWidth: makeMutable(400),
+  canvasHeight: makeMutable(300), timestamp: makeMutable(1000),
+});
+
+it("publishes the axis labels once for each small step", async () => {
+  const engine = stillEngine();
+  const { result } = await renderHook(() => ({
+    x: useXAxis(engine as never, DEFAULT_PADDING, String, font).xAxisEntries,
+    y: useYAxis(engine as never, DEFAULT_PADDING, String, font).yAxisEntries,
+  }));
+  await act(async () => runMapperPass(100));
+  let x = 0;
+  let y = 0;
+  result.current.x.addListener(-1, () => { x++; });
+  result.current.y.addListener(-1, () => { y++; });
+  for (let step = 0; step < 200; step++) {
+    await act(async () => {
+      engine.timestamp.set(engine.timestamp.get() + 0.075);
+      runMapperPass(3);
+    });
+  }
+  // Labels fade at the edges, and each new alpha is an input of the same worklet.
+  expect(x).toBe(200);
+  for (let step = 0; step < 200; step++) {
+    await act(async () => {
+      engine.displayMin.set(engine.displayMin.get() + 0.1);
+      engine.displayMax.set(engine.displayMax.get() + 0.1);
+      runMapperPass(3);
+    });
+  }
+  // One for each of the two bounds.
+  expect(y).toBeLessThanOrEqual(400);
+});
+
 it("stops redrawing the badge once its color has turned", async () => {
-  const font = {
-    getSize: () => 12,
-    measureText: (text: string) => ({ x: 0, y: 0, width: text.length * 7, height: 12 }),
-    getGlyphIDs: (text: string) => Array.from(text, () => 1),
-    getGlyphWidths: (ids: number[]) => ids.map(() => 7),
-    getMetrics: () => ({ ascent: -9.6, descent: 2.4, leading: 0 }),
-  } as never;
   const palette = resolveTheme("#3b82f6", "dark");
-  const engine = {
-    displayValue: makeMutable(50), displayMin: makeMutable(0), displayMax: makeMutable(100),
-    displayWindow: makeMutable(30), canvasWidth: makeMutable(400), canvasHeight: makeMutable(300),
-    timestamp: makeMutable(1000),
-  } as never;
+  const engine = stillEngine() as never;
   const up = hexToRgb(palette.dotUp);
   const momentum = makeMutable<Momentum>("flat");
   const { result } = await renderHook(() =>
@@ -250,4 +294,16 @@ it("stops redrawing the badge once its color has turned", async () => {
   await act(async () => runMapperPass(60));
   expect(colors).toHaveLength(steps);
   expect(colors[colors.length - 1]).toBe(lerpColor(up, up, 1));
+});
+
+it("comes to rest after a line was hidden", async () => {
+  const series = makeMutable(lines(600));
+  await show(<LiveChartSeries series={series} timeWindow={DAY} dot={STILL} />);
+  await act(async () => { busyFrames(150); });
+  const [first, second] = series.get();
+  await act(async () => { series.set([first, { ...second, visible: false }]); });
+  expect(busyFrames(5)).toBe(5);
+  await act(async () => { busyFrames(150); });
+  expect(mockSeriesEngine.seriesOpacities.get()).toEqual([1, 0]);
+  expect(busyFrames(60)).toBe(0);
 });

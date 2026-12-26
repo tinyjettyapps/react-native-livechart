@@ -86,7 +86,10 @@ export interface MultiEngineFrameRefs {
   series: SharedValue<SeriesConfig[]>;
   /** Drawing input published with this frame's range/tips. Optional for standalone callers. */
   renderedSeries?: SharedValue<SeriesConfig[]>;
-  /** Replaced on every write to `series`, including in-place edits of its histories. */
+  /**
+   * Replaced on every write to `series`, including in-place edits of its histories.
+   * Without it every frame counts as an edit.
+   */
   seriesRevision?: SharedValue<HistoryRevision<SeriesConfig> | undefined>;
   displaySeriesValues: SharedValue<number[]>;
   smoothRecordedTail?: SharedValue<boolean>;
@@ -361,7 +364,7 @@ export function applyLiveChartSeriesEngineFrame(
   // values in place; retain history arrays to avoid copying every point per frame.
   const revision = sv.seriesRevision?.value;
   if (sv.renderedSeries && input.canvasWidth !== 0 && input.canvasHeight !== 0 &&
-    (revision !== scratch?.drawnRevision || !hasSameItems(sv.renderedSeries.value, seriesSnap))) {
+    (!revision || revision !== scratch?.drawnRevision || !hasSameItems(sv.renderedSeries.value, seriesSnap))) {
     if (scratch) scratch.drawnRevision = revision;
     const rendered: SeriesConfig[] = [];
     for (let i = 0; i < seriesSnap.length; i++) {

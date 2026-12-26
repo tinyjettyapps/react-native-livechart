@@ -82,5 +82,9 @@ it moves, so these decide how often that is:
 
 With several charts on a screen, start with `pulse={false}`, or
 `pulse={{ mode: "onUpdate" }}` for a ring only when a price arrives. On
-`LiveChartSeries` the pulse is `dot={{ pulse: false }}`. For charts that are off
-screen, set `isFrameLoopActive` to `false`, or use `static` for ones that never move.
+`LiveChartSeries` the pulse is `dot={{ pulse: false }}`.
+
+`paused` alone freezes the picture, but its clock still draws once per half pixel.
+Add `autoSleep` to stop that. For a `LiveChart` that is off screen, set
+`isFrameLoopActive` to `false`, or use `static` for one that never moves.
+`LiveChartSeries` has none of these three; unmount it when it is off screen.
