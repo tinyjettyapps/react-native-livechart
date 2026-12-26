@@ -250,12 +250,13 @@ export function computeGridEntries(
   formatValue: (v: number, tickStep?: number) => string,
   dt: number,
   minGap = 36,
-  grid: GridMetrics = GRID_METRICS_DEFAULTS,
+  grid?: GridMetrics,
   count = 0,
   intervalScale = 1,
   isLog = false,
 ): { entries: YAxisEntry[]; interval: number } {
   "worklet";
+  grid ??= GRID_METRICS_DEFAULTS;
   const chartH = canvasHeight - padTop - padBottom;
   if (chartH <= 0) return { entries: [], interval: prevInterval };
 

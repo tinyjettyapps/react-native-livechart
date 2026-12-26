@@ -18,7 +18,8 @@ npm run test:lib        # library tests only
 npx jest path/to/file   # single test file
 npm run typecheck       # tsc --noEmit
 npm run lint            # eslint (expo flat config)
-npm run verify          # typecheck + lint + test (all three)
+npm run check:worklets  # find worklets that crash only on a phone
+npm run verify          # typecheck + lint + check:worklets + test
 npm run build:lib       # emit .d.ts only into packages/.../dist/
 npm start               # expo start (dev server for the example app)
 npm run ios             # expo run:ios
@@ -62,7 +63,7 @@ Both compose from a shared set of overlay components and hooks in `src/component
 ## Key patterns
 
 - **SharedValue-driven**: Data enters as `SharedValue<LiveChartPoint[]>`. The engine, path builders, and overlays all read SharedValues — React re-renders are minimal.
-- **Worklets**: Functions tagged `"worklet"` or used inside `useDerivedValue`/`useFrameCallback` run on the UI thread. Keep them free of JS-thread closures and non-worklet imports.
+- **Worklets**: Functions tagged `"worklet"` or used inside `useDerivedValue`/`useFrameCallback` run on the UI thread. Keep them free of JS-thread closures and non-worklet imports. A phone rebuilds each worklet from its text and the names it captured, so two things work in Jest and browsers but crash there: an inline callback that captures nothing inside a worklet in a component or hook (`list.get().map((x) => x.y)`; the React Compiler moves it out, use a loop or a module-level worklet), and a module constant as a default argument (`rows = NONE`; use a literal). `npm run check:worklets` finds both.
 - **SkPath reuse**: Drawing functions `.reset()` and re-emit into persistent SkPath instances rather than allocating new ones each frame. Each curve keeps two paths and ping-pongs them per frame so the returned reference still changes and Reanimated re-notifies its subscribers (iOS memory optimization; see `useChartPaths.ts`).
 - **Library ships TypeScript source**: The package's `main`/`exports` point at `src/index.ts`. The consumer's Metro + Babel compiles it. `dist/` only contains `.d.ts` files.
 

@@ -13,6 +13,7 @@ import {
   Vwap,
   type CandlePoint,
   type IndicatorPrice,
+  type LiveChartPoint,
 } from "react-native-livechart";
 import { useDerivedValue, useSharedValue } from "react-native-reanimated";
 
@@ -46,6 +47,15 @@ function highest(prices: IndicatorPrice[]) {
     for (let j = Math.max(0, i - HIGHEST_PERIOD + 1); j < i; j++) high = Math.max(high, prices[j].high);
     return high;
   });
+}
+
+/**
+ * A function of its own: the React Compiler moves a small callback out of a worklet that
+ * is written inside a component, and a phone then refuses to call it.
+ */
+function closes(candles: CandlePoint[]): LiveChartPoint[] {
+  "worklet";
+  return candles.map(({ time, close }) => ({ time: time + CANDLE_SECONDS, value: close }));
 }
 
 const nextPrice = (price: number) => price * Math.exp((Math.random() - 0.5) * 0.004);
@@ -96,7 +106,7 @@ export default function IndicatorsScreen() {
   const candles = useSharedValue(initial.slice(0, -1));
   const liveCandle = useSharedValue<CandlePoint | null>(initial[initial.length - 1]);
   const value = useSharedValue(initial[initial.length - 1].close);
-  const data = useDerivedValue(() => candles.get().map(({ time, close }) => ({ time: time + CANDLE_SECONDS, value: close })));
+  const data = useDerivedValue(() => closes(candles.get()));
 
   useEffect(() => {
     let all = initial;

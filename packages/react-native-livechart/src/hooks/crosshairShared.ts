@@ -117,7 +117,6 @@ export interface TooltipRow {
   color: string;
 }
 
-const NO_ROWS: TooltipRow[] = [];
 
 export interface TooltipLayout {
   x: number;
@@ -533,13 +532,14 @@ export function computeTooltipLayout(
   canvasHeight = 0,
   /** Gap in px between the pill and the plot edge it's pinned to — and, for
    *  `"point"`, between the scrub dot's center and the pill's nearest edge. */
-  margin = TOOLTIP_TOP_MARGIN,
+  margin?: number,
   /** Scrub intersection Y in canvas px (see {@link computeScrubDotY}) — the
    *  anchor for `"point"` placement. -1 (default) falls back to a top pin. */
   scrubDotY = -1,
-  rows: TooltipRow[] = NO_ROWS,
+  rows: TooltipRow[] = [],
 ): TooltipLayout {
   "worklet";
+  margin ??= TOOLTIP_TOP_MARGIN;
   if (!scrubActive || scrubValue === null) return HIDDEN_TOOLTIP;
 
   const v = scrubValue;
@@ -657,7 +657,7 @@ export function computeTooltipLayoutMulti(
   font: SkFont,
   /** Monospace advance width fallback when font measurement returns zero. */
   monoCharWidth = 0,
-  rows: TooltipRow[] = NO_ROWS,
+  rows: TooltipRow[] = [],
 ): TooltipLayout {
   "worklet";
   if (!scrubActive || lines.length === 0) return HIDDEN_TOOLTIP;
@@ -740,7 +740,7 @@ export function computeCandleTooltipLayout(
   monoCharWidth = 0,
   gap: CandleGap | null = null,
   gapValue: number | null = null,
-  rows: TooltipRow[] = NO_ROWS,
+  rows: TooltipRow[] = [],
 ): TooltipLayout {
   "worklet";
   if (!scrubActive || (!candle && !gap)) return HIDDEN_TOOLTIP;
@@ -800,10 +800,11 @@ export function computeLineGapTooltipLayout(
   showLabel = true,
   showTime = true,
   canvasHeight = 0,
-  margin = TOOLTIP_TOP_MARGIN,
+  margin?: number,
   scrubDotY = -1,
 ): TooltipLayout {
   "worklet";
+  margin ??= TOOLTIP_TOP_MARGIN;
   if (!gap) return HIDDEN_TOOLTIP;
   const label = gap.label ?? candleGapDefaultLabel(gap.kind);
   return computeTooltipLayout(
@@ -1098,11 +1099,12 @@ export function deriveCrosshairTooltipSingle(
   showValue = true,
   showTime = true,
   canvasHeight = 0,
-  margin = TOOLTIP_TOP_MARGIN,
+  margin?: number,
   scrubDotY = -1,
-  rows: TooltipRow[] = NO_ROWS,
+  rows: TooltipRow[] = [],
 ): TooltipLayout {
   "worklet";
+  margin ??= TOOLTIP_TOP_MARGIN;
   if (!scrubActive || scrubTime < 0) return HIDDEN_TOOLTIP;
   return computeTooltipLayout(
     scrubActive,

@@ -31,6 +31,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Check worklets
+        run: npm run check:worklets
+
       - name: Run tests
         run: npm test -- --no-coverage --ci --forceExit
 

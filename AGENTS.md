@@ -9,7 +9,7 @@ Quick orientation:
 
 - **Monorepo** — the publishable library lives in `packages/react-native-livechart/`; the repo
   root is an Expo example app.
-- **Before committing** — run `npm run verify` (typecheck + lint + test). A husky pre-commit hook
+- **Before committing** — run `npm run verify` (typecheck + lint + worklet check + test). A husky pre-commit hook
   also runs the tests.
 - **Docs are mandatory** — any change to the library's public API (props, types, config, hooks,
   exports) MUST update the docs (`docs/`, JSDoc) and `CHANGELOG.md` in the same change. See the

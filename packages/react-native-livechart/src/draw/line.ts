@@ -34,9 +34,10 @@ export const DEFAULT_PADDING: ChartPadding = {
 export function badgeTailAndCap(
   fontSize: number,
   showTail = true,
-  badge: BadgeMetrics = BADGE_METRICS_DEFAULTS,
+  badge?: BadgeMetrics,
 ): number {
   "worklet";
+  badge ??= BADGE_METRICS_DEFAULTS;
   if (!showTail) return 0;
   const pillH = fontSize + badge.padY * 2;
   return badge.tailLength + pillH / 2;
@@ -58,9 +59,10 @@ export function pillTextLeftX(
   paddingRight: number,
   tl: number,
   textWidth: number,
-  badge: BadgeMetrics = BADGE_METRICS_DEFAULTS,
+  badge?: BadgeMetrics,
 ): number {
   "worklet";
+  badge ??= BADGE_METRICS_DEFAULTS;
   const bodyLeft = canvasWidth - paddingRight + tl;
   const bodyRight = canvasWidth - badge.marginEdge;
   return (bodyLeft + bodyRight - textWidth) / 2;

@@ -125,11 +125,12 @@ export function buildVolumeGeometry(
   windowSecs: number,
   bandHeight: number,
   candleWidthSecs: number,
-  metrics: CandleMetrics = CANDLE_METRICS_DEFAULTS,
+  metrics?: CandleMetrics,
   /** Internal cached history range. Live volume is always folded in below. */
   history?: VolumeRange,
 ): VolumeGeometry {
   "worklet";
+  metrics ??= CANDLE_METRICS_DEFAULTS;
   const chartW = canvasW - padding.left - padding.right;
   if (bandHeight <= 0 || chartW <= 0) return { bars: [] };
 

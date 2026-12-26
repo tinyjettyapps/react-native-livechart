@@ -71,6 +71,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `LiveChartSeries` with `scrub.seriesTooltip`, with `autoSleep`, or scrubbed with indicators
+  inside no longer crashes on phones. `npm run check:worklets` finds this kind of crash, which
+  Jest and browsers don't show.
 - A chart scrolled back and then let go a hair before the live edge stayed in the past, with
   no live dot, line or badge. Letting go near the live edge now goes back to following it: within
   40 px after a drag toward it, or 16 px after a drag away or a pinch.

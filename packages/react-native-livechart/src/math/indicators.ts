@@ -283,6 +283,12 @@ export function indicatorReadings(readouts: IndicatorReadouts, time: number): In
   return readings;
 }
 
+/** The labelled values at a time, as `onScrub` reports them. */
+export function indicatorValues(readouts: IndicatorReadouts, time: number): { label: string; value: number }[] {
+  "worklet";
+  return indicatorReadings(readouts, time).map(({ label, value }) => ({ label, value }));
+}
+
 /** Short text for a panel's value, such as `56.21`, `1.24K` or `-0.0031`. */
 export function formatIndicatorValue(value: number): string {
   "worklet";
