@@ -9,7 +9,8 @@ import { normalizeClosedHours } from "../src/math/closedHours";
 import {
   bollingerBand,
   exponentialAverage,
-  indicatorPrices,
+  indicatorHistory,
+  setFormingPrice,
   simpleAverage,
   volumeWeightedAverage,
 } from "../src/math/indicators";
@@ -79,11 +80,15 @@ const bar = (time: number, close: number, volume?: number): CandlePoint => ({
   time, open: close - 1, high: close + 2, low: close - 2, close, volume,
 });
 
-describe("indicatorPrices", () => {
+describe("prices", () => {
   it("adds the forming candle, once", () => {
     const candles = [bar(940, 100, 5), bar(950, 102)];
-    const read = (live: CandlePoint | null) =>
-      indicatorPrices([], candles, live, null).map(({ time, value, volume }) => [time, value, volume]);
+    const lists = indicatorHistory([], candles, 10, null);
+    const read = (live: CandlePoint | null) => {
+      setFormingPrice(lists, 2, candles[1], live, 10, null);
+      expect(lists.times).toEqual([945, 955, 965].slice(0, lists.all.length));
+      return lists.all.map(({ time, value, volume }) => [time, value, volume]);
+    };
     expect(read(bar(960, 104, 1))).toEqual([[940, 100, 5], [950, 102, 0], [960, 104, 1]]);
     expect(read(bar(950, 103, 1))).toEqual([[940, 100, 5], [950, 103, 1]]);
     expect(read(null)).toHaveLength(2);
@@ -91,8 +96,9 @@ describe("indicatorPrices", () => {
 
   it("gives formulas real times when closed hours are taken off the axis", () => {
     const closed = normalizeClosedHours([{ from: 100, to: 500 }]);
-    const [before, after] = indicatorPrices([{ time: 90, value: 1 }, { time: 110, value: 1 }], null, null, closed);
-    expect([before.time, after.time]).toEqual([90, 510]);
+    const { all, times } = indicatorHistory([{ time: 90, value: 1 }, { time: 110, value: 1 }], [], null, closed);
+    expect(all.map(({ time }) => time)).toEqual([90, 510]);
+    expect(times).toEqual([90, 110]);
   });
 });
 

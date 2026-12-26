@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `BollingerBands` and `Vwap`, or your own formula with
   `<Indicator compute={...} />`. They read the chart's prices themselves, are
   calculated on the UI thread when a price changes, and the price range makes room
-  for them. Charts without children are unchanged.
+  for them. Charts without children are unchanged. A new price recalculates only the
+  last value of the ready-made ones, so a long history costs nothing while it streams.
 - Indicator panels above or below the price: `Volume`, `Rsi`, `Macd`,
   `Stochastic` and `Atr`, or your own with `IndicatorPanel`, `Indicator` and
   `IndicatorBars`. `position` and `height` place them.

@@ -8,14 +8,17 @@ import type { ClosedHours } from "../math/closedHours";
 import {
   bollingerBand,
   exponentialAverage,
-  indicatorPrices,
+  firstAfter,
+  indicatorHistory,
   indicatorSeries,
-  indicatorTimes,
+  setFormingPrice,
   simpleAverage,
   volumeWeightedAverage,
+  type IndicatorFormula,
+  type IndicatorMemory,
   type IndicatorPoint,
+  type IndicatorPrices,
   type IndicatorReadouts,
-  type IndicatorSlots,
 } from "../math/indicators";
 import type { IndicatorPanelArea, SetIndicatorPanel } from "../hooks/useIndicatorPanels";
 import { toAxisUnits } from "../math/priceScale";
@@ -55,8 +58,7 @@ export interface IndicatorScale {
 
 /** The prices an indicator reads. */
 interface IndicatorSource {
-  prices: SharedValue<IndicatorPrice[]>;
-  slots: SharedValue<IndicatorSlots>;
+  prices: SharedValue<IndicatorPrices>;
   /** The panel these were picked for: its prices are not in the units of the price axis. */
   panel: string | null;
   /** Set when these are prices and the axis they are drawn on measures from its left edge. */
@@ -151,21 +153,30 @@ export function ChartPrices({
   closedHours: ClosedHours | null;
   children: ReactNode;
 }) {
-  const isCandle = candleWidth !== null;
-  const prices = useDerivedValue(() =>
-    indicatorPrices(
-      points.get(),
-      isCandle ? candles.get() : null,
-      isCandle ? liveCandle.get() : null,
-      closedHours,
-    ),
-  );
-  const slots = useDerivedValue<IndicatorSlots>(() => ({
-    times: indicatorTimes(points.get(), candles.get(), liveCandle.get(), candleWidth),
-    candleWidth,
-    series: null,
-  }));
-  const source = useMemo(() => ({ prices, slots, panel: null }), [prices, slots]);
+  // Not captured otherwise: they would calculate everything again without a reason.
+  const line = candleWidth === null ? points : null;
+  const finished = candleWidth === null ? null : candles;
+  const forming = candleWidth === null ? null : liveCandle;
+  const history = useDerivedValue(() => {
+    const all = finished?.get();
+    const lists = indicatorHistory(line?.get() ?? [], all ?? [], candleWidth, closedHours);
+    return { ...lists, last: all?.[all.length - 1] };
+  });
+  // Finished candles change rarely and the forming one many times a second, so only that
+  // one is replaced, in the same two lists.
+  const listsRef = useRef<{ from?: object; all: IndicatorPrice[]; times: number[] }>({ all: [], times: [] });
+  const prices = useDerivedValue<IndicatorPrices>(() => {
+    const from = history.get();
+    if (listsRef.current.from !== from) {
+      listsRef.current = { from, all: from.all.slice(), times: from.times.slice() };
+    }
+    const { all, times } = listsRef.current;
+    if (forming && candleWidth !== null) {
+      setFormingPrice({ all, times }, from.all.length, from.last, forming.get(), candleWidth, closedHours);
+    }
+    return { all, times, history: from, candleWidth, series: null };
+  });
+  const source = useMemo(() => ({ prices, panel: null }), [prices]);
   return <IndicatorSourceContext.Provider value={source}>{children}</IndicatorSourceContext.Provider>;
 }
 
@@ -208,24 +219,22 @@ function PickedSeries({
     while (last >= 0 && samples[last].time > head) last--;
     return last < 0 ? -Infinity : samples[last].time;
   }, [all, seriesId, presentationTime]);
-  const prices = useDerivedValue(() => {
+  const prices = useDerivedValue<IndicatorPrices>(() => {
     const item = indicatorSeries(all.get(), seriesId, lastTime.get());
-    if (!item || item.visible === false) return [];
-    return indicatorPrices(item.data, item.candles ?? null, item.liveCandle ?? null, null);
-  }, [all, seriesId, lastTime]);
-  const slots = useDerivedValue<IndicatorSlots>(() => {
-    const item = indicatorSeries(all.get(), seriesId, lastTime.get());
-    if (!item) return { times: [], candleWidth: null, series: null };
+    if (!item) return { all: [], times: [], history: {}, candleWidth: null, series: null };
+    const { data, candles = [], liveCandle = null } = item;
     const candleWidth = item.candles ? seriesCandleWidth(item) : null;
-    return {
-      times: indicatorTimes(item.data, item.candles ?? [], item.liveCandle ?? null, candleWidth),
-      candleWidth,
-      series: { id: item.id, name: item.label ?? item.id },
-    };
+    const series = { id: item.id, name: item.label ?? item.id };
+    if (item.visible === false) return { all: [], times: [], history: {}, candleWidth, series };
+    const lists = indicatorHistory(data, candles, candleWidth, null);
+    if (candleWidth !== null) {
+      setFormingPrice(lists, candles.length, candles[candles.length - 1], liveCandle, candleWidth, null);
+    }
+    return { ...lists, history: lists, candleWidth, series };
   }, [all, seriesId, lastTime]);
   const source = useMemo(
-    () => ({ prices, slots, panel, units: mode && { mode, drawn: onAxis } }),
-    [prices, slots, panel, mode, onAxis],
+    () => ({ prices, panel, units: mode && { mode, drawn: onAxis } }),
+    [prices, panel, mode, onAxis],
   );
   return <IndicatorSourceContext.Provider value={source}>{children}</IndicatorSourceContext.Provider>;
 }
@@ -235,19 +244,39 @@ export function useIndicatorSource(): IndicatorSource {
   return useContext(IndicatorSourceContext)!;
 }
 
+/** A formula, and whether it is one of ours: only those know about a memory. */
+export interface IndicatorCalculation {
+  compute: IndicatorFormula;
+  isBuiltIn?: boolean;
+}
+
+/** What an indicator keeps between prices, so that a moving last price costs one step. */
+interface IndicatorCache {
+  by?: IndicatorFormula;
+  /** What `values` were calculated from. */
+  prices?: IndicatorPrices;
+  length?: number;
+  memory: IndicatorMemory;
+  values: IndicatorValue[];
+  /** The values as drawn, and how many of them come before the last price. */
+  points?: IndicatorPoint[];
+  settled: number;
+}
+
 /**
  * An indicator's values, ready to draw. Also reports them to the crosshair, and
  * their visible range to the scale they are drawn on.
  */
 export function useIndicatorValues({
   compute,
+  isBuiltIn,
   label,
   upColor,
   downColor,
   colorBy,
   includeInRange,
   fromZero,
-}: Pick<IndicatorProps, "compute"> & {
+}: IndicatorCalculation & {
   label: string;
   upColor: string;
   downColor: string;
@@ -257,7 +286,7 @@ export function useIndicatorValues({
   fromZero: boolean;
 }) {
   const { engine, readouts } = useIndicatorChart();
-  const { prices, slots, units } = useIndicatorSource();
+  const { prices, units } = useIndicatorSource();
   const { panel, ranges } = useContext(IndicatorScaleContext)!;
   const { timestamp, displayWindow } = engine;
   const headTime = engine.tipTime ?? timestamp;
@@ -266,61 +295,81 @@ export function useIndicatorValues({
   // Not captured otherwise: they would run this on every frame.
   const edge = units && timestamp;
   const width = units && displayWindow;
-  // Scrolling moves the units, not the prices.
-  const calculated = useRef<{ from?: IndicatorPrice[]; by?: typeof compute; values: IndicatorValue[] }>({ values: [] });
-  const points = useDerivedValue<IndicatorPoint[]>(() => {
-    const all = prices.get();
-    const { times: at, series } = slots.get();
-    let values: IndicatorValue[];
+  const cacheRef = useRef<IndicatorCache>({ memory: {}, values: [], settled: 0 });
+  const points = useDerivedValue<{ all: IndicatorPoint[] }>(() => {
+    const cache = cacheRef.current;
+    const from = prices.get();
+    const { all, times, series } = from;
+    const count = all.length;
+    const isSameHistory =
+      cache.by === compute && cache.prices?.history === from.history && cache.length === count;
+    // Scrolling moves the units, not the prices.
+    if (!isSameHistory || cache.prices !== from) {
+      if (!isSameHistory) cache.memory = {};
+      // The lists are used again for the next price, so the app's own formula gets a copy.
+      cache.values = isBuiltIn ? compute(all, cache.memory) : compute(all.slice());
+      cache.by = compute;
+      cache.prices = from;
+      cache.length = count;
+    }
+    const { values } = cache;
     let base = NaN;
-    let start = -Infinity;
+    let first = 0;
     let end = Infinity;
     if (mode && drawn && edge && width) {
-      const last = calculated.current;
-      if (last.from !== all || last.by !== compute) calculated.current = { from: all, by: compute, values: compute(all) };
-      values = calculated.current.values;
       base = indicatorSeries(drawn.get(), series?.id)?.base ?? NaN;
       end = edge.get();
-      start = end - width.get();
-    } else {
-      values = compute(all);
-    }
-    const result: IndicatorPoint[] = [];
-    for (let i = 0; i < Math.min(values.length, at.length); i++) {
+      const start = end - width.get();
       // The line enters from the last one before the left edge.
-      if (at[i + 1] < start) continue;
-      if (at[i - 1] > end) break;
+      let last = count;
+      while (first < last) {
+        const mid = (first + last) >> 1;
+        if (times[mid] < start) first = mid + 1;
+        else last = mid;
+      }
+      first = Math.max(0, first - 1);
+    }
+    let result: IndicatorPoint[] = [];
+    if (isBuiltIn && isSameHistory && !mode && cache.points) {
+      first = Math.max(0, count - 1);
+      result = cache.points;
+      result.length = cache.settled;
+    }
+    cache.points = mode ? undefined : result;
+    for (let i = first; i < Math.min(values.length, count); i++) {
+      if (times[i - 1] > end) break;
+      if (i === count - 1) cache.settled = result.length;
       const price = values[i];
       if (price === null || !Number.isFinite(price)) continue;
       const value = mode ? toAxisUnits(price, base, mode) : price;
       const up = colorBy === "candle" ? all[i].value >= all[i].open : value >= 0;
-      result.push(mode ? { time: at[i], value, up, price } : { time: at[i], value, up });
+      result.push(mode ? { time: times[i], value, up, price } : { time: times[i], value, up });
     }
-    return result;
+    // The list itself is kept, and only another object tells the ones below.
+    return { all: result };
   });
 
   const id = useId();
   useAnimatedReaction(
-    () => ({ current: points.get(), slot: slots.get() }),
-    ({ current, slot: { candleWidth, series } }) => {
+    () => ({ current: points.get().all, from: prices.get() }),
+    ({ current, from: { candleWidth, series } }) => {
       readouts.set({
         ...readouts.get(),
         [id]: { label, colors: [upColor, downColor], panel, points: current, candleWidth, series },
       });
     },
-    [points, slots, readouts, id, label, upColor, downColor, panel],
+    [points, prices, readouts, id, label, upColor, downColor, panel],
   );
   useAnimatedReaction(
     () => {
       if (!includeInRange) return "";
-      const all = points.get();
-      const halfCandle = (slots.get().candleWidth ?? 0) / 2;
+      const { all } = points.get();
+      const halfCandle = (prices.get().candleWidth ?? 0) / 2;
       const start = timestamp.get() - displayWindow.get() - halfCandle;
       const end = headTime.get() + halfCandle;
       let min = Infinity;
       let max = -Infinity;
-      for (let i = all.length - 1; i >= 0 && all[i].time > start; i--) {
-        if (all[i].time > end) continue;
+      for (let i = firstAfter(all, end) - 1; i >= 0 && all[i].time > start; i--) {
         const value = all[i].price ?? all[i].value;
         min = Math.min(min, value);
         max = Math.max(max, value);
@@ -336,7 +385,7 @@ export function useIndicatorValues({
       if (all[id]?.join(",") === range) return;
       ranges.set({ ...all, [id]: range ? range.split(",").map(Number) : [] });
     },
-    [points, includeInRange, fromZero, slots, timestamp, displayWindow, headTime, ranges, id],
+    [points, includeInRange, fromZero, prices, timestamp, displayWindow, headTime, ranges, id],
   );
   useEffect(
     () => () => {
@@ -367,7 +416,14 @@ export function useIndicatorValues({
  * returns one value for each, or `null` where there is none yet. It runs on the UI
  * thread when a price changes, so it must be a worklet.
  */
-export function Indicator({ seriesId, ...line }: IndicatorProps) {
+export function Indicator({ compute, ...line }: IndicatorProps) {
+  return <CalculatedLine {...line} compute={compute} />;
+}
+
+type LineProps = Omit<IndicatorProps, "compute"> & IndicatorCalculation;
+
+/** An indicator's line, with one of our formulas or the app's. */
+export function CalculatedLine({ seriesId, ...line }: LineProps) {
   return (
     <SeriesPrices seriesId={seriesId}>
       <IndicatorLine {...line} />
@@ -376,21 +432,22 @@ export function Indicator({ seriesId, ...line }: IndicatorProps) {
 }
 
 function IndicatorLine({
-  compute,
   label = "",
   color,
   strokeWidth = 1.5,
   opacity = 1,
   intervals,
   includeInRange = true,
-}: Omit<IndicatorProps, "seriesId">) {
+  compute,
+  isBuiltIn,
+}: Omit<LineProps, "seriesId">) {
   const { engine, palette } = useIndicatorChart();
   const { bounds, padding, clip } = useContext(IndicatorScaleContext)!;
   const { timestamp, displayWindow, displayMin, displayMax, canvasWidth, canvasHeight, isLog } = engine;
   const headTime = engine.tipTime ?? timestamp;
   const lineColor = color ?? palette.line;
   const points = useIndicatorValues({
-    compute, label, upColor: lineColor, downColor: lineColor, colorBy: "value", includeInRange, fromZero: false,
+    compute, isBuiltIn, label, upColor: lineColor, downColor: lineColor, colorBy: "value", includeInRange, fromZero: false,
   });
 
   const builder = usePathBuilder();
@@ -398,7 +455,7 @@ function IndicatorLine({
     const line = builder.get();
     const { min, max } = bounds ? bounds.get() : { min: displayMin.get(), max: displayMax.get() };
     const screen = buildReferenceLineSeriesPoints(
-      points.get(),
+      points.get().all,
       timestamp.get(),
       displayWindow.get(),
       min,
@@ -438,14 +495,16 @@ function IndicatorLine({
 /** Average of the last `period` prices or candle closes. */
 export function MovingAverage({ period = 20, type = "simple", ...line }: MovingAverageProps) {
   const compute = useCallback(
-    (prices: IndicatorPrice[]) => {
+    (prices: IndicatorPrice[], memory?: IndicatorMemory) => {
       "worklet";
-      return type === "exponential" ? exponentialAverage(prices, period) : simpleAverage(prices, period);
+      return type === "exponential"
+        ? exponentialAverage(prices, period, memory)
+        : simpleAverage(prices, period, memory);
     },
     [period, type],
   );
   const label = `${type === "exponential" ? "EMA" : "MA"} ${period}`;
-  return <Indicator label={label} {...line} compute={compute} />;
+  return <CalculatedLine label={label} {...line} compute={compute} isBuiltIn />;
 }
 
 function BollingerLine({
@@ -454,13 +513,13 @@ function BollingerLine({
   ...line
 }: Omit<IndicatorProps, "compute"> & { period: number; deviations: number }) {
   const compute = useCallback(
-    (prices: IndicatorPrice[]) => {
+    (prices: IndicatorPrice[], memory?: IndicatorMemory) => {
       "worklet";
-      return bollingerBand(prices, period, deviations);
+      return bollingerBand(prices, period, deviations, memory);
     },
     [period, deviations],
   );
-  return <Indicator {...line} compute={compute} />;
+  return <CalculatedLine {...line} compute={compute} isBuiltIn />;
 }
 
 /** A moving average with a line `deviations` standard deviations above and below. */
@@ -477,5 +536,5 @@ export function BollingerBands({ period = 20, deviations = 2, label = "BB", seri
 
 /** Volume-weighted average price since midnight UTC. Needs candles with `volume`. */
 export function Vwap(line: VwapProps) {
-  return <Indicator label="VWAP" {...line} compute={volumeWeightedAverage} />;
+  return <CalculatedLine label="VWAP" {...line} compute={volumeWeightedAverage} isBuiltIn />;
 }

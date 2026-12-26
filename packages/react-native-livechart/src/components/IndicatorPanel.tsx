@@ -13,6 +13,7 @@ import { usePathBuilder } from "../hooks/usePathBuilder";
 import { measureFontTextWidth } from "../lib/measureFontTextWidth";
 import {
   averageTrueRange,
+  firstAfter,
   formatIndicatorValue,
   indicatorName,
   indicatorPointAt,
@@ -22,6 +23,8 @@ import {
   relativeStrength,
   stochasticD,
   stochasticK,
+  tradedVolume,
+  type IndicatorMemory,
   type IndicatorReadouts,
 } from "../math/indicators";
 import type {
@@ -37,12 +40,13 @@ import type {
 } from "../types";
 import { ColoredTexts, type ColoredText } from "./ColoredTexts";
 import {
-  Indicator,
+  CalculatedLine,
   IndicatorScaleContext,
   SeriesPrices,
   useIndicatorChart,
   useIndicatorSource,
   useIndicatorValues,
+  type IndicatorCalculation,
   type IndicatorRanges,
 } from "./Indicator";
 
@@ -336,7 +340,13 @@ export function IndicatorTooltipRows({
 }
 
 /** Bars from zero, one per price. Place it inside an `IndicatorPanel`. */
-export function IndicatorBars({ seriesId, ...bars }: IndicatorBarsProps) {
+export function IndicatorBars({ compute, ...bars }: IndicatorBarsProps) {
+  return <CalculatedBars {...bars} compute={compute} />;
+}
+
+type BarsProps = Omit<IndicatorBarsProps, "compute"> & IndicatorCalculation;
+
+function CalculatedBars({ seriesId, ...bars }: BarsProps) {
   return (
     <SeriesPrices seriesId={seriesId}>
       <PanelBars {...bars} />
@@ -346,36 +356,39 @@ export function IndicatorBars({ seriesId, ...bars }: IndicatorBarsProps) {
 
 function PanelBars({
   compute,
+  isBuiltIn,
   label = "",
   opacity = 1,
   colorBy = "value",
   upColor,
   downColor,
-}: Omit<IndicatorBarsProps, "seriesId">) {
+}: Omit<BarsProps, "seriesId">) {
   const { engine, palette, metrics } = useIndicatorChart();
-  const { slots } = useIndicatorSource();
+  const { prices } = useIndicatorSource();
   const { bounds, padding, clip } = useContext(IndicatorScaleContext)!;
   if (!bounds) throw new Error("IndicatorBars must be placed inside an IndicatorPanel.");
   const { timestamp, displayWindow, canvasWidth, canvasHeight } = engine;
   const colors = { up: upColor ?? palette.candleUp, down: downColor ?? palette.candleDown };
   const points = useIndicatorValues({
-    compute, label, upColor: colors.up, downColor: colors.down, colorBy, includeInRange: true, fromZero: true,
+    compute, isBuiltIn, label, upColor: colors.up, downColor: colors.down, colorBy, includeInRange: true, fromZero: true,
   });
 
   const upBuilder = usePathBuilder();
   const downBuilder = usePathBuilder();
   const { bodyWidthRatio, minGapPx, maxBodyPx } = metrics;
   const paths = useDerivedValue(() => {
-    const all = points.get();
-    const { candleWidth } = slots.get();
+    const { all } = points.get();
+    const { candleWidth } = prices.get();
     const box = padding.get();
     const height = canvasHeight.get();
     const window = displayWindow.get();
-    const start = timestamp.get() - window;
+    const end = timestamp.get();
+    const start = end - window;
     const perSecond = (canvasWidth.get() - box.left - box.right) / window;
     const zeroY = valueY(0, bounds.get(), box, height);
     const bars: VolumeBar[] = [];
-    for (let i = all.length - 1; i >= 0; i--) {
+    // From the last one that can reach into view: the first after the right edge.
+    for (let i = Math.min(firstAfter(all, end), all.length - 1); i >= 0; i--) {
       const { time, value, up } = all[i];
       // A line's points have no width of their own, so a bar fills the way from the last one.
       const seconds = candleWidth ?? time - all[Math.max(0, i - 1)].time;
@@ -413,15 +426,15 @@ export function Rsi({
   ...panel
 }: RsiProps) {
   const compute = useCallback(
-    (prices: IndicatorPrice[]) => {
+    (prices: IndicatorPrice[], memory?: IndicatorMemory) => {
       "worklet";
-      return relativeStrength(prices, period);
+      return relativeStrength(prices, period, memory);
     },
     [period],
   );
   return (
     <IndicatorPanel {...panel} label={label} guides={guides}>
-      <Indicator compute={compute} label={label} color={color} strokeWidth={strokeWidth} />
+      <CalculatedLine isBuiltIn compute={compute} label={label} color={color} strokeWidth={strokeWidth} />
     </IndicatorPanel>
   );
 }
@@ -440,45 +453,41 @@ export function Macd({
   ...panel
 }: MacdProps) {
   const histogram = useCallback(
-    (prices: IndicatorPrice[]) => {
+    (prices: IndicatorPrice[], memory?: IndicatorMemory) => {
       "worklet";
-      return macdHistogram(prices, fast, slow, signal);
+      return macdHistogram(prices, fast, slow, signal, memory);
     },
     [fast, slow, signal],
   );
   const line = useCallback(
-    (prices: IndicatorPrice[]) => {
+    (prices: IndicatorPrice[], memory?: IndicatorMemory) => {
       "worklet";
-      return macdLine(prices, fast, slow);
+      return macdLine(prices, fast, slow, memory);
     },
     [fast, slow],
   );
   const average = useCallback(
-    (prices: IndicatorPrice[]) => {
+    (prices: IndicatorPrice[], memory?: IndicatorMemory) => {
       "worklet";
-      return macdSignal(prices, fast, slow, signal);
+      return macdSignal(prices, fast, slow, signal, memory);
     },
     [fast, slow, signal],
   );
   return (
     <IndicatorPanel {...panel} label={label}>
-      <IndicatorBars compute={histogram} label="Histogram" upColor={upColor} downColor={downColor} opacity={0.5} />
-      <Indicator compute={line} label="MACD" color={color} strokeWidth={strokeWidth} />
-      <Indicator compute={average} label="Signal" color={signalColor} strokeWidth={strokeWidth} />
+      <CalculatedBars isBuiltIn compute={histogram} label="Histogram" upColor={upColor} downColor={downColor} opacity={0.5} />
+      <CalculatedLine isBuiltIn compute={line} label="MACD" color={color} strokeWidth={strokeWidth} />
+      <CalculatedLine isBuiltIn compute={average} label="Signal" color={signalColor} strokeWidth={strokeWidth} />
     </IndicatorPanel>
   );
-}
-
-function tradedVolume(prices: IndicatorPrice[]) {
-  "worklet";
-  return prices.map(({ volume }) => volume);
 }
 
 /** Traded volume in a panel, one bar per candle. Needs candles with `volume`. */
 export function Volume({ upColor, downColor, opacity = 0.6, label = "Vol", ...panel }: VolumeProps) {
   return (
     <IndicatorPanel {...panel} label={label}>
-      <IndicatorBars
+      <CalculatedBars
+        isBuiltIn
         compute={tradedVolume}
         label={label}
         colorBy="candle"
@@ -506,23 +515,23 @@ export function Stochastic({
   ...panel
 }: StochasticProps) {
   const line = useCallback(
-    (prices: IndicatorPrice[]) => {
+    (prices: IndicatorPrice[], memory?: IndicatorMemory) => {
       "worklet";
-      return stochasticK(prices, period, smoothK);
+      return stochasticK(prices, period, smoothK, memory);
     },
     [period, smoothK],
   );
   const average = useCallback(
-    (prices: IndicatorPrice[]) => {
+    (prices: IndicatorPrice[], memory?: IndicatorMemory) => {
       "worklet";
-      return stochasticD(prices, period, smoothK, smoothD);
+      return stochasticD(prices, period, smoothK, smoothD, memory);
     },
     [period, smoothK, smoothD],
   );
   return (
     <IndicatorPanel {...panel} label={label} guides={guides}>
-      <Indicator compute={line} label="%K" color={color} strokeWidth={strokeWidth} />
-      <Indicator compute={average} label="%D" color={signalColor} strokeWidth={strokeWidth} />
+      <CalculatedLine isBuiltIn compute={line} label="%K" color={color} strokeWidth={strokeWidth} />
+      <CalculatedLine isBuiltIn compute={average} label="%D" color={signalColor} strokeWidth={strokeWidth} />
     </IndicatorPanel>
   );
 }
@@ -536,15 +545,15 @@ export function Atr({
   ...panel
 }: AtrProps) {
   const compute = useCallback(
-    (prices: IndicatorPrice[]) => {
+    (prices: IndicatorPrice[], memory?: IndicatorMemory) => {
       "worklet";
-      return averageTrueRange(prices, period);
+      return averageTrueRange(prices, period, memory);
     },
     [period],
   );
   return (
     <IndicatorPanel {...panel} label={label}>
-      <Indicator compute={compute} label={label} color={color} strokeWidth={strokeWidth} />
+      <CalculatedLine isBuiltIn compute={compute} label={label} color={color} strokeWidth={strokeWidth} />
     </IndicatorPanel>
   );
 }
