@@ -224,6 +224,11 @@ const SECTIONS: DemoSection[] = [
     title: "Live data & engine",
     data: [
       {
+        href: "/demo/hyperliquid" as Href,
+        title: "Hyperliquid live prices",
+        blurb: "Real BTC, ETH, SOL and HYPE trades and candles over a WebSocket.",
+      },
+      {
         href: "/demo/loading-data-on-scroll",
         title: "Loading data on scroll",
         blurb:
