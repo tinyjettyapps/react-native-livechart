@@ -599,7 +599,7 @@ const scrubData = useSharedValue<ScrubPointMulti | null>(null);
 />;
 ```
 
-`point.seriesValues` is an array of `{ id, label, value }` for each visible series at the scrub
+`point.seriesValues` is an array of `{ id, label, value }` (plus `candle` for a candle series) for each visible series at the scrub
 time. See the [types reference](/api-reference/types) for the full payload shape.
 
 ## Order ticket (`scrubAction`)

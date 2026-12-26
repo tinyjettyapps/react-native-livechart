@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `LiveChartSeries` stacks candles and lines in one chart. Set `candles` on a
+  series, with `liveCandle`, `candleWidth`, `upColor` and `downColor`, to draw it
+  as candles on the shared price axis: several assets, or one asset under its
+  moving averages. Candle highs and lows count towards the price range, and
+  `onScrub` reports the `candle` under the crosshair. Series without `candles` are
+  unchanged.
 - `priceScale` on `LiveChart` and `LiveChartSeries`: `"logarithmic"` gives equal
   percentage moves equal height, `"percentage"` and `"indexedTo100"` show change
   since a reference price. `LiveChart` takes `{ mode, base, format }` to set that

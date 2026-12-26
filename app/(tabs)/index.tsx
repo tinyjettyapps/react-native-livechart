@@ -63,6 +63,11 @@ const SECTIONS: DemoSection[] = [
         blurb: "LiveChartSeries: legend, dots, and Morfi-style scrub tooltip pills.",
       },
       {
+        href: "/demo/stacked-series" as Href,
+        title: "Stacked series",
+        blurb: "Candles and lines on top of each other: averages, or several assets in one chart.",
+      },
+      {
         href: "/demo/sparklines",
         title: "Sparklines",
         blurb: "Many static mini-charts in a list (no per-chart animation loop).",

@@ -4,6 +4,7 @@ import type { ResolvedPerSeriesTooltipConfig } from "../core/resolveConfig";
 import { type ChartPadding } from "../draw/line";
 import { measureFontTextWidth } from "../lib/measureFontTextWidth";
 import { interpolateAtTime } from "../math/interpolate";
+import { seriesCandleAt, seriesCandleWidth } from "../math/seriesCandles";
 import type { ScrubSeriesValue, SeriesConfig } from "../types";
 import {
   HIDDEN_TOOLTIP,
@@ -23,6 +24,8 @@ function valueAtTime(
   tipValue?: number,
 ): number | null {
   "worklet";
+  // A candle shows one close for its whole width, so nothing is interpolated.
+  if (series.candles) return seriesCandleAt(series, Math.min(time, maxTime ?? time))?.close ?? null;
   if (maxTime === undefined) return interpolateAtTime(series.data, time);
   const points = series.data;
   if (points.length === 0 || points[0].time > maxTime) return null;
@@ -62,10 +65,13 @@ export function interpolateSeriesAtTime(
     if (series[i].visible === false) continue;
     const v = valueAtTime(series[i], time, maxTime, displaySeriesValues?.[i]);
     if (v === null) continue;
+    const candle = series[i].candles && seriesCandleAt(series[i], time);
+    const isInside = candle && time < candle.time + seriesCandleWidth(series[i]);
     seriesValues.push({
       id: series[i].id,
       label: series[i].label,
       value: v,
+      ...(isInside ? { candle } : {}),
     });
     if (primary === null) primary = v;
   }

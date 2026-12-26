@@ -125,6 +125,7 @@ import { DegenParticlesOverlay } from "./DegenParticlesOverlay";
 import { LeftEdgeFade } from "./LeftEdgeFade";
 import { MarkerOverlay } from "./MarkerOverlay";
 import { LoadingOverlay } from "./LoadingOverlay";
+import { MultiSeriesCandles } from "./MultiSeriesCandles";
 import { MultiSeriesDots } from "./MultiSeriesDots";
 import { MultiSeriesStroke } from "./MultiSeriesStroke";
 import { MultiSeriesValueLabels } from "./MultiSeriesValueLabels";
@@ -993,6 +994,7 @@ function SeriesChartStack({ model }: { model: LiveChartSeriesModel }) {
     activeSeriesCount,
     refLineKeys,
     seriesClip,
+    seriesSnapshot,
     series,
   } = model;
 
@@ -1050,17 +1052,29 @@ function SeriesChartStack({ model }: { model: LiveChartSeriesModel }) {
         )}
 
         <Group opacity={reveal.lineOpacity} clip={seriesClip}>
-          {Array.from({ length: activeSeriesCount }, (_, i) => (
-            <MultiSeriesStroke
-              key={i}
-              index={i}
-              paths={linePaths}
-              opacities={engine.seriesOpacities}
-              series={effectiveSeries}
-              strokeWidth={strokeWidth}
-              lineStyle={lineStyles[i]}
-            />
-          ))}
+          {Array.from({ length: activeSeriesCount }, (_, i) =>
+            seriesSnapshot[i].candles ? (
+              <MultiSeriesCandles
+                key={i}
+                index={i}
+                engine={engine}
+                padding={effectivePadding}
+                config={seriesSnapshot[i]}
+                palette={palette}
+                metrics={metricsCfg.candle}
+              />
+            ) : (
+              <MultiSeriesStroke
+                key={i}
+                index={i}
+                paths={linePaths}
+                opacities={engine.seriesOpacities}
+                series={effectiveSeries}
+                strokeWidth={strokeWidth}
+                lineStyle={lineStyles[i]}
+              />
+            ),
+          )}
         </Group>
       </Group>
 

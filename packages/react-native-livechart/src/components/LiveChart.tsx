@@ -40,6 +40,7 @@ import {
 
 import {
   DEFAULT_ACCENT_COLOR,
+  DEFAULT_CANDLE_WIDTH_SECONDS,
   HOLD_TO_SCRUB_MS,
   SCRUB_OVERLAY_FADE_MS,
 } from "../constants";
@@ -212,6 +213,7 @@ import {
 } from "./CustomReferenceLineOverlay";
 import { CustomTooltipOverlay } from "./CustomTooltipOverlay";
 import { BadgeOverlay } from "./BadgeOverlay";
+import { CandlePathBatch } from "./CandlePathBatch";
 import { ChartOverlayLayer } from "./ChartOverlayLayer";
 import { CrosshairOverlay } from "./CrosshairOverlay";
 import { FreeCrosshairOverlay } from "./FreeCrosshairOverlay";
@@ -1523,7 +1525,7 @@ function useLiveChartController({
   // ── Candlestick ─────────────────────────────────────────────────────────
   mode = "line",
   candles,
-  candleWidth = 60,
+  candleWidth = DEFAULT_CANDLE_WIDTH_SECONDS,
   liveCandle,
   candleGaps,
   lineGaps,
@@ -3064,7 +3066,6 @@ function ChartFillLayer({
   );
 }
 
-type CandlePaths = ReturnType<typeof useCandlePaths>;
 type CandleGapPaths = ReturnType<typeof useCandleGapPaths>;
 type LineGapPaths = ReturnType<typeof useLineGapPaths>;
 
@@ -3169,40 +3170,6 @@ function ChartLineGapLayer({ model }: { model: LiveChartModel }) {
   const paths = useLineGapPaths(model.engine, model.effectivePadding, config);
   return (
     <GapBridgePathBatch paths={paths} config={config} palette={model.palette} />
-  );
-}
-
-/** One batched candle pass: two body paths and two wick paths. */
-function CandlePathBatch({
-  paths,
-  wickWidth,
-  palette,
-}: {
-  paths: CandlePaths;
-  wickWidth: number;
-  palette: LiveChartPalette;
-}) {
-  return (
-    <>
-      <Path
-        path={paths.upWicksPath}
-        style="stroke"
-        strokeWidth={wickWidth}
-        color={palette.wickUp}
-      />
-      <Path
-        path={paths.downWicksPath}
-        style="stroke"
-        strokeWidth={wickWidth}
-        color={palette.wickDown}
-      />
-      <Path path={paths.upBodiesPath} style="fill" color={palette.candleUp} />
-      <Path
-        path={paths.downBodiesPath}
-        style="fill"
-        color={palette.candleDown}
-      />
-    </>
   );
 }
 

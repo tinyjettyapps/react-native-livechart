@@ -7,7 +7,7 @@ import {
   type SharedValue,
 } from "react-native-reanimated";
 import { CANDLE_METRICS_DEFAULTS, MS_PER_FRAME_60FPS } from "../constants";
-import type { SingleEngineState } from "../core/useLiveChartEngine";
+import type { ChartEngineLayout, SingleEngineState } from "../core/useLiveChartEngine";
 import { buildCandleBodyPath } from "../draw/candleBodyPath";
 import { buildCandleGeometry, type CandleWick } from "../draw/candle";
 import { buildVolumeGeometry, maxWithLiveVolume } from "../draw/volume";
@@ -125,7 +125,7 @@ function buildWickPath(
  * no mutable `SkPath` is retained across frames.
  */
 export function useCandlePaths(
-  engine: SingleEngineState,
+  engine: ChartEngineLayout,
   padding: ChartPadding,
   candles: SharedValue<CandlePoint[]>,
   liveCandle: SharedValue<CandlePoint | null>,

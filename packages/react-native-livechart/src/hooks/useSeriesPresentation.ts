@@ -13,6 +13,7 @@ export function seriesPresentationSignature(series: SeriesConfig[]): string {
   for (let i = 0; i < series.length; i++) {
     const s = series[i];
     signature += `\x1d${s.label ?? s.id}\x1f${s.visible === false ? 0 : 1}\x1f${s.kind ?? ""}\x1f${s.valueLabel ?? ""}`;
+    if (s.candles) signature += `\x1fcandles\x1f${s.upColor ?? ""}\x1f${s.downColor ?? ""}`;
   }
   return signature;
 }
@@ -37,6 +38,7 @@ export function projectSeriesPresentation(series: SeriesConfig[]): SeriesConfig[
       style: s.style, intervals: s.intervals, strokeWidth: s.strokeWidth,
       glow: s.glow, kind: s.kind, valueLabel: s.valueLabel,
       value: s.value, data: [],
+      candles: s.candles && [], upColor: s.upColor, downColor: s.downColor,
     });
   }
   return snapshot;

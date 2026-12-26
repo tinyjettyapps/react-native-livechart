@@ -1,5 +1,6 @@
 import type { LiveChartPoint, Marker, SeriesConfig } from "../types";
 import { interpolateAtTime } from "./interpolate";
+import { seriesCandleAt } from "./seriesCandles";
 import { splineValueAtTime } from "./spline";
 import { priceToFraction } from "./priceScale";
 
@@ -126,6 +127,10 @@ function projectInto(
     for (let j = 0; j < opts.series.length; j++) {
       if (opts.series[j].id === seriesId) {
         const series = opts.series[j];
+        if (series.candles) {
+          v = seriesCandleAt(series, time)?.close ?? null;
+          break;
+        }
         const tip = opts.tipTime === undefined ? undefined : {
           time: opts.tipTime,
           value: opts.displaySeriesValues?.[j] ?? series.value,

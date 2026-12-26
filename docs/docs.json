@@ -50,6 +50,7 @@
               "guides/volume-line-qa",
               "guides/empty-candles",
               "guides/multi-series",
+              "guides/stacked-series",
               "guides/sparklines"
             ]
           },

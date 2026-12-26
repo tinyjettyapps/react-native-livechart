@@ -8,6 +8,7 @@ import {
   hasLineChartData,
   hasMultiSeriesChartData,
 } from "../core/chartDataPresence";
+import { withCandleCloses } from "../math/seriesCandles";
 import type { CandlePoint, LiveChartPoint, SeriesConfig } from "../types";
 
 const STASH_MORPH_EPS = 0.01;
@@ -150,7 +151,7 @@ export function useMultiSeriesReverseMorphInputs({
     }),
     (curr) => {
       "worklet";
-      const live = curr.live;
+      const live = withCandleCloses(curr.live);
       const anyReady = hasMultiSeriesChartData(live);
 
       if (curr.has && anyReady) {

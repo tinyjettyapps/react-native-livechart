@@ -71,11 +71,17 @@ type ChartGap = CandleGap;
 interface SeriesConfig {
   id: string;
   data: LiveChartPoint[];
+  candles?: CandlePoint[];  // draw candles instead of a line; `data` is then ignored (pass [])
+  liveCandle?: CandlePoint | null; // the candle still forming
+  candleWidth?: number;     // seconds per candle; default 60
+  upColor?: string;         // rising candles; default palette.candleUp / wickUp
+  downColor?: string;       // falling candles; default palette.candleDown / wickDown
   value: number;            // latest live value; smoothing eases the live dot and
                            // newest drawn sample together, even when recorded.
                            // Source history stays unchanged. An explicit
                            // presentationTime uses already-recorded values immediately.
-  base?: number;            // reference price for a percentage/indexed priceScale; default: first point
+  base?: number;            // reference price for a percentage/indexed priceScale; default: first point,
+                           // or the first candle's open
   color?: string;
   label?: string;
   visible?: boolean;        // default true
@@ -370,7 +376,7 @@ interface ScrubPoint extends ScrubPointCore {
 }
 
 interface ScrubPointMulti extends ScrubPointCore {
-  seriesValues: { id: string; label?: string; value: number }[];
+  seriesValues: { id: string; label?: string; value: number; candle?: CandlePoint }[];
 }
 
 // Payload for onScrubAction (order-ticket mode). `price` is the value at the

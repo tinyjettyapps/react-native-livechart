@@ -69,6 +69,10 @@ export function useMultiSeriesLinePaths(
     const absoluteXOffset =
       windowSecs > 0 ? (now - windowSecs) * (chartWidth / windowSecs) : 0;
     for (let i = 0; i < count; i++) {
+      if (s[i].candles) {
+        out.push(pool.empty);
+        continue;
+      }
       const displayValue = displays[i] ?? s[i].value;
       const latest = s[i].data[s[i].data.length - 1];
       const liveTailValue = engine.smoothRecordedTail?.get() && latest?.value === s[i].value

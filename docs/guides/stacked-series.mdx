@@ -1,0 +1,97 @@
+---
+title: Stacked series
+icon: "layer-group"
+description: "Draw candles and lines on top of each other in one chart."
+---
+
+<Note>
+  **Live example:**
+  [`app/demo/stacked-series.tsx`](https://github.com/brandtnewlabs/react-native-livechart/blob/main/app/demo/stacked-series.tsx)
+  in the example app under **Chart types → Stacked series**.
+</Note>
+
+Every series in [`LiveChartSeries`](/api-reference/livechart-series) is a line
+until you give it `candles`. Mix as many of each as you like, up to the usual 12
+series:
+
+```tsx
+const series = useSharedValue<SeriesConfig[]>([
+  {
+    id: "BTC",
+    data: [], // not used when `candles` is set
+    value: liveCandle.close,
+    candles: finishedCandles,
+    liveCandle,
+    candleWidth: 60, // seconds
+  },
+  { id: "Average", data: average, value: lastAverage, color: "#f59e0b" },
+]);
+
+<LiveChartSeries series={series} timeWindow={3600} />;
+```
+
+Later series are drawn over earlier ones, so put candles first and lines after
+them.
+
+A candle covers the time from its `time` to `time + candleWidth`, and its body sits
+in the middle of that. Stamp a line's points with the middle of the candle they
+belong to if they should line up with the bodies. The chart ends at the current
+time, which cuts through the forming candle. `windowBufferSeconds={candleWidth}`
+leaves room for all of it.
+
+## Comparing assets
+
+All series share one price axis. Assets with very different prices need a
+percentage axis, where each is measured from its own starting price:
+
+```tsx
+<LiveChartSeries series={series} priceScale="percentage" />
+```
+
+The start is a candle series' first open, or a line's first point. Set `base` if
+you drop old candles as new ones arrive. Otherwise 0% moves with the oldest candle.
+
+## Telling candles apart
+
+Candles are green and red by default. Give the second set its own colors:
+
+```tsx
+{ id: "ETH", /* ... */ color: "#818cf8", upColor: "#818cf8", downColor: "#c084fc" }
+```
+
+`color` is still used for the series' legend chip, live dot and tooltip.
+
+## Updating
+
+While a candle is forming, replace only `liveCandle` and `value` and pass the same
+`candles` array. The finished candles are then not redrawn for a price alone:
+
+```tsx
+series.modify((all) => {
+  "worklet";
+  return all.map((item) =>
+    item.id === "BTC" ? { ...item, liveCandle: next, value: next.close } : item,
+  );
+});
+```
+
+## Reading values
+
+Scrubbing shows each candle series' close. `onScrub` adds the whole candle:
+
+```tsx
+onScrub={(point) => {
+  "worklet";
+  const btc = point?.seriesValues.find((item) => item.id === "BTC");
+  btc?.candle; // { time, open, high, low, close }, or undefined between candles
+}}
+```
+
+With `priceScale="percentage"` or `"indexedTo100"` these are axis values, like
+`value`, and not prices.
+
+## Limits
+
+- There is one price axis. Series can't have an axis each.
+- Volume bars, candle gaps and closed hours are available on
+  [`LiveChart`](/guides/candlestick) only.

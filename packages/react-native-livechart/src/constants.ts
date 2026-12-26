@@ -77,6 +77,9 @@ export const BADGE_METRICS_DEFAULTS: BadgeMetrics = {
   tailSpread: 2.5,
 };
 
+/** `candleWidth` when the app sets none. */
+export const DEFAULT_CANDLE_WIDTH_SECONDS = 60;
+
 /** Default candlestick body/wick geometry. */
 export const CANDLE_METRICS_DEFAULTS: CandleMetrics = {
   minBodyPx: 1,

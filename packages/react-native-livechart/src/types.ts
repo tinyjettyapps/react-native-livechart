@@ -2034,8 +2034,23 @@ export interface LegendConfig {
 export interface SeriesConfig {
   /** Unique identifier for this series. */
   id: string;
-  /** Array of data points for this series. */
+  /** Array of data points for this series. Ignored, so pass `[]`, when `candles` is set. */
   data: LiveChartPoint[];
+  /**
+   * Draw this series as candles instead of a line, on the same price axis as the
+   * others. Later series are drawn over earlier ones. Sorted by time; keep the
+   * array identity stable while only `liveCandle` changes, so finished candles
+   * are not rebuilt on every price.
+   */
+  candles?: CandlePoint[];
+  /** The candle still forming, after the last of `candles`. */
+  liveCandle?: CandlePoint | null;
+  /** Seconds per candle. Default `60`. */
+  candleWidth?: number;
+  /** Rising candles' color. Default `palette.candleUp` and `palette.wickUp`. */
+  upColor?: string;
+  /** Falling candles' color. Default `palette.candleDown` and `palette.wickDown`. */
+  downColor?: string;
   /**
    * Latest live value. Ordinary live updates ease the dot and newest line sample
    * together with `smoothing`, even when this value is already in `data`.
@@ -2045,7 +2060,7 @@ export interface SeriesConfig {
   value: number;
   /**
    * Reference price for a percentage or indexed `priceScale`, such as yesterday's
-   * close. Defaults to the first point in `data`.
+   * close. Defaults to the first point in `data`, or the first candle's open.
    */
   base?: number;
   /** Line color. Defaults to the built-in series color palette. */
@@ -2091,8 +2106,13 @@ export interface ScrubSeriesValue {
   id: string;
   /** Series label, if provided. */
   label?: string;
-  /** Interpolated value at the scrub time for this series. */
+  /**
+   * Interpolated value at the scrub time for this series. For a candle series,
+   * the close of the candle there.
+   */
   value: number;
+  /** The candle under the crosshair, for a series drawn as candles. */
+  candle?: CandlePoint;
 }
 
 /** Base fields shared by single and multi-series scrub callback payloads. */

@@ -2,8 +2,11 @@ import { MOTION_METRICS_DEFAULTS } from "../constants";
 import { lerp } from "../math/lerp";
 import { rangeAnimationSpeed } from "../math/rangeAnimation";
 import { smoothstep } from "../math/squiggly";
-import type { SeriesRangeAnimationConfig, SeriesConfig } from "../types";
+import type { LiveChartPoint, SeriesRangeAnimationConfig, SeriesConfig } from "../types";
+import { seriesCandleWidth } from "../math/seriesCandles";
 import { easeLogBound, fitLogRange } from "../math/priceScale";
+
+const NO_POINTS: LiveChartPoint[] = [];
 
 export interface MultiEngineTickMutable {
   displayMin: number;
@@ -290,7 +293,36 @@ export function tickLiveChartSeriesEngineFrame(
 
   for (let i = 0; i < n; i++) {
     if (series[i].visible === false) continue;
-    const points = series[i].data;
+    const { candles, liveCandle } = series[i];
+    if (candles) {
+      const width = seriesCandleWidth(series[i]);
+      let first = 0;
+      let last = candles.length;
+      while (first < last) {
+        const mid = (first + last) >> 1;
+        if (candles[mid].time + width < winStart) first = mid + 1;
+        else last = mid;
+      }
+      for (let j = first; j <= candles.length; j++) {
+        const candle = j < candles.length ? candles[j] : liveCandle;
+        if (!candle || candle.time + width < winStart) continue;
+        if ((scrolledBack && candle.time > state.timestamp) ||
+          (input.presentationTime != null && candle.time > baseNow)) continue;
+        if (candle.low < tMin) tMin = candle.low;
+        if (candle.high > tMax) tMax = candle.high;
+        if (candle.time > tipTime) continue;
+        if (candle.low < dataMin) {
+          dataMin = candle.low;
+          minTime = candle.time + width / 2;
+        }
+        if (candle.high > dataMax) {
+          dataMax = candle.high;
+          maxTime = candle.time + width / 2;
+        }
+      }
+    }
+    // A candle's close lies within its high and low, which are already counted.
+    const points = candles ? NO_POINTS : series[i].data;
     let lo = 0;
     let hi = points.length;
     while (lo < hi) {
