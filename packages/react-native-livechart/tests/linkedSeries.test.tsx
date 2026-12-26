@@ -446,8 +446,8 @@ describe("scrub.sharedTime on LiveChartSeries", () => {
     };
     const alone = await count(true);
     const shared = await count({ sharedTime: makeMutable<number | null>(null) });
-    // One reaction per linked chart.
-    expect(shared.mappers).toBe(alone.mappers + 2);
+    // Two per linked chart.
+    expect(shared.mappers).toBe(alone.mappers + 4);
     expect(shared.ran).toBeLessThanOrEqual(alone.ran + 2);
   });
 });

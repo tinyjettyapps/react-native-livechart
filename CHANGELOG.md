@@ -94,6 +94,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The series tooltip shows the time once, not as `16:22:54 – 16:22:54`, when both ends of
+  its range read the same.
 - `LiveChartSeries` with `scrub.seriesTooltip`, with `autoSleep`, or scrubbed with indicators
   inside no longer crashes on phones. `npm run check:worklets` finds this kind of crash, which
   Jest and browsers don't show.

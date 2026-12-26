@@ -311,7 +311,9 @@ it("hands pan and pinch the ordinary viewport while the horizon is fully reveale
   zoom({ scale: 2, focalX: 100, numberOfPointers: 2 });
   frame();
   expect(engine.displayWindow.get()).toBe(15);
-  expect(engine.timestamp.get()).toBe(992.5);
+  // Still live: only the window changed.
+  expect(engine.viewEnd.get()).toBeNull();
+  expect(engine.timestamp.get()).toBe(1000);
 });
 
 it.each([915, 950])("pages on mount only when the first measured viewport reaches history at %i", async oldest => {
