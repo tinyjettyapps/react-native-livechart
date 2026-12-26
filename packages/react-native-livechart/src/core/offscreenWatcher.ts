@@ -1,9 +1,7 @@
 import { Dimensions } from "react-native";
 
-/** How often the charts' positions are read. */
-export const OFFSCREEN_POLL_MS = 100;
-/** How far outside the window a chart keeps running, so it is live before it shows. */
-export const OFFSCREEN_MARGIN = 100;
+/** How often the charts' positions are read. A chart scrolled into view waits no longer. */
+export const OFFSCREEN_POLL_MS = 50;
 
 /** The part of a View that is needed to find it on the screen. */
 export interface Measurable {
@@ -17,26 +15,20 @@ interface Watched {
 }
 
 /**
- * Whether a rectangle in window coordinates is in the window or close to it. A size
+ * Whether a rectangle in window coordinates is at least partly in the window. A size
  * of zero or a missing number means the position is unknown: that counts as on
  * screen, because a chart that stops in plain sight is worse than one that runs unseen.
  */
-export function isNearWindow(
+export function isInWindow(
   x: number,
   y: number,
   width: number,
   height: number,
   window: { width: number; height: number },
-  margin = OFFSCREEN_MARGIN,
 ): boolean {
   if (!(width > 0 && height > 0 && window.width > 0 && window.height > 0)) return true;
   if (!Number.isFinite(x) || !Number.isFinite(y)) return true;
-  return (
-    x < window.width + margin &&
-    x + width > -margin &&
-    y < window.height + margin &&
-    y + height > -margin
-  );
+  return x < window.width && x + width > 0 && y < window.height && y + height > 0;
 }
 
 const watched = new Set<Watched>();
@@ -46,7 +38,7 @@ function check(entry: Watched): void {
   entry.target()?.measureInWindow((x, y, width, height) => {
     // Some platforms answer later, when the chart may be gone.
     if (!watched.has(entry)) return;
-    const isOnscreen = isNearWindow(x, y, width, height, Dimensions.get("window"));
+    const isOnscreen = isInWindow(x, y, width, height, Dimensions.get("window"));
     if (isOnscreen === entry.isOnscreen) return;
     entry.isOnscreen = isOnscreen;
     entry.onChange(isOnscreen);
@@ -54,7 +46,7 @@ function check(entry: Watched): void {
 }
 
 /**
- * Reports when a view leaves the window and when it is about to come back. It counts
+ * Reports when a view leaves the window completely and when it comes back. It counts
  * as on screen until measured otherwise. All views share one timer, which runs only
  * while something is watched. Returns the function that stops watching.
  */

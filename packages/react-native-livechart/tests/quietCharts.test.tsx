@@ -737,6 +737,18 @@ describe("off screen", () => {
     expect(onCross).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the time labels still while a linked chart is pinched", async () => {
+    const engine = { ...stillEngine(), frameGate: makeMutable<boolean>(true) };
+    const { result } = await renderHook(() => useXAxis(engine as never, DEFAULT_PADDING, String, font).xAxisEntries);
+    await act(async () => runMapperPass(100));
+    const before = result.current.get();
+    expect(before.length).toBeGreaterThan(0);
+    await act(async () => { engine.frameGate.set(false); engine.timeWindow.set(600); runMapperPass(5); });
+    expect(result.current.get()).toBe(before);
+    await act(async () => { engine.frameGate.set(true); runMapperPass(5); });
+    expect(result.current.get()).not.toBe(before);
+  });
+
   it("keeps the line and badge still while a linked chart scrolls or changes color", async () => {
     const engine = {
       ...stillEngine(),

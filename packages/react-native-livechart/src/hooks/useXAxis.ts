@@ -83,7 +83,7 @@ export function useXAxis(
   const lastMinGap = useSharedValue(minGap);
   // Only the clock and the window move the time axis. Capturing `engine` would also
   // rebuild it on every eased value or price-range step.
-  const { canvasWidth, canvasHeight, timestamp, displayWindow, timeWindow } =
+  const { canvasWidth, canvasHeight, timestamp, displayWindow, timeWindow, frameGate } =
     engine;
 
   // A tick's key encodes its time, so its label is formatted once (below) and
@@ -99,6 +99,9 @@ export function useXAxis(
   const widthCache = useRef(makeLabelWidthCache());
   const published = useRef({ entries: [] as XAxisEntry[] });
   const xAxisEntries = useDerivedValue(() => {
+    // Labels fade by themselves when a linked chart is pinched, so they need their own stop.
+    const last = published.current.entries;
+    if (frameGate?.get() === false && last.length > 0) return last;
     const w = canvasWidth.get();
     const h = canvasHeight.get();
     if (w === 0 || h === 0) return [] as XAxisEntry[];

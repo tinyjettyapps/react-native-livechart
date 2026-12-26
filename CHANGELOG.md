@@ -43,7 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   does. A paused, parked, still or off-screen chart can now stop drawing entirely.
 - `minHeight` on both charts, for charts in a `ScrollView`.
 - `pauseOffscreen` on both charts stops a chart that is scrolled out of view. Prices keep
-  arriving, nothing is drawn, and the chart is on the current price again before it shows.
+  arriving, nothing is drawn, and the chart goes straight to the current price when it is
+  scrolled back.
 - `scrub={{ sharedTime }}` puts one crosshair on several charts. Charts given the same shared
   value show the same time in the same frame, each with its own price and its own `onScrub`.
   With a shared `viewport` and `yRangeScale`, whatever is done to one chart happens to all.
@@ -51,6 +52,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `isFrameLoopActive` set to `false` now stops the drawing too. New prices, and scrolling or
+  scrubbing a linked chart, used to redraw a stopped chart. After a stop of a second or more the
+  chart goes straight to the current price instead of easing to it.
+- Price lines and a fixed `threshold` are recalculated when the price range or the chart's size
+  changes, not on every frame. A chart with two price lines does about a third of the work.
 - The live dot pulses when a price arrives instead of repeating, so a chart waiting for
   a price draws far less. Use `pulse={{ mode: "continuous" }}`, or
   `dot={{ pulse: { mode: "continuous" } }}` on `LiveChartSeries`, for the previous

@@ -1,8 +1,7 @@
 import { Dimensions } from "react-native";
 
 import {
-  isNearWindow,
-  OFFSCREEN_MARGIN,
+  isInWindow,
   OFFSCREEN_POLL_MS,
   watchOffscreen,
   type Measurable,
@@ -29,35 +28,46 @@ function chartAt(y: number) {
   return { box, target, onChange: jest.fn() };
 }
 
-describe("isNearWindow", () => {
+describe("isInWindow", () => {
   it.each([
     ["inside", 0, 100, true],
-    ["just below, within the margin", 0, 800 + OFFSCREEN_MARGIN - 1, true],
-    ["below", 0, 800 + OFFSCREEN_MARGIN, false],
-    ["just above, within the margin", 0, -180 - OFFSCREEN_MARGIN + 1, true],
-    ["above", 0, -180 - OFFSCREEN_MARGIN, false],
-    ["on the next page of a pager", 400 + OFFSCREEN_MARGIN, 100, false],
-    ["on the previous page", -400 - OFFSCREEN_MARGIN, 100, false],
+    ["one point in at the bottom", 0, 799, true],
+    ["just below", 0, 800, false],
+    ["one point in at the top", 0, -179, true],
+    ["just above", 0, -180, false],
+    ["on the next page of a pager", 400, 100, false],
+    ["on the previous page", -400, 100, false],
   ])("%s", (_, x, y, expected) => {
-    expect(isNearWindow(x, y, 400, 180, phone)).toBe(expected);
+    expect(isInWindow(x, y, 400, 180, phone)).toBe(expected);
   });
 
   it("counts an unknown position as on screen", () => {
-    expect(isNearWindow(0, 5000, 0, 0, phone)).toBe(true);
-    expect(isNearWindow(0, 5000, 400, 180, { width: 0, height: 0 })).toBe(true);
-    expect(isNearWindow(NaN, 5000, 400, 180, phone)).toBe(true);
-    expect(isNearWindow(0, 5000, undefined as never, undefined as never, phone)).toBe(true);
+    expect(isInWindow(0, 5000, 0, 0, phone)).toBe(true);
+    expect(isInWindow(0, 5000, 400, 180, { width: 0, height: 0 })).toBe(true);
+    expect(isInWindow(NaN, 5000, 400, 180, phone)).toBe(true);
+    expect(isInWindow(0, 5000, undefined as never, undefined as never, phone)).toBe(true);
   });
 });
 
 describe("watchOffscreen", () => {
+  it("runs the three charts in view and stops the other two, wherever the page is", () => {
+    const charts = [0, 1, 2, 3, 4].map((i) => chartAt(i * 270));
+    const running = charts.map(() => true);
+    const stops = charts.map((c, i) => watchOffscreen(() => c.target, (on) => { running[i] = on; }));
+    expect(running).toEqual([true, true, true, false, false]);
+    charts.forEach((c) => { c.box.y -= 540; });
+    poll();
+    expect(running).toEqual([false, false, true, true, true]);
+    stops.forEach((stop) => stop());
+  });
+
   it("reports only the changes, and the first one right away", () => {
     const chart = chartAt(2000);
     const stop = watchOffscreen(() => chart.target, chart.onChange);
     expect(chart.onChange.mock.calls).toEqual([[false]]);
     poll();
     expect(chart.onChange).toHaveBeenCalledTimes(1);
-    chart.box.y = 850;
+    chart.box.y = 750;
     poll();
     expect(chart.onChange.mock.calls).toEqual([[false], [true]]);
     stop();

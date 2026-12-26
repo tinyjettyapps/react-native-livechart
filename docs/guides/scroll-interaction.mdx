@@ -21,7 +21,8 @@ the prices belong to the chart.
 
 ## Stop charts that are off screen
 
-A chart that has been scrolled past still draws every frame. `pauseOffscreen` stops it:
+A chart that has been scrolled past still draws every frame. With `pauseOffscreen` only the
+charts in view run: of five charts with three in view, two stand still.
 
 ```tsx
 <ScrollView>
@@ -31,17 +32,19 @@ A chart that has been scrolled past still draws every frame. `pauseOffscreen` st
 </ScrollView>
 ```
 
-Prices keep arriving and `onCross` still fires, but the chart draws nothing. It starts again
-100 points before it scrolls into view and goes straight to the current price. It works on
+Prices keep arriving and `onCross` still fires, but the chart draws nothing. A chart stops once
+no part of it is in view, and goes straight to the current price when it is scrolled back. It works on
 `LiveChart` and `LiveChartSeries`, in vertical and horizontal scroll views, and doesn't
 render anything when a chart comes or goes.
 
-The position in the window is all it knows, and it is read 10 times a second:
+The position in the window is all it knows, and it is read 20 times a second:
 
 - A chart covered by another screen, a modal or a sheet keeps running. Set
   `isFrameLoopActive` to `false` for those, for example when the screen loses focus. The two
   work together: the chart runs only while neither stops it.
-- A very fast fling can show a chart's last picture for a moment before it catches up.
+- During a fast fling a chart can show its last picture for about a twentieth of a second.
+- On iOS with React Native 0.76, positions update only when the scroll ends, so a chart scrolled
+  into view stands still until then. Later versions report them while scrolling.
 - React Native's own `Animated` with the native driver doesn't report positions while it
   moves a view, so a chart that slides in that way starts when the animation ends.
 
@@ -81,7 +84,9 @@ const frameLoopActive = useSharedValue(true);
 ```
 
 The gate suspends the engine, pulse, candle-width, marker, trade, and degen frame
-callbacks. Feed writes to `data` and `value` continue. Use `static` for charts
+callbacks. Feed writes to `data` and `value` continue, but the picture stands still, also when a
+linked chart is scrolled or scrubbed. After a stop of a second or more the chart goes straight to
+the current price; after a shorter one it eases there. Use `static` for charts
 that should have no continuous animation at rest; use `isFrameLoopActive` for a
 temporary pause while a live chart remains mounted.
 

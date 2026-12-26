@@ -2996,8 +2996,9 @@ export interface LiveChartCoreProps {
   static?: boolean;
   /**
    * Runtime gate for continuous frame work. Set this SharedValue to `false`
-   * while a parent scroll gesture needs the UI thread; data keeps updating and
-   * the chart catches up when it becomes `true`. Unlike {@link static}, this
+   * while a parent scroll gesture needs the UI thread; data keeps updating, the
+   * drawing stands still, and the chart catches up when it becomes `true`: with
+   * easing after a short stop, at once after a second or more. Unlike {@link static}, this
    * keeps pan, zoom, scrub, and draggable reference-line gestures mounted.
    *
    * @experimental
@@ -3005,8 +3006,9 @@ export interface LiveChartCoreProps {
   isFrameLoopActive?: SharedValue<boolean>;
   /**
    * Stop the chart while it is off screen, for example scrolled past in a
-   * `ScrollView`. Prices keep arriving but nothing is calculated or drawn, and the
-   * chart is back on the current price before it scrolls into view. It works from the
+   * `ScrollView`. Prices keep arriving but nothing is drawn, and the chart goes
+   * straight to the current price when it scrolls into view. With five charts and
+   * three in view, three run. It works from the
    * chart's position in the window, so a chart that is covered by another screen or a
    * modal keeps running: set {@link isFrameLoopActive} to `false` for those. Use
    * either or both; the chart runs only while neither stops it. Default `false`.

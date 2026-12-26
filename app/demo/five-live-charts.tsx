@@ -83,7 +83,7 @@ function FeedChart({
   link: ChartLink | undefined;
   hasTimeAxis: boolean;
   pauseOffscreen: boolean;
-  stats: SharedValue<LiveChartFrameStats>;
+  stats: SharedValue<LiveChartFrameStats> | undefined;
 }) {
   const { data, value, candles, liveCandle } = useSimulatedChartData({
     multiSeries: false,
@@ -150,6 +150,8 @@ export default function FiveLiveChartsScreen() {
   const [paused, setPaused] = useState(false);
   const [isLinked, setIsLinked] = useState(true);
   const [pauseOffscreen, setPauseOffscreen] = useState(true);
+  // Counting costs every chart a little each frame, so turn it off to judge speed.
+  const [showsRunning, setShowsRunning] = useState(true);
   const [allStats] = useState(() =>
     ASSETS.map(() => makeMutable<LiveChartFrameStats>({ frames: 0, published: 0, skipped: 0 })),
   );
@@ -166,7 +168,7 @@ export default function FiveLiveChartsScreen() {
       pinned={
         <>
           <FrameMeter ref={meter} />
-          <RunningCount key={count} stats={stats} />
+          {showsRunning && <RunningCount key={count} stats={stats} />}
         </>
       }
       chart={ASSETS.slice(0, count).map((asset, i) => (
@@ -178,7 +180,7 @@ export default function FiveLiveChartsScreen() {
             link={isLinked ? link : undefined}
             hasTimeAxis={hasTimeAxis(i)}
             pauseOffscreen={pauseOffscreen}
-            stats={stats[i]}
+            stats={showsRunning ? stats[i] : undefined}
           />
         </View>
       ))}
@@ -194,6 +196,7 @@ export default function FiveLiveChartsScreen() {
         ))}
         <ToggleChip label="Linked" value={isLinked} onChange={setIsLinked} />
         <ToggleChip label="Pause off screen" value={pauseOffscreen} onChange={setPauseOffscreen} />
+        <ToggleChip label="Count running" value={showsRunning} onChange={setShowsRunning} />
         {COUNTS.map((n) => (
           <Chip
             key={n}
@@ -219,5 +222,5 @@ const styles = StyleSheet.create({
   symbol: { fontSize: 13, fontFamily: APP_FONT_FAMILY_SEMIBOLD },
   name: { color: colors.textFaint, fontSize: 9, fontFamily: APP_FONT_FAMILY },
   chart: { flex: 1 },
-  running: { color: colors.textFaint, fontSize: 11, fontFamily: APP_FONT_FAMILY, textAlign: "center" },
+  running: { color: colors.textFaint, fontSize: 11, fontFamily: APP_FONT_FAMILY, paddingHorizontal: 4 },
 });
