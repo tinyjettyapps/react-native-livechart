@@ -39,8 +39,14 @@ export interface ScrubIndicator {
   value: number;
 }
 
-/** How an indicator's line looks. */
+/** How an indicator's line looks, and which series it belongs to. */
 export interface IndicatorLineStyle {
+  /**
+   * The `id` of the series to calculate from, in `LiveChartSeries`. Defaults to its
+   * first series, or to the one of the `IndicatorPanel` around it. An unknown id draws
+   * nothing. Ignored in `LiveChart`.
+   */
+  seriesId?: string;
   /**
    * Names the value shown while scrubbing. The built-in indicators have one, such
    * as `MA 20`. Without a label (or with `""`) the value isn't shown on the price
@@ -65,6 +71,10 @@ export interface IndicatorProps extends IndicatorLineStyle {
    * Returns one value for each, in the same order. Runs on the UI thread when a
    * price changes, so it must be a worklet. Keep the function's identity stable
    * across renders to avoid recalculating.
+   *
+   * On the price plot of a `LiveChartSeries` with a `"percentage"` or
+   * `"indexedTo100"` `priceScale`, the prices are in the units of that axis. In a
+   * panel they are always the real ones.
    */
   compute: (prices: IndicatorPrice[]) => IndicatorValue[];
 }
@@ -85,8 +95,8 @@ export interface BollingerBandsProps extends IndicatorLineStyle {
 
 export type VwapProps = IndicatorLineStyle;
 
-/** Where a panel goes and how its values read. */
-export interface IndicatorPanelLayout {
+/** Where a panel goes, how its values read, and the `seriesId` of all it contains. */
+export interface IndicatorPanelLayout extends Pick<IndicatorLineStyle, "seriesId"> {
   /**
    * `"bottom"` places it between the price plot and the time axis, `"top"` above
    * the price plot. Panels on the same side stack downwards in the order they were
@@ -114,7 +124,8 @@ export interface IndicatorPanelProps extends IndicatorPanelLayout {
   children: ReactNode;
 }
 
-export interface IndicatorBarsProps extends Pick<IndicatorProps, "compute" | "label" | "opacity"> {
+export interface IndicatorBarsProps
+  extends Pick<IndicatorProps, "compute" | "label" | "opacity" | "seriesId"> {
   /**
    * What picks a bar's color: whether its own value is positive (`"value"`), or
    * whether its candle closed at or above its open (`"candle"`). Default `"value"`.
@@ -1142,7 +1153,8 @@ export interface AxisAutoHideConfig {
 
 /**
  * Morfi-style on-canvas tooltip for {@link LiveChartSeries}: a time-range pill
- * above the guide plus one value pill at every visible series intersection.
+ * above the guide plus one value pill at every visible series intersection. The
+ * time pill also lists the values of indicators on the price plot.
  *
  * Enable it with `scrub={{ seriesTooltip: true }}` or pass this object to style
  * and format the readout. It is ignored by the single-series {@link LiveChart}.
@@ -2283,6 +2295,12 @@ export interface ScrubPoint extends ScrubPointCore {
 export interface ScrubPointMulti extends ScrubPointCore {
   /** Interpolated values for each visible series at the scrub time. */
   seriesValues: ScrubSeriesValue[];
+  /**
+   * Labelled indicator values at this time. Omitted on charts without indicators.
+   * Where two series have an indicator of the same name, the label starts with the
+   * series' own.
+   */
+  indicators?: ScrubIndicator[];
 }
 
 /** OHLC candlestick data for a single time bucket. */
@@ -3585,6 +3603,13 @@ export interface LiveChartProps extends LiveChartCoreProps {
 
 /** Props for the multi-series `LiveChartSeries` component. */
 export interface LiveChartSeriesProps extends LiveChartCoreProps {
+  /**
+   * The same indicators as in `LiveChart`, over the price or in a panel of their own.
+   * Each reads the first series, or the one its `seriesId` names. A hidden series'
+   * indicators draw nothing and their panels stay, empty. Children are drawn on the
+   * Skia canvas, so React Native views don't work here.
+   */
+  children?: ReactNode;
   /**
    * Y-axis scale; see {@link PriceScaleMode}. `"percentage"` and
    * `"indexedTo100"` measure each series from its own reference price

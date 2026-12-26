@@ -59,6 +59,31 @@ export function indicatorPanelAreas(
   });
 }
 
+/** Where the panels go, and what else moves because of them. */
+export function useIndicatorPanelLayout(
+  panels: (IndicatorPanelEntry & { id: string })[],
+  insets: { top: number; bottom: number },
+  /** Already includes the panels. */
+  padding: ChartPadding,
+  volumeBandHeight = 0,
+) {
+  const panelAreas = useMemo(
+    () => indicatorPanelAreas(panels, padding, insets, volumeBandHeight),
+    [panels, padding, insets, volumeBandHeight],
+  );
+  // Everything between the price plot and the time axis.
+  const belowPlot = volumeBandHeight + insets.bottom;
+  // With panels, the crosshair and its fade run from the topmost to the time axis.
+  const crosshairPadding = useMemo(
+    () =>
+      panelAreas.length > 0
+        ? { ...padding, top: padding.top - insets.top, bottom: padding.bottom - belowPlot }
+        : padding,
+    [panelAreas, padding, insets, belowPlot],
+  );
+  return { panelAreas, belowPlot, crosshairPadding };
+}
+
 /** Padding that leaves exactly the panel's box, `inset` px smaller at the top. */
 export function indicatorPanelPadding(
   { position, height, offset }: Pick<IndicatorPanelArea, "position" | "height" | "offset">,

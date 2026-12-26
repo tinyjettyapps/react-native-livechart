@@ -8,7 +8,9 @@ import { seriesCandleAt, seriesCandleWidth } from "../math/seriesCandles";
 import type { ScrubSeriesValue, SeriesConfig } from "../types";
 import {
   HIDDEN_TOOLTIP,
+  TOOLTIP_LINE_GAP,
   type TooltipLayout,
+  type TooltipRow,
 } from "./crosshairShared";
 import { priceToFraction } from "../math/priceScale";
 
@@ -16,6 +18,7 @@ const TOOLTIP_EDGE_GAP = 4;
 const TOOLTIP_SIDE_GAP = 8;
 const TOOLTIP_STACK_GAP = 4;
 const TOOLTIP_TOP_GAP = 4;
+const NO_ROWS: TooltipRow[] = [];
 
 function valueAtTime(
   series: SeriesConfig,
@@ -130,6 +133,8 @@ export function computePerSeriesTooltipLayout(
   font: SkFont,
   config: ResolvedPerSeriesTooltipConfig,
   isLog = false,
+  /** Indicator values, listed below the time. */
+  rows = NO_ROWS,
 ): TooltipLayout {
   "worklet";
   const pinned = !scrubActive && config.alwaysShow;
@@ -236,6 +241,7 @@ export function computePerSeriesTooltipLayout(
   let timePill: NonNullable<
     NonNullable<TooltipLayout["perSeries"]>["timePill"]
   > | undefined;
+  let indicatorRows: TooltipLayout["indicatorRows"];
   if (!pinned) {
     const bucketSeconds =
       config.bucketSeconds ?? estimateSeriesBucketSeconds(series);
@@ -246,26 +252,32 @@ export function computePerSeriesTooltipLayout(
       : bucketSeconds > 0
         ? `${formatTime(from)} – ${formatTime(to)}`
         : formatTime(from);
+    const textW = measureFontTextWidth(font, timeText);
+    const rowWidths = rows.map(({ text }) => measureFontTextWidth(font, text));
     const timeW = Math.min(
-      measureFontTextWidth(font, timeText) + config.timePillPaddingX * 2,
+      Math.max(textW, ...rowWidths) + config.timePillPaddingX * 2,
       maxPillW,
     );
-    const timeH = lineH + config.timePillPaddingY * 2;
+    const rowH = lineH + TOOLTIP_LINE_GAP;
+    const timeH = lineH + rowH * rows.length + config.timePillPaddingY * 2;
     const timeX = clamp(
       anchorX - timeW / 2,
       plotLeft + TOOLTIP_EDGE_GAP,
       plotRight - TOOLTIP_EDGE_GAP - timeW,
     );
     const timeY = plotTop + TOOLTIP_TOP_GAP;
+    const baselineY = timeY + config.timePillPaddingY - fm.ascent;
+    const centeredX = (w: number) => timeX + Math.max(config.timePillPaddingX, (timeW - w) / 2);
     timePill = {
       x: timeX,
       y: timeY,
       w: timeW,
       h: timeH,
       text: timeText,
-      textX: timeX + config.timePillPaddingX,
-      baselineY: timeY + config.timePillPaddingY - fm.ascent,
+      textX: centeredX(textW),
+      baselineY,
     };
+    indicatorRows = rows.map((row, i) => ({ ...row, x: centeredX(rowWidths[i]), y: baselineY + rowH * (i + 1) }));
   }
 
   // Collision avoidance: sort by preferred position, push down, then pull the
@@ -329,6 +341,7 @@ export function computePerSeriesTooltipLayout(
     line1Y: 0,
     line2Y: 0,
     stackedLines: undefined,
+    indicatorRows,
     perSeries: { pinned, timePill, pills },
   };
 }

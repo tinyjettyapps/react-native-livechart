@@ -40,6 +40,8 @@ export interface MultiSeriesEngineConfig {
   exaggerate?: boolean;
   referenceValue?: number;
   referenceValues?: number[];
+  /** Visible extremes of the chart's indicators, folded into the fit the same way. */
+  indicatorRanges?: SharedValue<Record<string, number[]>>;
   nonNegative?: boolean;
   /** Logarithmic price axis. */
   isLog?: boolean;
@@ -123,6 +125,7 @@ export interface MultiEngineFrameRefs {
   exaggerateSV: FrameParameter<boolean>;
   referenceValue: FrameParameter<number | undefined>;
   referenceValues?: FrameParameter<number[] | undefined>;
+  indicatorRanges?: SharedValue<Record<string, number[]>>;
   nonNegativeSV?: FrameParameter<boolean>;
   isLogSV?: FrameParameter<boolean>;
   maxValueSV?: FrameParameter<number | undefined>;
@@ -327,7 +330,10 @@ export function applyLiveChartSeriesEngineFrame(
   input.adaptiveSpeedBoost = sv.adaptiveSpeedBoostSV?.value;
   input.exaggerate = sv.exaggerateSV.value;
   input.referenceValue = sv.referenceValue.value;
-  input.referenceValues = sv.referenceValues?.value;
+  const ranges = sv.indicatorRanges?.value;
+  let levels = sv.referenceValues?.value;
+  for (const id in ranges) levels = (levels ?? []).concat(ranges[id]);
+  input.referenceValues = levels;
   input.nonNegative = sv.nonNegativeSV?.value ?? false;
   input.isLog = sv.isLogSV?.value ?? false;
   input.maxValue = sv.maxValueSV?.value;
@@ -505,7 +511,7 @@ export function useLiveChartSeriesEngine(
     snapSV.set(true);
   }, [config.snapKey, snapSV]);
 
-  const { series } = config;
+  const { series, indicatorRanges } = config;
   const seriesRevision = useHistoryRevision(series, config.seriesChangeSource);
 
   // Reused per-frame output buffers (ping-ponged) — see applyLiveChartSeriesEngineFrame.
@@ -541,6 +547,7 @@ export function useLiveChartSeriesEngine(
     exaggerateSV,
     referenceValue,
     referenceValues,
+    indicatorRanges,
     nonNegativeSV,
     isLogSV,
     maxValueSV,
@@ -631,7 +638,7 @@ export function useLiveChartSeriesEngine(
     "worklet";
     return [wakeRequests.get(), series.get(), seriesRevision.get(), canvasWidth.get(), canvasHeight.get(),
       viewEnd.get(), viewWindow.get(), returnT.get(), snapSV.get(), yRangeScale?.get(), presentationTime?.get(),
-      horizonProgress?.get(), revealProgress?.get(), isFrameLoopActive?.get()];
+      horizonProgress?.get(), revealProgress?.get(), isFrameLoopActive?.get(), indicatorRanges?.get()];
   };
   useDemandFrameLoop(autoSleep, prepareWake, tickFrame);
 
@@ -676,10 +683,12 @@ export function useLiveChartSeriesEngine(
   });
   useEffect(() => {
     if (framing === null) return;
-    const inputs = [series, seriesRevision, canvasWidth, canvasHeight, viewEnd, viewWindow, yRangeScale, presentationTime, horizonProgress];
+    const inputs = [series, seriesRevision, canvasWidth, canvasHeight, viewEnd, viewWindow, yRangeScale, presentationTime, horizonProgress,
+      indicatorRanges];
     const mapper = startMapper(latestSettle.current, inputs);
     return () => stopMapper(mapper);
-  }, [framing, series, seriesRevision, canvasWidth, canvasHeight, viewEnd, viewWindow, yRangeScale, presentationTime, horizonProgress]);
+  }, [framing, series, seriesRevision, canvasWidth, canvasHeight, viewEnd, viewWindow, yRangeScale, presentationTime, horizonProgress,
+    indicatorRanges]);
 
   return {
     wake,

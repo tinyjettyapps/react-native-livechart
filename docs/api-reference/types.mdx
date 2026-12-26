@@ -170,6 +170,7 @@ interface IndicatorPrice {
 type IndicatorValue = number | null; // null: no value yet
 
 interface IndicatorLineStyle {
+  seriesId?: string;             // LiveChartSeries only; default: its first series
   label?: string;                // names the value while scrubbing; "" hides it
   color?: string;                // default: the chart's line color
   strokeWidth?: number;          // default 1.5
@@ -197,6 +198,7 @@ type VwapProps = IndicatorLineStyle;
 
 // Shared by every panel.
 interface IndicatorPanelLayout {
+  seriesId?: string;                        // applies to all it contains
   position?: "bottom" | "top";              // default "bottom"
   height?: number;                          // px; default 72
   label?: string;
@@ -213,6 +215,7 @@ interface IndicatorPanelProps extends IndicatorPanelLayout {
 // Only inside an IndicatorPanel.
 interface IndicatorBarsProps {
   compute: IndicatorProps["compute"];
+  seriesId?: string;             // default: the panel's
   label?: string;
   opacity?: number;
   colorBy?: "value" | "candle";  // default "value"
@@ -475,6 +478,7 @@ interface ScrubPoint extends ScrubPointCore {
 
 interface ScrubPointMulti extends ScrubPointCore {
   seriesValues: { id: string; label?: string; value: number; candle?: CandlePoint }[];
+  indicators?: ScrubIndicator[]; // labelled indicator values; omitted without indicators
 }
 
 // Payload for onScrubAction (order-ticket mode). `price` is the value at the

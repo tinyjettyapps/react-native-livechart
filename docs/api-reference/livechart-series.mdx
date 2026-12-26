@@ -245,6 +245,17 @@ not expand the automatic Y range. See [Hiding off-screen pills](/guides/referenc
   candles; see [Stacked series](/guides/stacked-series).
 </ParamField>
 
+## Indicators
+
+<ParamField body="children" type="ReactNode">
+  Indicators drawn over the price (`MovingAverage`, `BollingerBands`, `Vwap`,
+  `Indicator`) or in a panel of their own (`Volume`, `Rsi`, `Macd`,
+  `IndicatorPanel`). Each reads the first series, or the one its `seriesId` names. A
+  hidden series' indicators draw nothing, and their panels stay.
+  Children are drawn on the Skia canvas, so React Native views don't work here. See
+  [Indicators](/guides/indicators#in-livechartseries).
+</ParamField>
+
 ## Axis labels
 
 Shared with [`LiveChart`](/api-reference/livechart#axes-grid-range). Both
@@ -319,7 +330,8 @@ default off.
   **Worklet** callback fired on the UI thread each frame while scrubbing; `null` when it ends.
   Includes a per-series value array. With `scrub.markers` enabled it also
   includes `point.markers` (all matches, including their `data`, or `[]`). The
-  field is omitted when disabled. See [Scrubbing](/guides/scrubbing).
+  field is omitted when disabled. With indicators it includes `point.indicators`,
+  their labelled values. See [Scrubbing](/guides/scrubbing).
   With marker matching enabled, a valid point becoming unavailable sends `null`.
 </ParamField>
 

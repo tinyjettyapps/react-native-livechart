@@ -15,7 +15,7 @@ import { fractionToPrice, priceToFraction } from "../math/priceScale";
 
 const TOOLTIP_PAD_X = 8;
 const TOOLTIP_PAD_Y = 6;
-const TOOLTIP_LINE_GAP = 4;
+export const TOOLTIP_LINE_GAP = 4;
 const TOOLTIP_OFFSET_X = 12;
 const TOOLTIP_EDGE_GAP = 4;
 const TOOLTIP_TOP_MARGIN = 8;

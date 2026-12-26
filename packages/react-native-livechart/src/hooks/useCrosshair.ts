@@ -472,7 +472,7 @@ export function useCrosshair(
       );
       const readings =
         readoutsSV && value !== null && !gap
-          ? indicatorReadings(readoutsSV.get(), time, isCandleMode ? candleWidthSecs : null)
+          ? indicatorReadings(readoutsSV.get(), time)
           : NO_READINGS;
       const rows =
         readings.length > 0 && tooltipShowValue

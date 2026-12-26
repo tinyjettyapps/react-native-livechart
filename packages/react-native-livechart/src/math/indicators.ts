@@ -5,6 +5,7 @@ import type {
   IndicatorValue,
   LiveChartPoint,
   ScrubIndicator,
+  SeriesConfig,
 } from "../types";
 import { interpolateAtTime } from "./interpolate";
 
@@ -15,8 +16,18 @@ export interface IndicatorPoint extends LiveChartPoint {
   up: boolean;
 }
 
+/** Where an indicator's prices are drawn, and whose they are. */
+export interface IndicatorSlots {
+  /** One for each price. */
+  times: number[];
+  /** Seconds per candle. `null` for a line. */
+  candleWidth: number | null;
+  /** `null` in `LiveChart`, and for an unknown `seriesId`. */
+  series: { id: string; name: string } | null;
+}
+
 /** What one indicator has to say at any time, for the crosshair and the legends. */
-export interface IndicatorReadout {
+export interface IndicatorReadout extends Pick<IndicatorSlots, "candleWidth" | "series"> {
   label: string;
   /** Text colors of its `up` and other values. */
   colors: [string, string];
@@ -31,6 +42,7 @@ export type IndicatorReadouts = Record<string, IndicatorReadout>;
 export interface IndicatorReading extends ScrubIndicator {
   color: string;
   panel: string | null;
+  seriesId?: string;
 }
 
 /** The chart's prices as indicators read them: the points, or the candles with the forming one. */
@@ -52,6 +64,41 @@ export function indicatorPrices(
   return all.map(({ time, open, high, low, close, volume = 0 }) => ({
     time: toRealTime(closed, time), value: close, open, high, low, volume,
   }));
+}
+
+/** Where each of {@link indicatorPrices} is drawn: a candle's through the middle of its body. */
+export function indicatorTimes(
+  points: LiveChartPoint[],
+  candles: CandlePoint[],
+  liveCandle: CandlePoint | null,
+  candleWidth: number | null,
+): number[] {
+  "worklet";
+  if (candleWidth === null) return points.map(({ time }) => time);
+  const starts = candles.map(({ time }) => time);
+  if (liveCandle && starts[starts.length - 1] !== liveCandle.time) starts.push(liveCandle.time);
+  return starts.map((time) => time + candleWidth / 2);
+}
+
+/**
+ * The series an indicator reads: the one with `id`, or the first. With a replay's
+ * `lastTime`, without the prices after it. Undefined when unknown.
+ */
+export function indicatorSeries(
+  all: SeriesConfig[],
+  id: string | undefined,
+  lastTime = Infinity,
+): SeriesConfig | undefined {
+  "worklet";
+  const item = id === undefined ? all[0] : all.find((other) => other.id === id);
+  if (!item || lastTime === Infinity) return item;
+  const { data, candles, liveCandle } = item;
+  return {
+    ...item,
+    data: data.filter(({ time }) => time <= lastTime),
+    candles: candles?.filter(({ time }) => time <= lastTime),
+    liveCandle: liveCandle && liveCandle.time <= lastTime ? liveCandle : null,
+  };
 }
 
 /** Average of the last `period` prices. */
@@ -208,18 +255,28 @@ export function indicatorPointAt(
   return null;
 }
 
-/** Every labelled value at a time, in the order the indicators were added. */
-export function indicatorReadings(
-  readouts: IndicatorReadouts,
-  time: number,
-  candleWidth: number | null,
-): IndicatorReading[] {
+/** The label, after its series' name where another series has the same one. */
+export function indicatorName(
+  { label, series }: Pick<IndicatorReadout, "label" | "series">,
+  all: Pick<IndicatorReadout, "label" | "series">[],
+): string {
   "worklet";
+  const isShared = series && all.some((other) => other.label === label && other.series?.id !== series.id);
+  return isShared ? `${series.name} ${label}` : label;
+}
+
+/** Every labelled value at a time, in the order the indicators were added. */
+export function indicatorReadings(readouts: IndicatorReadouts, time: number): IndicatorReading[] {
+  "worklet";
+  const all = Object.values(readouts);
   const readings: IndicatorReading[] = [];
-  for (const id in readouts) {
-    const { label, colors, panel, points } = readouts[id];
-    const point = label ? indicatorPointAt(points, time, candleWidth) : null;
-    if (point) readings.push({ label, value: point.value, color: colors[point.up ? 0 : 1], panel });
+  for (const readout of all) {
+    const { colors, panel, points, candleWidth, series } = readout;
+    const point = readout.label ? indicatorPointAt(points, time, candleWidth) : null;
+    if (!point) continue;
+    readings.push({
+      label: indicatorName(readout, all), value: point.value, color: colors[point.up ? 0 : 1], panel, seriesId: series?.id,
+    });
   }
   return readings;
 }

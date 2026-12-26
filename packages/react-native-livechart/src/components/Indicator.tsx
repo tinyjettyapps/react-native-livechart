@@ -9,13 +9,17 @@ import {
   bollingerBand,
   exponentialAverage,
   indicatorPrices,
+  indicatorSeries,
+  indicatorTimes,
   simpleAverage,
   volumeWeightedAverage,
   type IndicatorPoint,
   type IndicatorReadouts,
+  type IndicatorSlots,
 } from "../math/indicators";
 import type { IndicatorPanelArea, SetIndicatorPanel } from "../hooks/useIndicatorPanels";
 import { buildReferenceLineSeriesPoints } from "../math/referenceLineSeries";
+import { seriesCandleWidth } from "../math/seriesCandles";
 import type {
   BollingerBandsProps,
   CandleMetrics,
@@ -25,6 +29,7 @@ import type {
   LiveChartPalette,
   LiveChartPoint,
   MovingAverageProps,
+  SeriesConfig,
   VwapProps,
 } from "../types";
 
@@ -42,16 +47,30 @@ export interface IndicatorScale {
   clip: SharedValue<{ x: number; y: number; width: number; height: number }>;
 }
 
+/** The prices an indicator reads. */
+interface IndicatorSource {
+  prices: SharedValue<IndicatorPrice[]>;
+  slots: SharedValue<IndicatorSlots>;
+  /** The panel these were picked for: its prices are not in the units of the price axis. */
+  panel: string | null;
+}
+
+/** What `seriesId` picks from in `LiveChartSeries`. */
+export interface IndicatorSeriesList {
+  /** In the units of the price axis, which can be percentages. */
+  onAxis: SharedValue<SeriesConfig[]>;
+  /** As the app passed them. */
+  priced: SharedValue<SeriesConfig[]>;
+  presentationTime: SharedValue<number | undefined> | undefined;
+}
+
 interface IndicatorChart {
   engine: ChartEngineLayout;
   palette: LiveChartPalette;
   font: SkFont;
   metrics: CandleMetrics;
-  /** Seconds per candle. `null` in line mode. */
-  candleWidth: number | null;
-  /** In the chart's own order; `times[i]` is where `prices[i]` is drawn. */
-  prices: SharedValue<IndicatorPrice[]>;
-  times: SharedValue<number[]>;
+  /** `null` in `LiveChart`, which has one source for all its indicators. */
+  seriesList: IndicatorSeriesList | null;
   readouts: SharedValue<IndicatorReadouts>;
   panels: IndicatorPanelArea[];
   setPanel: SetIndicatorPanel;
@@ -64,57 +83,28 @@ interface IndicatorChart {
 
 const IndicatorContext = createContext<IndicatorChart | null>(null);
 export const IndicatorScaleContext = createContext<IndicatorScale | null>(null);
+const IndicatorSourceContext = createContext<IndicatorSource | null>(null);
 
 export function useIndicatorChart(): IndicatorChart {
   const chart = useContext(IndicatorContext);
-  if (!chart) throw new Error("Indicators must be placed inside a LiveChart.");
+  if (!chart) throw new Error("Indicators must be placed inside a LiveChart or LiveChartSeries.");
   return chart;
 }
 
-/** Hands the chart's prices to its children. Mounted only when it has any. */
+/** What indicators need of their chart. Mounted only when it has any. */
 export function IndicatorLayer({
   padding,
-  points,
-  candles,
-  liveCandle,
-  closedHours,
   ranges,
   clip,
   children,
   ...chart
-}: Omit<IndicatorChart, "prices" | "times" | "left" | "right"> &
-  Pick<IndicatorScale, "ranges" | "clip"> & {
-    padding: ChartPadding;
-    points: SharedValue<LiveChartPoint[]>;
-    candles: SharedValue<CandlePoint[]>;
-    liveCandle: SharedValue<CandlePoint | null>;
-    closedHours: ClosedHours | null;
-    children: ReactNode;
-  }) {
-  const { engine, palette, font, metrics, candleWidth, readouts, panels, setPanel, axisSide } = chart;
-  const isCandle = candleWidth !== null;
-  const prices = useDerivedValue(() =>
-    indicatorPrices(
-      points.get(),
-      isCandle ? candles.get() : null,
-      isCandle ? liveCandle.get() : null,
-      closedHours,
-    ),
-  );
-  const times = useDerivedValue(() => {
-    if (candleWidth === null) return points.get().map(({ time }) => time);
-    const starts = candles.get().map(({ time }) => time);
-    const live = liveCandle.get();
-    if (live && starts[starts.length - 1] !== live.time) starts.push(live.time);
-    // Through the middle of the bodies.
-    return starts.map((time) => time + candleWidth / 2);
-  });
+}: Omit<IndicatorChart, "left" | "right"> &
+  Pick<IndicatorScale, "ranges" | "clip"> & { padding: ChartPadding; children: ReactNode }) {
+  const { engine, palette, font, metrics, seriesList, readouts, panels, setPanel, axisSide } = chart;
   const { left, right } = padding;
   const value = useMemo(
-    () => ({
-      engine, palette, font, metrics, candleWidth, readouts, panels, setPanel, axisSide, prices, times, left, right,
-    }),
-    [engine, palette, font, metrics, candleWidth, readouts, panels, setPanel, axisSide, prices, times, left, right],
+    () => ({ engine, palette, font, metrics, seriesList, readouts, panels, setPanel, axisSide, left, right }),
+    [engine, palette, font, metrics, seriesList, readouts, panels, setPanel, axisSide, left, right],
   );
   const plotPadding = useDerivedValue(() => padding, [padding]);
   const scale = useMemo(
@@ -126,6 +116,102 @@ export function IndicatorLayer({
       <IndicatorScaleContext.Provider value={scale}>{children}</IndicatorScaleContext.Provider>
     </IndicatorContext.Provider>
   );
+}
+
+/** Hands `LiveChart`'s prices to its indicators. */
+export function ChartPrices({
+  points,
+  candles,
+  liveCandle,
+  candleWidth,
+  closedHours,
+  children,
+}: {
+  points: SharedValue<LiveChartPoint[]>;
+  candles: SharedValue<CandlePoint[]>;
+  liveCandle: SharedValue<CandlePoint | null>;
+  /** Seconds per candle. `null` in line mode. */
+  candleWidth: number | null;
+  closedHours: ClosedHours | null;
+  children: ReactNode;
+}) {
+  const isCandle = candleWidth !== null;
+  const prices = useDerivedValue(() =>
+    indicatorPrices(
+      points.get(),
+      isCandle ? candles.get() : null,
+      isCandle ? liveCandle.get() : null,
+      closedHours,
+    ),
+  );
+  const slots = useDerivedValue<IndicatorSlots>(() => ({
+    times: indicatorTimes(points.get(), candles.get(), liveCandle.get(), candleWidth),
+    candleWidth,
+    series: null,
+  }));
+  const source = useMemo(() => ({ prices, slots, panel: null }), [prices, slots]);
+  return <IndicatorSourceContext.Provider value={source}>{children}</IndicatorSourceContext.Provider>;
+}
+
+/**
+ * Hands one of `LiveChartSeries`' series to the indicators in `children`. Without an
+ * id they keep the one around them. Does nothing in `LiveChart`.
+ */
+export function SeriesPrices({ seriesId, children }: { seriesId: string | undefined; children: ReactNode }) {
+  const { seriesList } = useIndicatorChart();
+  const { panel } = useContext(IndicatorScaleContext)!;
+  const around = useContext(IndicatorSourceContext);
+  if (!seriesList || (seriesId === undefined && around?.panel === panel)) return children;
+  return (
+    <PickedSeries {...seriesList} seriesId={seriesId} panel={panel}>
+      {children}
+    </PickedSeries>
+  );
+}
+
+function PickedSeries({
+  onAxis,
+  priced,
+  presentationTime,
+  seriesId,
+  panel,
+  children,
+}: IndicatorSeriesList & { seriesId: string | undefined; panel: string | null; children: ReactNode }) {
+  const all = panel === null ? onAxis : priced;
+  // The newest price a replay has reached. It moves price by price, so nothing is
+  // calculated again on the frames in between.
+  const lastTime = useDerivedValue(() => {
+    const head = presentationTime?.get();
+    if (head === undefined) return Infinity;
+    const { data, candles, liveCandle } = indicatorSeries(all.get(), seriesId) ?? { data: [] };
+    if (liveCandle && liveCandle.time <= head) return liveCandle.time;
+    const samples = candles ?? data;
+    let last = samples.length - 1;
+    while (last >= 0 && samples[last].time > head) last--;
+    return last < 0 ? -Infinity : samples[last].time;
+  }, [all, seriesId, presentationTime]);
+  const prices = useDerivedValue(() => {
+    const item = indicatorSeries(all.get(), seriesId, lastTime.get());
+    if (!item || item.visible === false) return [];
+    return indicatorPrices(item.data, item.candles ?? null, item.liveCandle ?? null, null);
+  }, [all, seriesId, lastTime]);
+  const slots = useDerivedValue<IndicatorSlots>(() => {
+    const item = indicatorSeries(all.get(), seriesId, lastTime.get());
+    if (!item) return { times: [], candleWidth: null, series: null };
+    const candleWidth = item.candles ? seriesCandleWidth(item) : null;
+    return {
+      times: indicatorTimes(item.data, item.candles ?? [], item.liveCandle ?? null, candleWidth),
+      candleWidth,
+      series: { id: item.id, name: item.label ?? item.id },
+    };
+  }, [all, seriesId, lastTime]);
+  const source = useMemo(() => ({ prices, slots, panel }), [prices, slots, panel]);
+  return <IndicatorSourceContext.Provider value={source}>{children}</IndicatorSourceContext.Provider>;
+}
+
+/** The prices around this indicator. */
+export function useIndicatorSource(): IndicatorSource {
+  return useContext(IndicatorSourceContext)!;
 }
 
 /**
@@ -149,7 +235,8 @@ export function useIndicatorValues({
   /** Always keep zero in the range, for bars. */
   fromZero: boolean;
 }) {
-  const { engine, prices, times, readouts, candleWidth } = useIndicatorChart();
+  const { engine, readouts } = useIndicatorChart();
+  const { prices, slots } = useIndicatorSource();
   const { panel, ranges } = useContext(IndicatorScaleContext)!;
   const { timestamp, displayWindow } = engine;
   const headTime = engine.tipTime ?? timestamp;
@@ -157,7 +244,7 @@ export function useIndicatorValues({
   const points = useDerivedValue<IndicatorPoint[]>(() => {
     const all = prices.get();
     const values = compute(all);
-    const at = times.get();
+    const at = slots.get().times;
     const result: IndicatorPoint[] = [];
     for (let i = 0; i < Math.min(values.length, at.length); i++) {
       const value = values[i];
@@ -170,20 +257,20 @@ export function useIndicatorValues({
 
   const id = useId();
   useAnimatedReaction(
-    () => points.get(),
-    (current) => {
+    () => ({ current: points.get(), slot: slots.get() }),
+    ({ current, slot: { candleWidth, series } }) => {
       readouts.set({
         ...readouts.get(),
-        [id]: { label, colors: [upColor, downColor], panel, points: current },
+        [id]: { label, colors: [upColor, downColor], panel, points: current, candleWidth, series },
       });
     },
-    [points, readouts, id, label, upColor, downColor, panel],
+    [points, slots, readouts, id, label, upColor, downColor, panel],
   );
-  const halfCandle = (candleWidth ?? 0) / 2;
   useAnimatedReaction(
     () => {
       if (!includeInRange) return "";
       const all = points.get();
+      const halfCandle = (slots.get().candleWidth ?? 0) / 2;
       const start = timestamp.get() - displayWindow.get() - halfCandle;
       const end = headTime.get() + halfCandle;
       let min = Infinity;
@@ -204,7 +291,7 @@ export function useIndicatorValues({
       if (all[id]?.join(",") === range) return;
       ranges.set({ ...all, [id]: range ? range.split(",").map(Number) : [] });
     },
-    [points, includeInRange, fromZero, halfCandle, timestamp, displayWindow, headTime, ranges, id],
+    [points, includeInRange, fromZero, slots, timestamp, displayWindow, headTime, ranges, id],
   );
   useEffect(
     () => () => {
@@ -230,12 +317,20 @@ export function useIndicatorValues({
 }
 
 /**
- * A line calculated from the chart's own prices. Place it inside `LiveChart`, or in
- * an `IndicatorPanel` for a scale of its own. `compute` gets every price and
+ * A line calculated from the chart's own prices. Place it inside `LiveChart` or
+ * `LiveChartSeries`, or in an `IndicatorPanel` for a scale of its own. `compute` gets every price and
  * returns one value for each, or `null` where there is none yet. It runs on the UI
  * thread when a price changes, so it must be a worklet.
  */
-export function Indicator({
+export function Indicator({ seriesId, ...line }: IndicatorProps) {
+  return (
+    <SeriesPrices seriesId={seriesId}>
+      <IndicatorLine {...line} />
+    </SeriesPrices>
+  );
+}
+
+function IndicatorLine({
   compute,
   label = "",
   color,
@@ -243,7 +338,7 @@ export function Indicator({
   opacity = 1,
   intervals,
   includeInRange = true,
-}: IndicatorProps) {
+}: Omit<IndicatorProps, "seriesId">) {
   const { engine, palette } = useIndicatorChart();
   const { bounds, padding, clip } = useContext(IndicatorScaleContext)!;
   const { timestamp, displayWindow, displayMin, displayMax, canvasWidth, canvasHeight, isLog } = engine;
@@ -324,14 +419,14 @@ function BollingerLine({
 }
 
 /** A moving average with a line `deviations` standard deviations above and below. */
-export function BollingerBands({ period = 20, deviations = 2, label = "BB", ...line }: BollingerBandsProps) {
+export function BollingerBands({ period = 20, deviations = 2, label = "BB", seriesId, ...line }: BollingerBandsProps) {
   const labelled = (name: string) => (label ? `${label} ${name}` : "");
   return (
-    <>
+    <SeriesPrices seriesId={seriesId}>
       <BollingerLine {...line} label={labelled("upper")} period={period} deviations={deviations} />
       <MovingAverage {...line} label={labelled("middle")} period={period} opacity={(line.opacity ?? 1) / 2} />
       <BollingerLine {...line} label={labelled("lower")} period={period} deviations={-deviations} />
-    </>
+    </SeriesPrices>
   );
 }
 

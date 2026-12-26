@@ -61,6 +61,21 @@ Candles are green and red by default. Give the second set its own colors:
 
 `color` is still used for the series' legend chip, live dot and tooltip.
 
+## Indicators
+
+[Indicators](/guides/indicators#in-livechartseries) go inside the chart. Each reads the
+first series, or the one its `seriesId` names:
+
+```tsx
+<LiveChartSeries series={series} timeWindow={3600}>
+  <MovingAverage period={20} seriesId="BTC" />
+  <Volume seriesId="BTC" />
+  <Rsi seriesId="ETH" />
+</LiveChartSeries>
+```
+
+`Volume` needs candles with `volume`.
+
 ## Updating
 
 While a candle is forming, replace only `liveCandle` and `value` and pass the same
@@ -93,5 +108,5 @@ With `priceScale="percentage"` or `"indexedTo100"` these are axis values, like
 ## Limits
 
 - There is one price axis. Series can't have an axis each.
-- Volume bars, candle gaps and closed hours are available on
-  [`LiveChart`](/guides/candlestick) only.
+- The `volume` prop, candle gaps and closed hours are available on
+  [`LiveChart`](/guides/candlestick) only. Use the `Volume` indicator for volume bars.

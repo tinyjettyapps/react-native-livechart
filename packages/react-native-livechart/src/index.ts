@@ -15,7 +15,7 @@ import { LiveChartTransition } from "./components/LiveChartTransition";
 export { LiveChart, LiveChartSeries, LiveChartTransition };
 export type { LiveChartTransitionProps } from "./components/LiveChartTransition";
 
-// ── Indicators (children of LiveChart) ───────────────────────────────────────
+// ── Indicators (children of the charts) ──────────────────────────────────────
 
 export { BollingerBands, Indicator, MovingAverage, Vwap } from "./components/Indicator";
 export { IndicatorBars, IndicatorPanel, Macd, Rsi, Volume } from "./components/IndicatorPanel";

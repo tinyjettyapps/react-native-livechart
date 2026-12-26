@@ -2,13 +2,16 @@ import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
   LiveChartSeries,
+  MovingAverage,
+  Rsi,
+  Volume,
   type CandlePoint,
   type LiveChartPoint,
   type SeriesConfig,
 } from "react-native-livechart";
 import { useSharedValue } from "react-native-reanimated";
 
-import { ChipRow } from "../../demo-lib/ChipRow";
+import { ChipRow, ControlRow, ToggleChip } from "../../demo-lib/ChipRow";
 import { DemoScreen } from "../../demo-lib/DemoScreen";
 import { APP_FONT_FAMILY } from "../../demo-lib/fonts";
 import { APP_THEME, colors } from "../../demo-lib/theme";
@@ -35,6 +38,12 @@ const START = { BTC: 97_000, ETH: 3_400, SOL: 180 };
 type Asset = keyof typeof START;
 type Prices = Record<Asset, CandlePoint[]>;
 const NAMES = Object.keys(START) as Asset[];
+const COLORS: Record<Asset, string> = { BTC: "#22c55e", ETH: "#818cf8", SOL: "#f59e0b" };
+const SHOWN: Record<ViewName, Asset[]> = {
+  averages: ["BTC"], line: ["BTC", "ETH"], candles: ["BTC", "ETH"], all: NAMES,
+};
+const CHART_HEIGHT = 300;
+const PANEL_HEIGHT = 64;
 
 const wiggle = (noise: number) => Math.exp((Math.random() - 0.5) * noise);
 
@@ -42,14 +51,17 @@ const wiggle = (noise: number) => Math.exp((Math.random() - 0.5) * noise);
 function withTrade(candles: CandlePoint[], time: number, price: number): CandlePoint[] {
   const start = Math.floor(time / CANDLE_SECONDS) * CANDLE_SECONDS;
   const last = candles[candles.length - 1];
+  const size = Math.random() * 10;
   if (last?.time !== start) {
     const open = last?.close ?? price;
-    const next = { time: start, open, high: Math.max(open, price), low: Math.min(open, price), close: price };
+    const next = {
+      time: start, open, high: Math.max(open, price), low: Math.min(open, price), close: price, volume: size,
+    };
     return [...candles.slice(-HISTORY), next];
   }
   const high = Math.max(last.high, price);
   const low = Math.min(last.low, price);
-  return [...candles.slice(0, -1), { ...last, high, low, close: price }];
+  return [...candles.slice(0, -1), { ...last, high, low, close: price, volume: (last.volume ?? 0) + size }];
 }
 
 /** One trade in every asset. They share most of a move, as coins do. */
@@ -95,8 +107,8 @@ function candleSeries(id: Asset, color: string, all: CandlePoint[]): SeriesConfi
 
 function buildSeries(view: ViewName, prices: Prices): SeriesConfig[] {
   const { BTC, ETH, SOL } = prices;
-  const btc = candleSeries("BTC", "#22c55e", BTC);
-  const ethCandles = { ...candleSeries("ETH", "#818cf8", ETH), upColor: "#818cf8", downColor: "#c084fc" };
+  const btc = candleSeries("BTC", COLORS.BTC, BTC);
+  const ethCandles = { ...candleSeries("ETH", COLORS.ETH, ETH), upColor: COLORS.ETH, downColor: "#c084fc" };
   if (view === "averages") {
     return [
       btc,
@@ -104,13 +116,18 @@ function buildSeries(view: ViewName, prices: Prices): SeriesConfig[] {
       lineSeries("Avg 25", "#38bdf8", average(BTC, 25)),
     ];
   }
-  if (view === "line") return [btc, lineSeries("ETH", "#818cf8", average(ETH, 1), START.ETH)];
+  if (view === "line") return [btc, lineSeries("ETH", COLORS.ETH, average(ETH, 1), START.ETH)];
   if (view === "candles") return [btc, ethCandles];
-  return [btc, ethCandles, lineSeries("SOL", "#f59e0b", average(SOL, 1), START.SOL)];
+  return [btc, ethCandles, lineSeries("SOL", COLORS.SOL, average(SOL, 1), START.SOL)];
 }
 
 export default function StackedSeriesScreen() {
   const [view, setView] = useState<ViewName>("averages");
+  const [isTrendOn, setTrendOn] = useState(false);
+  const [isVolumeOn, setVolumeOn] = useState(false);
+  const [isRsiOn, setRsiOn] = useState(false);
+  const shown = SHOWN[view];
+  const panels = (isVolumeOn ? 1 : 0) + (isRsiOn ? shown.length : 0);
   const [initial] = useState(history);
   const series = useSharedValue(buildSeries(view, initial));
 
@@ -134,6 +151,7 @@ export default function StackedSeriesScreen() {
       title="Stacked series"
       description="Candles and lines drawn on top of each other in one chart."
       docs="guides/stacked-series"
+      chartWrapperStyle={{ height: CHART_HEIGHT + panels * PANEL_HEIGHT }}
       chart={
         <View style={styles.chart}>
           <LiveChartSeries
@@ -147,11 +165,22 @@ export default function StackedSeriesScreen() {
             scrub={{ tooltip: true, seriesTooltip: true }}
             timeScroll
             zoom
-          />
+          >
+            {isTrendOn && shown.map((id) => (
+              <MovingAverage key={id} seriesId={id} period={20} type="exponential" color={COLORS[id]} intervals={[4, 4]} />
+            ))}
+            {isVolumeOn && <Volume seriesId="BTC" height={PANEL_HEIGHT} />}
+            {isRsiOn && shown.map((id) => <Rsi key={id} seriesId={id} color={COLORS[id]} height={PANEL_HEIGHT} />)}
+          </LiveChartSeries>
         </View>
       }
     >
       <ChipRow label="Over BTC candles" options={VIEWS} value={view} onChange={setView} />
+      <ControlRow label="Indicators">
+        <ToggleChip label="EMA 20" value={isTrendOn} onChange={setTrendOn} />
+        <ToggleChip label="BTC volume" value={isVolumeOn} onChange={setVolumeOn} />
+        <ToggleChip label="RSI" value={isRsiOn} onChange={setRsiOn} />
+      </ControlRow>
       <Text style={styles.hint}>{HINTS[view]}</Text>
     </DemoScreen>
   );

@@ -5,7 +5,7 @@
  * @see https://github.com/benjitaylor/liveline
  */
 import { Canvas, Group, Rect, type SkFont } from "@shopify/react-native-skia";
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -66,6 +66,7 @@ import { useChartSkiaFont } from "../hooks/useChartSkiaFont";
 import { useCrosshairSeries } from "../hooks/useCrosshairSeries";
 import { resolveScrubMarkerOptions } from "../hooks/useScrubMarkers";
 import { useCrosshairVisibleOpacity } from "../hooks/useCrosshairVisibleOpacity";
+import { useIndicatorPanelLayout, useIndicatorPanels } from "../hooks/useIndicatorPanels";
 import { useLoadingLook } from "../hooks/useLoadingLook";
 import { useMarkers } from "../hooks/useMarkers";
 import { useMultiSeriesDegen } from "../hooks/useMultiSeriesDegen";
@@ -122,6 +123,8 @@ import {
 } from "./CustomReferenceLineOverlay";
 import { CrosshairLine } from "./CrosshairLine";
 import { DegenParticlesOverlay } from "./DegenParticlesOverlay";
+import { IndicatorLayer, SeriesPrices, type IndicatorRanges } from "./Indicator";
+import { IndicatorLegends, IndicatorTooltipRows } from "./IndicatorPanel";
 import { LeftEdgeFade } from "./LeftEdgeFade";
 import { MarkerOverlay } from "./MarkerOverlay";
 import { LoadingOverlay } from "./LoadingOverlay";
@@ -137,6 +140,7 @@ import { useSeriesPresentation } from "../hooks/useSeriesPresentation";
 import { XAxisGridLines, XAxisOverlay } from "./XAxisOverlay";
 import { YAxisOverlay } from "./YAxisOverlay";
 import { useRebasedSeries } from "../hooks/useRebasedSeries";
+import type { IndicatorReadouts } from "../math/indicators";
 import { formatIndexed, formatPercent, isRebased } from "../math/priceScale";
 
 function defaultSeriesFormat(scale: PriceScaleMode) {
@@ -557,6 +561,10 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
 
   const [yAxisLabelWidth, setYAxisLabelWidth] = useState<number | undefined>();
   const measureYAxisLabels = shouldMeasureYAxisLabels(yAxisCfg, insets?.right);
+  const { children } = props;
+  const indicatorRanges = useSharedValue<IndicatorRanges>({});
+  const indicatorReadouts = useSharedValue<IndicatorReadouts>({});
+  const { panels, setPanel, insets: panelInsets } = useIndicatorPanels();
   const { strokeWidth, padding: effectivePadding } = resolveChartLayout({
     palette,
     lineWidthOverride: lineProp?.width,
@@ -576,7 +584,11 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     multiSeriesDotRadius: dotOuterRadius,
     multiSeriesValueLabel: dotCfg.valueLabel,
     multiSeriesMaxLabelWidth: maxSeriesLabelWidth,
+    panelInsets,
   });
+  const { panelAreas, belowPlot, crosshairPadding } = useIndicatorPanelLayout(
+    panels, panelInsets, effectivePadding,
+  );
 
   const hasData = useDerivedValue(() => {
     "worklet";
@@ -631,6 +643,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     adaptiveSpeedBoost: metricsCfg.motion.adaptiveSpeedBoost,
     exaggerate,
     referenceValues: refValues,
+    indicatorRanges,
     nonNegative,
     maxValue,
     minRange,
@@ -721,8 +734,9 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     resolveScrubMarkerOptions(scrubCfg, markersSV, engine.tipTime),
     axisScaleActive,
     timeScrollEnabled && scrollGestureMode === "axisDrag"
-      ? Math.max(effectivePadding.bottom, AXIS_GRAB_MIN_PX)
+      ? Math.max(effectivePadding.bottom - belowPlot, AXIS_GRAB_MIN_PX)
       : 0,
+    children ? indicatorReadouts : undefined,
   );
 
   // Capture only the shared value in the worklets below. Referencing
@@ -751,6 +765,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
   const panScrollGesture = usePanScroll({
     engine,
     padding: effectivePadding,
+    panelsBelow: belowPlot,
     minTime: scrollMinTime,
     enabled: timeScrollEnabled,
     mode: scrollGestureMode,
@@ -876,7 +891,17 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     seriesLabelInset,
     strokeWidth,
     effectivePadding,
+    crosshairPadding,
+    belowPlot,
     backgroundColor,
+    // indicators
+    children,
+    indicatorRanges,
+    indicatorReadouts,
+    seriesOnAxis: series,
+    presentationTime,
+    panelAreas,
+    setPanel,
     // engine + reveal
     engine,
     isStatic,
@@ -1015,6 +1040,7 @@ function SeriesChartStack({ model }: { model: LiveChartSeriesModel }) {
     seriesClip,
     seriesSnapshot,
     series,
+    belowPlot,
   } = model;
 
   return (
@@ -1033,6 +1059,7 @@ function SeriesChartStack({ model }: { model: LiveChartSeriesModel }) {
           padding={effectivePadding}
           palette={palette}
           gridStyle={xGridStyleCfg}
+          volumeBandHeight={belowPlot}
         />
       )}
 
@@ -1097,6 +1124,8 @@ function SeriesChartStack({ model }: { model: LiveChartSeriesModel }) {
         </Group>
       </Group>
 
+      {model.children ? <SeriesIndicatorLayer model={model} /> : null}
+
       {xAxisCfg && (
         <XAxisOverlay
           entries={xAxisEntries}
@@ -1104,6 +1133,7 @@ function SeriesChartStack({ model }: { model: LiveChartSeriesModel }) {
           padding={effectivePadding}
           palette={palette}
           font={skiaFont}
+          volumeBandHeight={belowPlot}
         />
       )}
 
@@ -1171,6 +1201,37 @@ function SeriesChartStack({ model }: { model: LiveChartSeriesModel }) {
         isFrameLoopActive={model.isFrameLoopActive}
         opaqueCanvas={canvasMode === "opaque"}
       />
+    </Group>
+  );
+}
+
+function SeriesIndicatorLayer({ model }: { model: LiveChartSeriesModel }) {
+  const { yAxisCfg, seriesOnAxis, series, presentationTime } = model;
+  const seriesList = useMemo(
+    () => ({ onAxis: seriesOnAxis, priced: series, presentationTime }),
+    [seriesOnAxis, series, presentationTime],
+  );
+  return (
+    <Group opacity={model.seriesOpacity}>
+      <Group opacity={model.reveal.lineOpacity}>
+        <IndicatorLayer
+          engine={model.engine}
+          padding={model.effectivePadding}
+          palette={model.palette}
+          font={model.skiaFont}
+          metrics={model.metricsCfg.candle}
+          seriesList={seriesList}
+          ranges={model.indicatorRanges}
+          readouts={model.indicatorReadouts}
+          clip={model.seriesClip}
+          panels={model.panelAreas}
+          setPanel={model.setPanel}
+          axisSide={yAxisCfg ? (yAxisCfg.side ?? "right") : null}
+        >
+          {/* One set of prices for all indicators of the first series. */}
+          <SeriesPrices seriesId={undefined}>{model.children}</SeriesPrices>
+        </IndicatorLayer>
+      </Group>
     </Group>
   );
 }
@@ -1346,6 +1407,9 @@ function SeriesTooltipLayer({
       tooltipBackground={scrubCfg?.tooltipBackground}
       tooltipColor={scrubCfg?.tooltipColor}
       tooltipBorderColor={scrubCfg?.tooltipBorderColor}
+      indicatorRows={
+        model.children ? <IndicatorTooltipRows tooltipLayout={crosshair.tooltipLayout} font={skiaFont} /> : null
+      }
     />
   );
 }
@@ -1391,6 +1455,7 @@ function SeriesCanvas({ model }: { model: LiveChartSeriesModel }) {
     selectionColor,
     dotOuterRadius,
     dotCfg,
+    panelAreas,
   } = model;
   const liveDotExtent = Math.max(
     dotOuterRadius,
@@ -1435,6 +1500,8 @@ function SeriesCanvas({ model }: { model: LiveChartSeriesModel }) {
           opaqueBackgroundRgb={
             canvasMode === "opaque" ? palette.bgRgb : undefined
           }
+          // Panels can have labels in the left gutter, which the fade would erase.
+          clip={panelAreas.length > 0 ? model.seriesClip : undefined}
         />
       ) : null}
       {/* Keep left-gutter labels above the fade, with grid lines behind the series. */}
@@ -1449,7 +1516,7 @@ function SeriesCanvas({ model }: { model: LiveChartSeriesModel }) {
           scrubX={crosshair.scrubX}
           crosshairOpacity={crosshair.crosshairOpacity}
           engine={engine}
-          padding={effectivePadding}
+          padding={model.crosshairPadding}
           palette={palette}
           selectionDot={selectionDot}
           selectionY={crosshair.scrubDotY}
@@ -1475,6 +1542,21 @@ function SeriesCanvas({ model }: { model: LiveChartSeriesModel }) {
           crosshairDimColor={scrubCfg.crosshairDimColor}
           opaqueCanvas={canvasMode === "opaque"}
         />
+      ) : null}
+      {panelAreas.length > 0 ? (
+        <Group opacity={model.seriesOpacity}>
+          <Group opacity={model.reveal.lineOpacity}>
+            <IndicatorLegends
+              areas={panelAreas}
+              readouts={model.indicatorReadouts}
+              scrubTime={crosshair.scrubTime}
+              engine={engine}
+              padding={effectivePadding}
+              palette={palette}
+              font={model.skiaFont}
+            />
+          </Group>
+        </Group>
       ) : null}
       <SeriesValueLabelLayer model={model} />
     </Canvas>

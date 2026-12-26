@@ -5,6 +5,7 @@ import {
   Text as SkiaText,
   type SkFont,
 } from "@shopify/react-native-skia";
+import type { ReactNode } from "react";
 import {
   useDerivedValue,
   type DerivedValue,
@@ -236,6 +237,7 @@ export function PerSeriesTooltipOverlay({
   tooltipBackground,
   tooltipColor,
   tooltipBorderColor,
+  indicatorRows,
 }: {
   layout: TooltipLayoutValue;
   font: SkFont;
@@ -247,6 +249,8 @@ export function PerSeriesTooltipOverlay({
   tooltipBackground?: string;
   tooltipColor?: string;
   tooltipBorderColor?: string;
+  /** Indicator values, drawn in the time pill below the time. */
+  indicatorRows?: ReactNode;
 }) {
   const timeBackground =
     config.timePillBackground ?? tooltipBackground;
@@ -271,6 +275,7 @@ export function PerSeriesTooltipOverlay({
         color={timeColor}
         borderColor={timeBorder}
       />
+      {indicatorRows}
       {Array.from({ length: seriesCount }, (_, index) => (
         <SeriesPill
           key={index}

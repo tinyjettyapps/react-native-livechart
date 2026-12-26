@@ -219,9 +219,9 @@ import { CrosshairOverlay } from "./CrosshairOverlay";
 import { FreeCrosshairOverlay } from "./FreeCrosshairOverlay";
 import { DegenParticlesOverlay } from "./DegenParticlesOverlay";
 import { DotOverlay } from "./DotOverlay";
-import { IndicatorLayer, type IndicatorRanges } from "./Indicator";
+import { ChartPrices, IndicatorLayer, type IndicatorRanges } from "./Indicator";
 import { IndicatorLegends, IndicatorTooltipRows } from "./IndicatorPanel";
-import { indicatorPanelAreas, useIndicatorPanels } from "../hooks/useIndicatorPanels";
+import { useIndicatorPanelLayout, useIndicatorPanels } from "../hooks/useIndicatorPanels";
 import type { IndicatorReadouts } from "../math/indicators";
 import { LeftEdgeFade } from "./LeftEdgeFade";
 import { LoadingOverlay } from "./LoadingOverlay";
@@ -1868,23 +1868,8 @@ function useLiveChartController({
     volumeBandHeight,
     panelInsets,
   });
-  const panelAreas = useMemo(
-    () => indicatorPanelAreas(panels, effectivePadding, panelInsets, volumeBandHeight),
-    [panels, effectivePadding, panelInsets, volumeBandHeight],
-  );
-  // Everything between the price plot and the time axis.
-  const belowPlot = volumeBandHeight + panelInsets.bottom;
-  // With panels, the crosshair and its fade run from the topmost to the time axis.
-  const crosshairPadding = useMemo(
-    () =>
-      panelAreas.length > 0
-        ? {
-            ...effectivePadding,
-            top: effectivePadding.top - panelInsets.top,
-            bottom: effectivePadding.bottom - belowPlot,
-          }
-        : effectivePadding,
-    [panelAreas, effectivePadding, panelInsets, belowPlot],
+  const { panelAreas, belowPlot, crosshairPadding } = useIndicatorPanelLayout(
+    panels, panelInsets, effectivePadding, volumeBandHeight,
   );
 
   const referenceValueAxis = useMemo(() => ({
@@ -3532,11 +3517,7 @@ function ChartMainPlotLayer({
               palette={palette}
               font={skiaFont}
               metrics={metricsCfg.candle}
-              points={lineEngineData}
-              candles={candlesEngine}
-              liveCandle={liveEngine}
-              candleWidth={isCandle ? candleWidth : null}
-              closedHours={closedHours}
+              seriesList={null}
               ranges={indicatorRanges}
               readouts={indicatorReadouts}
               clip={seriesClip}
@@ -3544,7 +3525,15 @@ function ChartMainPlotLayer({
               setPanel={setPanel}
               axisSide={yAxisCfg ? (yAxisCfg.side ?? "right") : null}
             >
-              {children}
+              <ChartPrices
+                points={lineEngineData}
+                candles={candlesEngine}
+                liveCandle={liveEngine}
+                candleWidth={isCandle ? candleWidth : null}
+                closedHours={closedHours}
+              >
+                {children}
+              </ChartPrices>
             </IndicatorLayer>
           </Group>
         </Group>
@@ -4454,7 +4443,6 @@ function ChartCanvas({
               readouts={model.indicatorReadouts}
               scrubTime={model.crosshair.scrubTime}
               lockTime={model.crosshair.lockTime}
-              candleWidth={model.isCandle ? model.candleWidth : null}
               engine={engine}
               padding={effectivePadding}
               palette={palette}

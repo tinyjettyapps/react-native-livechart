@@ -11,6 +11,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import type { ResolvedPerSeriesTooltipConfig } from "../core/resolveConfig";
 import type { MultiEngineState } from "../core/useLiveChartEngine";
 import { lineTipX, type ChartPadding } from "../draw/line";
+import { indicatorReadings, type IndicatorReadouts } from "../math/indicators";
 import type { ScrubPointMulti } from "../types";
 import {
   computePerSeriesTooltipLayout,
@@ -79,6 +80,8 @@ export function useCrosshairSeries(
   axisScaleActive?: SharedValue<boolean>,
   /** Bottom strip reserved for the time-axis drag gesture, in layout points. */
   scrubBottomExclude = 0,
+  /** Values of the chart's indicators. Omitted when it has none. */
+  readouts?: SharedValue<IndicatorReadouts>,
 ): CrosshairState {
   const pointerX = useSharedValue(-1);
   const scrubActive = useSharedValue(false);
@@ -165,10 +168,19 @@ export function useCrosshairSeries(
     const anchorX = !active && tooltip.config.alwaysShow
       ? lineTipX(engine.timestamp.get(), engine.displayWindow.get(), head, canvasWidth, padding)
       : scrubX.get();
+    const time = scrubTime.get();
+    const { formatValue, config } = tooltip;
+    const rows = readouts && active && time >= 0
+      ? indicatorReadings(readouts.get(), time)
+          .filter(({ panel }) => panel === null)
+          .map(({ label, value, color, seriesId }) => ({
+            text: `${label} ${config.formatSeriesValue?.(value, seriesId!) ?? formatValue(value)}`, color,
+          }))
+      : undefined;
     return computePerSeriesTooltipLayout(
       active,
       anchorX,
-      scrubTime.get(),
+      time,
       engine.series.get(),
       engine.displaySeriesValues.get(),
       tooltip.colors,
@@ -178,11 +190,12 @@ export function useCrosshairSeries(
       canvasWidth,
       engine.canvasHeight.get(),
       head,
-      tooltip.formatValue,
+      formatValue,
       tooltip.formatTime,
       tooltip.font,
-      tooltip.config,
+      config,
       engine.isLog,
+      rows,
     );
   });
 
@@ -234,6 +247,7 @@ export function useCrosshairSeries(
           y: dotY,
           primary: r.primary,
           series: r.seriesValues,
+          indicators: readouts && indicatorReadings(readouts.get(), time).map(({ label, value }) => ({ label, value })),
         }),
         markers: markerOptions ? scrubMarkers.get() : undefined,
       };
@@ -259,6 +273,7 @@ export function useCrosshairSeries(
         y: number;
         primary: number;
         series: ScrubPointMulti["seriesValues"];
+        indicators: ScrubPointMulti["indicators"];
       };
       onScrub!({
         time: p.time,
@@ -267,6 +282,7 @@ export function useCrosshairSeries(
         y: p.y,
         seriesValues: p.series,
         ...(markerOptions ? { markers: curr.markers } : {}),
+        ...(p.indicators ? { indicators: p.indicators } : {}),
       });
     },
   );

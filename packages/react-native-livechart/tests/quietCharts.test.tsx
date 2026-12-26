@@ -6,6 +6,7 @@ import { LiveChartSeries } from "../src/components/LiveChartSeries";
 import { Macd, Rsi, Volume } from "../src/components/IndicatorPanel";
 import { BollingerBands, Indicator } from "../src/components/Indicator";
 import type { ChartEngineScroll, MultiEngineState, SingleEngineState } from "../src/core/useLiveChartEngine";
+import type { MultiSeriesEngineConfig } from "../src/core/useLiveChartSeriesEngine";
 import type { CandlePoint, LiveChartPoint, Momentum, SeriesConfig } from "../src/types";
 import { DEFAULT_PADDING } from "../src/draw/line";
 import { useBadge } from "../src/hooks/useBadge";
@@ -30,12 +31,15 @@ jest.mock("../src/core/useLiveChartEngine", () => {
 });
 
 let mockSeriesEngine: MultiEngineState;
+let mockSeriesConfig: MultiSeriesEngineConfig;
 jest.mock("../src/core/useLiveChartSeriesEngine", () => {
   const actual = jest.requireActual("../src/core/useLiveChartSeriesEngine");
   return {
     ...actual,
-    useLiveChartSeriesEngine: (...args: unknown[]) =>
-      (mockSeriesEngine = actual.useLiveChartSeriesEngine(...args)),
+    useLiveChartSeriesEngine: (config: MultiSeriesEngineConfig) => {
+      mockSeriesConfig = config;
+      return (mockSeriesEngine = actual.useLiveChartSeriesEngine(config));
+    },
   };
 });
 
@@ -445,6 +449,85 @@ describe("LiveChartSeries without a frame loop", () => {
     expect(active.size).toBeGreaterThan(0);
     await act(async () => { busyFrames(5); });
     expect(mockSeriesEngine.timestamp.get()).toBeGreaterThan(drawnAt + 5);
+  });
+});
+
+describe("LiveChartSeries with indicators", () => {
+  const twice = (prices: { value: number }[]) => prices.map(({ value }) => value * 2);
+  const withPrice = (series: SharedValue<SeriesConfig[]>, value: number) =>
+    act(async () => {
+      series.modify((all) => {
+        "worklet";
+        const { data } = all[1];
+        data[data.length - 1].value = value;
+        return all;
+      });
+    });
+  const indicators = <><Indicator compute={twice} seriesId="s1" /><BollingerBands /><Volume /><Rsi seriesId="s1" /><Macd /></>;
+
+  it("comes to rest, panels included", async () => {
+    await show(<LiveChartSeries series={makeMutable(lines(600))} timeWindow={DAY} dot={STILL}>{indicators}</LiveChartSeries>);
+    await act(async () => { busyFrames(150); });
+    expect(busyFrames(60)).toBe(0);
+  });
+
+  it("wakes to make room for an indicator, and for its next value, then sleeps again", async () => {
+    const series = makeMutable(lines(1));
+    const chart = (children?: ReactElement) => (
+      <LiveChartSeries series={series} timeWindow={60} dot={STILL} paused autoSleep>{children}</LiveChartSeries>
+    );
+    const view = await show(chart());
+    const settled = async () => {
+      await act(async () => { busyFrames(200); });
+      expect(busyFrames(60)).toBe(0);
+      expect(animationFrames).toHaveLength(0);
+    };
+    await settled();
+    expect(mockSeriesEngine.displayMax.get()).toBeLessThan(110);
+    await view.rerender(chart(indicators));
+    await settled();
+    expect(mockSeriesEngine.displayMax.get()).toBeGreaterThan(200);
+    // The line itself has room for this price. Twice as much does not fit.
+    await withPrice(series, 150);
+    await settled();
+    expect(mockSeriesEngine.displayMax.get()).toBeGreaterThan(300);
+  });
+
+  it("wakes for a new range alone", async () => {
+    await show(<LiveChartSeries series={makeMutable(lines(1))} timeWindow={60} dot={STILL} paused autoSleep>{indicators}</LiveChartSeries>);
+    await act(async () => { busyFrames(200); });
+    expect(animationFrames).toHaveLength(0);
+    await act(async () => { mockSeriesConfig.indicatorRanges!.set({ other: [900] }); });
+    await act(async () => { busyFrames(200); });
+    expect(mockSeriesEngine.displayMax.get()).toBeGreaterThan(900);
+    expect(animationFrames).toHaveLength(0);
+  });
+
+  it("fits a static chart without easing", async () => {
+    const series = makeMutable(lines(1));
+    const chart = (children?: ReactElement) => (
+      <LiveChartSeries series={series} timeWindow={60} static>{children}</LiveChartSeries>
+    );
+    const { container, rerender } = await render(chart());
+    await act(async () => {
+      for (const { props } of container.queryAll(({ props: p }) => p.onLayout !== undefined)) {
+        props.onLayout({ nativeEvent: { layout: { width: 400, height: 300 } } });
+      }
+    });
+    expect(mockSeriesEngine.displayMax.get()).toBeLessThan(110);
+    await rerender(chart(indicators));
+    await act(async () => runMapperPass(5));
+    expect(mockSeriesEngine.displayMax.get()).toBeGreaterThan(200);
+    await withPrice(series, 150);
+    await act(async () => runMapperPass(5));
+    expect(mockSeriesEngine.displayMax.get()).toBeGreaterThan(300);
+    await rerender(chart());
+    await act(async () => runMapperPass(5));
+    expect(mockSeriesEngine.displayMax.get()).toBeLessThan(170);
+    expect(active.size).toBe(0);
+    // Axis labels finish their fades.
+    await act(async () => { busyFrames(60); });
+    expect(busyFrames(60)).toBe(0);
   });
 });
 

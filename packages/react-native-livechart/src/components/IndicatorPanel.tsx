@@ -11,6 +11,7 @@ import { usePathBuilder } from "../hooks/usePathBuilder";
 import { measureFontTextWidth } from "../lib/measureFontTextWidth";
 import {
   formatIndicatorValue,
+  indicatorName,
   indicatorPointAt,
   macdHistogram,
   macdLine,
@@ -31,7 +32,9 @@ import { ColoredTexts, type ColoredText } from "./ColoredTexts";
 import {
   Indicator,
   IndicatorScaleContext,
+  SeriesPrices,
   useIndicatorChart,
+  useIndicatorSource,
   useIndicatorValues,
   type IndicatorRanges,
 } from "./Indicator";
@@ -81,8 +84,9 @@ function PanelContent({
   min,
   max,
   guides = NO_GUIDES,
+  seriesId,
   children,
-}: Pick<IndicatorPanelProps, "min" | "max" | "guides" | "children"> & { area: IndicatorPanelArea }) {
+}: Pick<IndicatorPanelProps, "min" | "max" | "guides" | "seriesId" | "children"> & { area: IndicatorPanelArea }) {
   const { engine, palette, font, left, right, axisSide } = useIndicatorChart();
   const { canvasWidth, canvasHeight } = engine;
   const ranges = useSharedValue<IndicatorRanges>({});
@@ -157,7 +161,7 @@ function PanelContent({
           <ColoredTexts texts={guideLabels} font={font} />
         </>
       ) : null}
-      {children}
+      <SeriesPrices seriesId={seriesId}>{children}</SeriesPrices>
     </IndicatorScaleContext.Provider>
   );
 }
@@ -182,7 +186,6 @@ export function IndicatorLegends({
   readouts,
   scrubTime,
   lockTime,
-  candleWidth,
   engine,
   padding,
   palette,
@@ -192,8 +195,7 @@ export function IndicatorLegends({
   readouts: SharedValue<IndicatorReadouts>;
   scrubTime: SharedValue<number>;
   /** Time of a placed order ticket, or -1. */
-  lockTime: SharedValue<number>;
-  candleWidth: number | null;
+  lockTime?: SharedValue<number>;
   engine: ChartEngineLayout;
   padding: ChartPadding;
   palette: LiveChartPalette;
@@ -204,19 +206,24 @@ export function IndicatorLegends({
   const { gridLabel } = palette;
   const texts = useDerivedValue<ColoredText[]>(() => {
     const height = canvasHeight.get();
-    const time = lockTime.get() >= 0 ? lockTime.get() : scrubTime.get();
+    const locked = lockTime?.get() ?? -1;
+    const time = locked >= 0 ? locked : scrubTime.get();
     const all = Object.values(readouts.get());
     const { ascent } = font.getMetrics();
     const result: ColoredText[] = [];
-    for (const area of areas) {
+    const titles = areas.map(({ id, label }) => ({
+      label, series: all.find(({ panel }) => panel === id)?.series ?? null,
+    }));
+    for (let i = 0; i < areas.length; i++) {
+      const area = areas[i];
       const y = indicatorPanelPadding(area, left, right, height).top + INNER_GAP - ascent;
       let x = left + INNER_GAP;
       const add = (text: string, color: string) => {
         result.push({ text, color, x, y });
         x += measureFontTextWidth(font, text) + LEGEND_GAP;
       };
-      if (area.label) add(area.label, gridLabel);
-      for (const { panel, points, colors } of all) {
+      if (area.label) add(indicatorName(titles[i], titles), gridLabel);
+      for (const { panel, points, colors, candleWidth } of all) {
         if (panel !== area.id) continue;
         const point =
           time >= 0 ? indicatorPointAt(points, time, candleWidth) : points[points.length - 1];
@@ -224,7 +231,7 @@ export function IndicatorLegends({
       }
     }
     return result;
-  }, [areas, readouts, scrubTime, lockTime, candleWidth, canvasHeight, left, right, gridLabel, font]);
+  }, [areas, readouts, scrubTime, lockTime, canvasHeight, left, right, gridLabel, font]);
   return <ColoredTexts texts={texts} font={font} />;
 }
 
@@ -241,15 +248,24 @@ export function IndicatorTooltipRows({
 }
 
 /** Bars from zero, one per price. Place it inside an `IndicatorPanel`. */
-export function IndicatorBars({
+export function IndicatorBars({ seriesId, ...bars }: IndicatorBarsProps) {
+  return (
+    <SeriesPrices seriesId={seriesId}>
+      <PanelBars {...bars} />
+    </SeriesPrices>
+  );
+}
+
+function PanelBars({
   compute,
   label = "",
   opacity = 1,
   colorBy = "value",
   upColor,
   downColor,
-}: IndicatorBarsProps) {
-  const { engine, palette, metrics, candleWidth } = useIndicatorChart();
+}: Omit<IndicatorBarsProps, "seriesId">) {
+  const { engine, palette, metrics } = useIndicatorChart();
+  const { slots } = useIndicatorSource();
   const { bounds, padding, clip } = useContext(IndicatorScaleContext)!;
   if (!bounds) throw new Error("IndicatorBars must be placed inside an IndicatorPanel.");
   const { timestamp, displayWindow, canvasWidth, canvasHeight } = engine;
@@ -263,6 +279,7 @@ export function IndicatorBars({
   const { bodyWidthRatio, minGapPx, maxBodyPx } = metrics;
   const paths = useDerivedValue(() => {
     const all = points.get();
+    const { candleWidth } = slots.get();
     const box = padding.get();
     const height = canvasHeight.get();
     const window = displayWindow.get();
