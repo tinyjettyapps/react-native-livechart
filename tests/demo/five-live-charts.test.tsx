@@ -125,3 +125,24 @@ it("publishes frame statistics about once a second and clears them on reset", as
   await screen.unmount();
   await expectNoLoops();
 });
+
+it("links the charts until told not to", async () => {
+  const screen = await render(<FiveLiveChartsScreen />);
+  const charts = () => screen.getAllByTestId("chart").map((c) => c.props);
+  const shared = () =>
+    charts().map((c) => [c.viewport?.end, c.viewport?.window, c.yRangeScale, c.scrub.sharedTime]);
+  for (const values of shared()) {
+    expect(values).not.toContain(undefined);
+    values.forEach((value, i) => expect(value).toBe(shared()[0][i]));
+  }
+  // One time axis and one reset button serve all of them.
+  expect(charts().map((c) => c.xAxis)).toEqual([false, false, false, false, true]);
+  expect(charts().filter((c) => c.resetButton)).toHaveLength(1);
+  // There is history to scroll into.
+  expect(charts()[0].data.get().length).toBeGreaterThan(2 * charts()[0].timeWindow);
+
+  await fireEvent.press(screen.getByText("Linked"));
+  expect(shared().flat().every((value) => value === undefined)).toBe(true);
+  expect(charts().every((c) => c.xAxis && c.resetButton && c.zoom && c.timeScroll)).toBe(true);
+  await screen.unmount();
+});

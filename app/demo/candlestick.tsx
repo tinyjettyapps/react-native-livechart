@@ -179,6 +179,9 @@ export default function CandlestickScreen() {
               : false
           }
           scrub={{ tooltip: true, snapToCandles }}
+          timeScroll
+          zoom
+          resetButton
           referenceLines={referenceLines}
         />
       }

@@ -58,6 +58,9 @@ it("runs five charts, reports every minute, and can run again", async () => {
   expect(screen.getAllByTestId("average")).toHaveLength(5);
   expect(screen.getAllByTestId("rsi")).toHaveLength(1);
   expect(screen.getAllByTestId("line")).toHaveLength(1);
+  // What is done to one is done to all.
+  expect(new Set(charts().map((c) => c.props.viewport)).size).toBe(1);
+  expect(new Set(charts().map((c) => c.props.scrub.sharedTime)).size).toBe(1);
 
   await fireEvent.press(screen.getByText("Start the 5-minute test"));
   await frames(3.1);

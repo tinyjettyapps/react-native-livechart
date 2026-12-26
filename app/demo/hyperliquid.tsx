@@ -173,6 +173,7 @@ export default function HyperliquidScreen() {
               priceScale={isPercent ? "percentage" : "linear"}
               line={{ curve: "linear" }}
               timeScroll
+              zoom
               scrub={{ freeCrosshair: !isLive }}
               yAxis={{ scaleGesture: true }}
               resetButton

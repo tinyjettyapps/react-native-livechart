@@ -18,6 +18,7 @@ import {
   type PerformanceTest,
 } from "../../demo-lib/performanceTest";
 import { APP_THEME, colors } from "../../demo-lib/theme";
+import { useChartLink, type ChartLink } from "../../demo-lib/useChartLink";
 import { useSimulatedChartData } from "../../sim/useSimulatedChartData";
 
 const CANDLE_SECONDS = 5;
@@ -35,7 +36,17 @@ const ASSETS = [
 type Asset = (typeof ASSETS)[number];
 
 /** The first chart carries everything; the rest a moving average. */
-function CheckChart({ asset, isBusiest, paused }: { asset: Asset; isBusiest: boolean; paused: boolean }) {
+function CheckChart({
+  asset,
+  isBusiest,
+  paused,
+  link,
+}: {
+  asset: Asset;
+  isBusiest: boolean;
+  paused: boolean;
+  link: ChartLink;
+}) {
   const { data, value, candles, liveCandle } = useSimulatedChartData({
     tradeStream: false,
     candleAggregation: asset.mode === "candle",
@@ -71,8 +82,13 @@ function CheckChart({ asset, isBusiest, paused }: { asset: Asset; isBusiest: boo
         accentColor={asset.accent}
         paused={paused}
         autoSleep
-        scrub
         timeScroll
+        zoom
+        yAxis={{ scaleGesture: true }}
+        viewport={link.viewport}
+        yRangeScale={link.yRangeScale}
+        scrub={{ sharedTime: link.scrubTime }}
+        resetButton={isBusiest}
       >
         <MovingAverage period={20} type="exponential" color="#14b8a6" />
         {isBusiest ? <Rsi height={40} resizable /> : null}
@@ -197,6 +213,7 @@ function Report({ result }: { result: TestResult }) {
 export default function PerformanceCheckScreen() {
   const [isRunning, setIsRunning] = useState(false);
   const [paused, setPaused] = useState(false);
+  const link = useChartLink();
   const [result, setResult] = useState<TestResult | null>(null);
   const [end] = useState(() => (next: TestResult | null) => {
     setResult(next);
@@ -212,7 +229,7 @@ export default function PerformanceCheckScreen() {
           <Report result={result} />
         ) : (
           ASSETS.map((asset, i) => (
-            <CheckChart key={asset.symbol} asset={asset} isBusiest={i === 0} paused={paused} />
+            <CheckChart key={asset.symbol} asset={asset} isBusiest={i === 0} paused={paused} link={link} />
           ))
         )
       }

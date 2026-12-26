@@ -73,6 +73,9 @@ export default function PriceAlertsScreen() {
             data={data}
             value={value}
             timeWindow={60}
+            timeScroll
+            zoom
+            resetButton
             theme={APP_THEME}
             accentColor={ACCENT}
             referenceLines={referenceLines}
