@@ -68,6 +68,7 @@ import {
 import { useScrubMarkers, type ScrubMarkerOptions } from "./useScrubMarkers";
 
 import { useLatestCallback } from "./useLatestCallback";
+import { toRealTime, type ClosedHours } from "../math/closedHours";
 
 const ACTION_HIT_SLOP = 6;
 const RETICLE_HIT = 14;
@@ -129,6 +130,10 @@ export interface CrosshairChartOpts {
   indicators?: SharedValue<IndicatorReadouts>;
   /** Space (px) between the price plot and the time axis: volume bars and panels. */
   belowPlot?: number;
+  /** `scrub.sharedTime`. {@link SharedScrub} copies it to and from this crosshair. */
+  sharedTime?: SharedValue<number | null>;
+  /** Hours the chart leaves out. Only `sharedTime` needs them, to hold real time. */
+  closedHours?: ClosedHours | null;
 }
 
 /** Stable empty gap list so the crosshair worklets that capture it aren't
@@ -165,6 +170,8 @@ function resolveCrosshairSettings(
     bridgeUnknown: chartOpts?.bridgeUnknown ?? false,
     readoutsSV: chartOpts?.indicators,
     belowPlot: chartOpts?.belowPlot ?? 0,
+    sharedTime: chartOpts?.sharedTime,
+    closedHours: chartOpts?.closedHours ?? null,
   };
 }
 
@@ -252,7 +259,9 @@ export function useCrosshair(
   /** Set while a finger is on a panel's edge, which it may be about to drag. */
   panelGrabbed?: SharedValue<string | null>,
 ): CrosshairState & {
+  scrubGestureActive: SharedValue<boolean>;
   latchedTime: SharedValue<number>;
+  publishedTime: SharedValue<number | null>;
   lockTime: SharedValue<number>;
   scrubIndicators: SharedValue<ScrubIndicator[]>;
   hitTestActionBadge: (x: number, y: number) => boolean;
@@ -270,6 +279,8 @@ export function useCrosshair(
   // -1 when nothing is held. Time, not pixels — the held reading belongs to its
   // candle, which keeps moving left as the chart scrolls.
   const latchedTime = useSharedValue(-1);
+  // `scrub.sharedTime`: what this chart last wrote to it.
+  const publishedTime = useSharedValue<number | null>(null);
   // Relative tracking: the crosshair's X before candle snapping (snapping it
   // would swallow small steps) and where the finger was at the last event.
   const trackedX = useSharedValue(-1);
@@ -329,6 +340,8 @@ export function useCrosshair(
     bridgeUnknown,
     readoutsSV,
     belowPlot,
+    sharedTime,
+    closedHours,
   } = resolveCrosshairSettings(
     chartOpts,
     scrubAction,
@@ -339,16 +352,24 @@ export function useCrosshair(
   // Keep the pointer separate so a held scrub follows new data and viewport changes.
   const clampsToLatestPoint =
     shouldClampToLatestPoint && !isCandleMode && !hasScrubAction;
-  // The pointer alone decides X unless it is latched to a time or clamped to the
+  // Whether the crosshair can be up without a finger on this chart.
+  const canHold = latch || sharedTime !== undefined;
+  // The pointer alone decides X unless it is held at a time or clamped to the
   // newest point.
   const { data, canvasWidth, displayWindow, timestamp } = engineWhen(
-    latch || clampsToLatestPoint,
+    canHold || clampsToLatestPoint,
     engine,
   );
   const scrubX = useDerivedValue(() => {
-    if (latch && !scrubGestureActive.get()) {
-      const held = latchedTime.get();
+    if (canHold && !scrubGestureActive.get()) {
+      let held = latchedTime.get();
       if (held < 0) return -1;
+      if (clampsToLatestPoint) {
+        // Another chart's time can be a moment past this one's newest point.
+        const points = data.get();
+        if (points.length === 0) return -1;
+        held = Math.min(held, points[points.length - 1].time);
+      }
       const windowSecs = displayWindow.get();
       const chartWidth =
         canvasWidth.get() - padding.left - padding.right;
@@ -380,7 +401,7 @@ export function useCrosshair(
   const scrubActive = useDerivedValue(() => {
     // A latched crosshair is active without a finger, and only while its held
     // time is on screen.
-    if (!scrubGestureActive.get()) return latch && scrubX.get() >= 0;
+    if (!scrubGestureActive.get()) return canHold && scrubX.get() >= 0;
     return (
       !shouldClampToLatestPoint ||
       isCandleMode ||
@@ -742,6 +763,9 @@ export function useCrosshair(
   });
 
   const hasOnScrub = onScrub != null;
+  // A shared scrub also ends on charts that had no gesture, so it is reported from
+  // the crosshair leaving the screen, not from the finger lifting.
+  const gestureEndsScrub = hasOnScrub && sharedTime === undefined;
   const hasOnGestureStart = onGestureStart != null;
   const hasOnGestureEnd = onGestureEnd != null;
   const reportEngine = engineWhen(hasOnScrub, engine);
@@ -750,7 +774,7 @@ export function useCrosshair(
     () => {
       "worklet";
       if (!hasOnScrub) return "__idle__";
-      if (!scrubGestureActive.get() && !(latch && latchedTime.get() >= 0))
+      if (!scrubGestureActive.get() && !(canHold && latchedTime.get() >= 0))
         return "__inactive__";
       if (!scrubActive.get()) return "__unavailable__";
       const time = scrubTime.get();
@@ -789,7 +813,7 @@ export function useCrosshair(
       if (typeof curr === "string") {
         // Clear unavailable buffered selections and opt-in gap readouts once.
         if (
-          (curr === "__unavailable__" || (markerOptions && curr === "__pending__")) &&
+          (curr === "__unavailable__" || sharedTime || (markerOptions && curr === "__pending__")) &&
           prev && typeof prev === "object"
         ) {
           scheduleOnRN(handleScrubEnd);
@@ -943,6 +967,33 @@ export function useCrosshair(
       return x;
     };
 
+    // `scrub.sharedTime`: hand the finger's time to the other charts now. Waiting for
+    // this chart's crosshair to work it out would leave them frames behind.
+    /* istanbul ignore next -- worklet, called only from UI-thread gesture handlers */
+    const shareTime = () => {
+      "worklet";
+      if (!sharedTime || !scrubGestureActive.get()) return;
+      let x = scrubPointerX.get();
+      if (clampsToLatestPoint) {
+        const latestX = computeLatestPointX(
+          dataSV.get(),
+          padding,
+          canvasWidthSV.get(),
+          timestampSV.get(),
+          displayWindowSV.get(),
+        );
+        if (latestX < 0) return;
+        x = Math.min(x, latestX);
+      }
+      const time = computeScrubTime(
+        true, x, padding, canvasWidthSV.get(), timestampSV.get(), displayWindowSV.get(),
+      );
+      if (time < 0) return;
+      const shared = toRealTime(closedHours, time);
+      publishedTime.set(shared);
+      sharedTime.set(shared);
+    };
+
     let gesture = Gesture.Pan()
       .maxPointers(1)
       .shouldCancelWhenOutside(false)
@@ -1071,6 +1122,7 @@ export function useCrosshair(
             scrubGestureActive,
             gestureStarted,
           );
+          shareTime();
           if (hasOnGestureStart) scheduleOnRN(handleGestureStart);
         },
       )
@@ -1122,6 +1174,7 @@ export function useCrosshair(
             scrubPointerX,
             scrubGestureActive,
           );
+          shareTime();
         },
       )
       .onFinalize(
@@ -1166,7 +1219,7 @@ export function useCrosshair(
           scrubPointerY.set(-1);
           if (scrubGestureActive.get()) {
             scrubGestureActive.set(false);
-            if (hasOnScrub) scheduleOnRN(handleScrubEnd);
+            if (gestureEndsScrub) scheduleOnRN(handleScrubEnd);
           }
           if (gestureStarted.get()) {
             gestureStarted.set(false);
@@ -1277,9 +1330,10 @@ export function useCrosshair(
       "worklet";
       if (!enabled || !success || latchedTime.get() < 0) return;
       latchedTime.set(-1);
+      sharedTime?.set(null);
       scrubPointerX.set(-1);
       scrubPointerY.set(-1);
-      if (hasOnScrub) scheduleOnRN(handleScrubEnd);
+      if (gestureEndsScrub) scheduleOnRN(handleScrubEnd);
     };
 
     let tapGesture = (() => {
@@ -1309,6 +1363,7 @@ export function useCrosshair(
     canvasHeightSV,
     canvasWidthSV,
     chartGaps,
+    closedHours,
     clampPlainScrubToPlot,
     clampsToLatestPoint,
     dataSV,
@@ -1325,6 +1380,7 @@ export function useCrosshair(
     drawingGrab,
     enabled,
     fingerDown,
+    gestureEndsScrub,
     gestureStarted,
     handleGestureEnd,
     handleGestureStart,
@@ -1333,7 +1389,6 @@ export function useCrosshair(
     hasFreeCrosshair,
     hasOnGestureEnd,
     hasOnGestureStart,
-    hasOnScrub,
     hasOnScrubAction,
     hasScrubAction,
     hitTestActionBadge,
@@ -1355,6 +1410,7 @@ export function useCrosshair(
     padding,
     panActivated,
     panelGrabbed,
+    publishedTime,
     relativeTracking,
     scrollActiveSV,
     scrubGestureActive,
@@ -1362,6 +1418,7 @@ export function useCrosshair(
     scrubPointerX,
     scrubPointerY,
     scrubX,
+    sharedTime,
     snapToCandles,
     timestampSV,
     trackedX,
@@ -1375,14 +1432,14 @@ export function useCrosshair(
     latchedTime.set(-1);
     scrubPointerX.set(-1);
     scrubPointerY.set(-1);
-    if (hasOnScrub) scheduleOnRN(handleScrubEnd);
-  }, [handleScrubEnd, hasOnScrub, latchedTime, scrubPointerX, scrubPointerY]);
-  const canLatch = enabled && latch;
-  const couldLatch = useRef(canLatch);
+    if (gestureEndsScrub) scheduleOnRN(handleScrubEnd);
+  }, [handleScrubEnd, gestureEndsScrub, latchedTime, scrubPointerX, scrubPointerY]);
+  const isHolding = enabled && canHold;
+  const wasHolding = useRef(isHolding);
   useEffect(() => {
-    if (couldLatch.current && !canLatch) scheduleOnUI(releaseLatch);
-    couldLatch.current = canLatch;
-  }, [canLatch, releaseLatch]);
+    if (wasHolding.current && !isHolding) scheduleOnUI(releaseLatch);
+    wasHolding.current = isHolding;
+  }, [isHolding, releaseLatch]);
 
   return {
     scrubMarkers,
@@ -1390,6 +1447,7 @@ export function useCrosshair(
     scrubActive,
     scrubGestureActive,
     latchedTime,
+    publishedTime,
     scrubTime,
     scrubValue,
     scrubCandle,

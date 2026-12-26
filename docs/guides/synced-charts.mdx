@@ -85,6 +85,53 @@ controls its scroll-back visibility and pulse. `badge.followViewEdge` pins
 indicators to the edge only when the latest recorded point leaves the visible
 time window. Candle indicators keep using candle prices.
 
+## Link charts that keep the same time
+
+When the charts share a clock and the same `timeWindow`, give all of them the **same**
+values. Whichever one is touched, all of them move, in the same frame:
+
+```tsx
+import { useMemo } from "react";
+import { LiveChart } from "react-native-livechart";
+import { useSharedValue } from "react-native-reanimated";
+
+function LinkedCharts({ assets }) {
+  const end = useSharedValue<number | null>(null);
+  const window = useSharedValue<number | null>(null);
+  const yRangeScale = useSharedValue(1);
+  const scrubTime = useSharedValue<number | null>(null);
+  const viewport = useMemo(() => ({ end, window }), [end, window]);
+
+  return assets.map(({ id, data, value }) => (
+    <LiveChart
+      key={id}
+      data={data}
+      value={value}
+      timeWindow={300}
+      timeScroll
+      zoom
+      yAxis={{ scaleGesture: true }}
+      insets={{ right: 90 }}
+      viewport={viewport} // scrolling and pinching
+      yRangeScale={yRangeScale} // stretching the price axis
+      scrub={{ sharedTime: scrubTime }} // the crosshair
+    />
+  ));
+}
+```
+
+- Leave `range` out: it holds prices, and each chart has its own. `yRangeScale` is a
+  factor, so it means the same to every chart. Leave `priceScroll` off for the same reason.
+- Pass one `insets.right`. Automatic gutters differ with the length of the prices, and then
+  one time is not at one place on every chart.
+- A reset button on any chart resets all of them.
+- [`scrub.sharedTime`](/guides/scrubbing#one-crosshair-on-several-charts-sharedtime) works
+  on its own too.
+
+The example app's **Five live charts** screen does this, with a switch to unlink them.
+
+If the charts differ in window or clock, or one should lead, copy the range instead:
+
 ## Copy the leader's drawn range
 
 The app decides which pane leads. Keep **separate pairs** for leader and followers

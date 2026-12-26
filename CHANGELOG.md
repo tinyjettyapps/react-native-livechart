@@ -41,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on its own keeps measuring from the first point or `SeriesConfig.base`.
 - `LiveChartSeries` accepts `autoSleep`, `static` and `isFrameLoopActive`, as `LiveChart`
   does. A paused, parked, still or off-screen chart can now stop drawing entirely.
+- `scrub={{ sharedTime }}` puts one crosshair on several charts. Charts given the same shared
+  value show the same time in the same frame, each with its own price and its own `onScrub`.
+  With a shared `viewport` and `yRangeScale`, whatever is done to one chart happens to all.
+  Experimental, and `LiveChart` only.
 
 ### Changed
 
@@ -58,6 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A pinch works when one of its fingers lands on the price axis first, on charts with
+  `yAxis={{ scaleGesture: true }}`. The axis used to take the whole touch at once. It now
+  takes it when the finger has moved 4 px.
 - Adding the first draggable line, or the first line on a chart with
   `onReferenceLinePress`, replaced all of the chart's gestures, and a finger on the chart
   was lost. A chart with `referenceLines`, even empty, now has them from the start.

@@ -1555,6 +1555,19 @@ export interface ScrubConfig {
    */
   latch?: boolean;
   /**
+   * The time under the crosshair (unix seconds, `null` for none), shared by charts
+   * given the same value: scrubbing one shows the crosshair at that time on all of
+   * them, on the UI thread. Each reads its own prices there and calls its own
+   * `onScrub`; only the touched chart calls `onGestureStart` and `onGestureEnd`. A
+   * chart hides its crosshair while the time is outside its visible window. The app
+   * can write it too. With {@link latch} the crosshair stays up on every chart until
+   * one of them is tapped. Single-series `LiveChart` only; ignored with
+   * `scrubAction`.
+   *
+   * @experimental
+   */
+  sharedTime?: SharedValue<number | null>;
+  /**
    * How a drag moves the crosshair. `"absolute"` keeps it under the finger.
    * `"relative"` shows it where the scrub activates, then moves it by the
    * finger's delta, so it can be read without the finger on top of it. With

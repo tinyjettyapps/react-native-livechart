@@ -763,6 +763,11 @@ interface ScrubConfig {
   // sends null on the dismissing tap. Pair with panGestureDelay so a tap only dismisses.
   // Single-series LiveChart only; ignored alongside scrubAction. Default false.
   latch?: boolean;
+  // The time under the crosshair (unix seconds, null = none), shared by charts given the
+  // same value: scrubbing one shows it on all, each with its own price and its own onScrub.
+  // The app can write it too. Experimental. Single-series LiveChart only; ignored alongside
+  // scrubAction.
+  sharedTime?: SharedValue<number | null>;
   // "absolute" keeps the crosshair under the finger. "relative" shows it where the scrub
   // activates, then moves it by the finger's delta; with latch, a new drag moves the held
   // crosshair instead of jumping it to the finger. A relative crosshair stays in the plot

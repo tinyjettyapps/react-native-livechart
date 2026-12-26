@@ -99,6 +99,33 @@ the scrub ended and clear it with a tap:
 
 The example app's **Scrubbing** screen includes a **Latch (tap to clear)** switch.
 
+## One crosshair on several charts (`sharedTime`)
+
+Give charts the same shared value, and scrubbing one shows the crosshair at that time on all of
+them, in the same frame:
+
+```tsx
+const scrubTime = useSharedValue<number | null>(null);
+
+<LiveChart data={btc} value={btcPrice} scrub={{ sharedTime: scrubTime }} />
+<LiveChart data={eth} value={ethPrice} scrub={{ sharedTime: scrubTime }} />
+```
+
+- It holds unix seconds, or `null` while nothing is scrubbed. Your app can read it, and write it
+  to place the crosshair itself.
+- Every chart reads its own price at that time, shows its own tooltip and calls its own
+  `onScrub`. Only the touched chart calls `onGestureStart` and `onGestureEnd`.
+- A chart hides its crosshair while the time is outside its window. Other charts can still be
+  scrolled.
+- With fingers on two charts, the rest follow the one that moved last.
+- With `latch` the crosshair stays up on all of them until any one is tapped.
+- With `freeCrosshair` the horizontal guide is only drawn on the touched chart.
+- Each chart recalculates its own crosshair, so scrubbing five linked charts costs as much as
+  five scrubbed charts. While nothing is scrubbed it costs next to nothing.
+- Experimental. Single-series `LiveChart` only. Ignored on a chart with `scrubAction`.
+
+To scroll and zoom them together as well, see [Synced charts](/guides/synced-charts).
+
 ## Move the crosshair without covering it (`tracking`)
 
 The crosshair normally sits under your finger, which covers the very point you are reading.

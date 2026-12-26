@@ -236,6 +236,7 @@ import { ReferenceLineGroupOverlay } from "./ReferenceLineGroupOverlay";
 import { ReferenceLineOverlay } from "./ReferenceLineOverlay";
 import { ResetButtonOverlay } from "./ResetButtonOverlay";
 import { ScrubActionOverlay } from "./ScrubActionOverlay";
+import { SharedScrub } from "./SharedScrub";
 import { SegmentDividerOverlay } from "./SegmentDividerOverlay";
 import { SegmentLineGradient } from "./SegmentLineGradient";
 import { TradeStreamOverlay } from "./TradeStreamOverlay";
@@ -1245,6 +1246,7 @@ function resolveCrosshairControllerSettings({
     // Scrub-action's own reticle owns the tap, so the two latches can't share
     // a chart. Scrub-action wins where both are asked for.
     latch: (scrubCfg?.latch ?? false) && scrubActionCfg === null,
+    sharedTime: scrubActionCfg === null ? scrubCfg?.sharedTime : undefined,
     relativeTracking:
       scrubCfg?.tracking === "relative" && scrubActionCfg === null,
   };
@@ -2349,6 +2351,8 @@ function useLiveChartController({
       ...crosshairChartOpts,
       indicators: children ? indicatorReadouts : undefined,
       belowPlot,
+      sharedTime: crosshairSettings.sharedTime,
+      closedHours,
     },
     scrubHoldMs,
     onGestureStart,
@@ -2469,17 +2473,18 @@ function useLiveChartController({
 
   const { returnFrom, timestamp } = engine;
   const { latchedTime } = crosshair;
+  const isScrubShared = crosshairSettings.sharedTime !== undefined;
   const appViewport = viewportCfg !== null;
   const heldTimes = useMemo(
     () => [
       timestamp,
       liveEdge,
       returnFrom,
-      latchedTime,
-      // The app's own end is converted afresh.
+      // What the app or other charts hold in real time is converted afresh.
+      ...(isScrubShared ? [] : [latchedTime]),
       ...(appViewport ? [] : [viewEnd]),
     ],
-    [timestamp, liveEdge, returnFrom, latchedTime, appViewport, viewEnd],
+    [timestamp, liveEdge, returnFrom, latchedTime, isScrubShared, appViewport, viewEnd],
   );
   useKeepRealTimes(closedHours, heldTimes);
 
@@ -2658,6 +2663,8 @@ function useLiveChartController({
     xAxisCfg,
     badgeCfg,
     scrubCfg,
+    sharedScrubTime: crosshairSettings.sharedTime,
+    scrubLatches: crosshairSettings.latch,
     scrubActionCfg,
     gradientCfg,
     areaDotsCfg,
@@ -4621,6 +4628,18 @@ function ChartNativeOverlays({ model }: { model: LiveChartModel }) {
       ) : null}
       {hasAnnotations ? <ChartCustomAnnotations model={model} /> : null}
       {allRefLines.some((line) => line.onCross) ? <PriceCross model={model} /> : null}
+      {model.sharedScrubTime ? (
+        <SharedScrub
+          sharedTime={model.sharedScrubTime}
+          closedHours={model.closedHours}
+          latch={model.scrubLatches}
+          scrubTime={crosshair.scrubTime}
+          scrubGestureActive={crosshair.scrubGestureActive}
+          latchedTime={crosshair.latchedTime}
+          publishedTime={crosshair.publishedTime}
+          freeY={crosshair.freeY}
+        />
+      ) : null}
       {scrubCfg && renderTooltip ? (
         <CustomTooltipOverlay
           renderTooltip={renderTooltip}
