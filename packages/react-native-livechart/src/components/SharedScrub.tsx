@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import {
+  startMapper,
+  stopMapper,
   useAnimatedReaction,
-  useSharedValue,
   type SharedValue,
 } from "react-native-reanimated";
 import { scheduleOnUI } from "react-native-worklets";
@@ -52,34 +53,43 @@ export function SharedScrub({
   /** While `false` the chart is not drawing, so it stops following. */
   frameGate?: SharedValue<boolean>;
 }) {
+  // Says what it writes, which a reaction can't: the crosshair then moves after it, in
+  // the same frame as the chart under the finger.
+  useEffect(() => {
+    const mapperId = startMapper(
+      () => {
+        "worklet";
+        if (scrubGestureActive.get() || frameGate?.get() === false) return;
+        if (!(latch && latchedTime.get() >= 0)) releaseSharedTime(sharedTime, publishedTime);
+        const followed = sharedTime.get();
+        latchedTime.set(followed === null ? -1 : toChartTime(closedHours, followed));
+        if (followed !== publishedTime.get()) freeY?.set(-1);
+      },
+      [scrubGestureActive, sharedTime, frameGate],
+      (freeY ? [latchedTime, freeY] : [latchedTime]) as SharedValue[],
+    );
+    return () => stopMapper(mapperId);
+  }, [closedHours, frameGate, freeY, latch, latchedTime, publishedTime, scrubGestureActive, sharedTime]);
+
   useAnimatedReaction(
     () => ({
       isTouched: scrubGestureActive.get(),
       time: scrubTime.get(),
       shared: sharedTime.get(),
-      isHeld: frameGate?.get() === false,
     }),
-    ({ isTouched, time, shared, isHeld }, previous) => {
-      if (isTouched) {
-        // The crosshair's time trails the finger's, so only a change says anything.
-        const isNew = time !== previous?.time;
-        if (time < 0) {
-          if (isNew) releaseSharedTime(sharedTime, publishedTime);
-        } else if (isNew || shared === null) {
-          // With fingers on two charts the last one to move wins. Answering the
-          // other chart's time with our own would never settle, but a time cleared
-          // by the other finger lifting is ours to fill in again.
-          const own = toRealTime(closedHours, time);
-          publishedTime.set(own);
-          sharedTime.set(own);
-        }
-        return;
+    ({ isTouched, time, shared }, previous) => {
+      if (!isTouched) return;
+      const isNew = time !== previous?.time;
+      if (time < 0) {
+        if (isNew) releaseSharedTime(sharedTime, publishedTime);
+      } else if (isNew || shared === null) {
+        // With fingers on two charts the last one to move wins. Answering the
+        // other chart's time with our own would never settle, but a time cleared
+        // by the other finger lifting is ours to fill in again.
+        const own = toRealTime(closedHours, time);
+        publishedTime.set(own);
+        sharedTime.set(own);
       }
-      if (isHeld) return;
-      if (!(latch && latchedTime.get() >= 0)) releaseSharedTime(sharedTime, publishedTime);
-      const followed = sharedTime.get();
-      latchedTime.set(followed === null ? -1 : toChartTime(closedHours, followed));
-      if (followed !== publishedTime.get()) freeY?.set(-1);
     },
   );
 

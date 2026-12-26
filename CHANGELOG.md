@@ -64,7 +64,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scrub={{ formatTime }}` on both charts formats the time under the crosshair on its own, so
   it can read `7 Dec 2026 23:45` while the axis labels stay short. The tooltip,
   `renderTooltip`, the free crosshair, the `scrubAction` time badge and the multi-series
-  tooltip all use it.
+  tooltip all use it. Where a from–to range doesn't fit in the plot, the multi-series tooltip
+  shows its start.
 
 ### Changed
 
@@ -75,6 +76,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `isFrameLoopActive` set to `false` now stops the drawing too. New prices, and scrolling or
   scrubbing a linked chart, used to redraw a stopped chart. After a stop of a second or more the
   chart goes straight to the current price instead of easing to it.
+- Moving a finger over a chart works out only the crosshair and its label: about a quarter of
+  the calculations over candles, a third with linked candle charts, and half over a line.
 - Price lines and a fixed `threshold` are recalculated when the price range or the chart's size
   changes, not on every frame. A chart with two price lines does about a third of the work.
 - The live dot pulses when a price arrives instead of repeating, so a chart waiting for
@@ -94,6 +97,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `LiveChartSeries` with `scrub.seriesTooltip`, with `autoSleep`, or scrubbed with indicators
   inside no longer crashes on phones. `npm run check:worklets` finds this kind of crash, which
   Jest and browsers don't show.
+- The scrub tooltip of `LiveChart`, and the badges of `scrubAction`, move in the same frame as
+  the crosshair line. They were a frame behind it.
 - A scrub tooltip too wide for either side of the crosshair stays inside the plot instead
   of running off its left edge.
 - A second finger landing during a scroll no longer throws the chart into the past, and a third

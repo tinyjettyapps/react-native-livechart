@@ -808,7 +808,7 @@ interface PerSeriesTooltipConfig {
   alwaysShow?: boolean;      // pin value pills to visible endpoints while idle; default false
   bucketSeconds?: number;    // omit to infer from the first visible series
   formatSeriesValue?: (value: number, seriesId: string) => string; // UI-thread worklet
-  formatTimeRange?: (from: number, to: number) => string;          // UI-thread worklet
+  formatTimeRange?: (from: number, to: number) => string;          // UI-thread worklet; default joins both ends, or shows the start where both do not fit
   maxLabelChars?: number;    // ellipsis truncation; default 14
 
   guideColor?: string;

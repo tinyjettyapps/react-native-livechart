@@ -7,18 +7,27 @@ import {
   Text as SkiaText,
   type SkFont,
 } from "@shopify/react-native-skia";
-import { useDerivedValue, type SharedValue } from "react-native-reanimated";
+import { useDerivedValue, useSharedValue, type SharedValue } from "react-native-reanimated";
 
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import type { ChartPadding } from "../draw/line";
-import type {
-  ActionBadgeLayout,
-  TimeBadgeLayout,
+import {
+  HIDDEN_ACTION_BADGE,
+  HIDDEN_TIME_BADGE,
+  type ActionBadgeLayout,
+  type TimeBadgeLayout,
 } from "../hooks/crosshairShared";
+import { useFields } from "../hooks/useFields";
 import type { LiveChartPalette } from "../types";
 
 /** Default dash for the horizontal level line. */
 const LEVEL_DASH = [4, 4];
+
+const ACTION_FIELDS = [
+  "hasIcon", "iconCx", "iconCy", "iconR", "hasPrice",
+  "priceX", "priceY", "priceW", "priceH", "priceTextX", "priceText", "textY",
+] as const;
+const TIME_FIELDS = ["visible", "x", "y", "w", "h", "textX", "textY", "timeText"] as const;
 
 /**
  * Scrub-action ("order ticket") overlay: the locked reticle (a horizontal price
@@ -98,39 +107,20 @@ export function ScrubActionOverlay({
   const iconOffX = iconBounds ? -iconBounds.x - iconBounds.width / 2 : 0;
   const iconOffY = iconBounds ? -iconBounds.y - iconBounds.height / 2 : 0;
 
-  const iconOpacity = useDerivedValue(() =>
-    actionBadge.value.hasIcon ? 1 : 0,
-  );
-  const iconCx = useDerivedValue(() => actionBadge.value.iconCx);
-  const iconCy = useDerivedValue(() => actionBadge.value.iconCy);
-  const iconR = useDerivedValue(() => actionBadge.value.iconR);
-  const iconGlyphX = useDerivedValue(() => actionBadge.value.iconCx + iconOffX);
-  const iconGlyphY = useDerivedValue(() => actionBadge.value.iconCy + iconOffY);
-
-  const priceOpacity = useDerivedValue(() =>
-    actionBadge.value.hasPrice ? 1 : 0,
-  );
-  const priceX = useDerivedValue(() => actionBadge.value.priceX);
-  const priceY = useDerivedValue(() => actionBadge.value.priceY);
-  const priceW = useDerivedValue(() => actionBadge.value.priceW);
-  const priceH = useDerivedValue(() => actionBadge.value.priceH);
-  const priceR = useDerivedValue(() => actionBadge.value.priceH / 2);
-  const priceTextX = useDerivedValue(() => actionBadge.value.priceTextX);
-  const priceText = useDerivedValue(() => actionBadge.value.priceText);
-
-  const textY = useDerivedValue(() => actionBadge.value.textY);
+  const badge = useFields(actionBadge, ACTION_FIELDS, HIDDEN_ACTION_BADGE);
+  const { hasIcon, iconCx, iconCy, hasPrice, priceH } = badge;
+  const iconOpacity = useDerivedValue(() => (hasIcon.get() ? 1 : 0), [hasIcon]);
+  const iconGlyphX = useDerivedValue(() => iconCx.get() + iconOffX, [iconCx, iconOffX]);
+  const iconGlyphY = useDerivedValue(() => iconCy.get() + iconOffY, [iconCy, iconOffY]);
+  const priceOpacity = useDerivedValue(() => (hasPrice.get() ? 1 : 0), [hasPrice]);
+  const priceR = useDerivedValue(() => priceH.get() / 2, [priceH]);
 
   // X-axis time pill (opt-in). `timeBadge` may be omitted; default to hidden.
-  const tb = timeBadge;
-  const timeOpacity = useDerivedValue(() => (tb?.value.visible ? 1 : 0), [tb]);
-  const timeX = useDerivedValue(() => tb?.value.x ?? -400, [tb]);
-  const timeY = useDerivedValue(() => tb?.value.y ?? 0, [tb]);
-  const timeW = useDerivedValue(() => tb?.value.w ?? 0, [tb]);
-  const timeH = useDerivedValue(() => tb?.value.h ?? 0, [tb]);
-  const timeR = useDerivedValue(() => (tb?.value.h ?? 0) / 2, [tb]);
-  const timeTextX = useDerivedValue(() => tb?.value.textX ?? -400, [tb]);
-  const timeTextY = useDerivedValue(() => tb?.value.textY ?? 0, [tb]);
-  const timeText = useDerivedValue(() => tb?.value.timeText ?? "", [tb]);
+  const hiddenTime = useSharedValue(HIDDEN_TIME_BADGE);
+  const time = useFields(timeBadge ?? hiddenTime, TIME_FIELDS, HIDDEN_TIME_BADGE);
+  const { visible: timeVisible, h: timeH } = time;
+  const timeOpacity = useDerivedValue(() => (timeVisible.get() ? 1 : 0), [timeVisible]);
+  const timeR = useDerivedValue(() => timeH.get() / 2, [timeH]);
 
   const levelColor = lineColor ?? palette.crosshairLine;
   const pillColor = background ?? palette.badgeBg;
@@ -154,7 +144,7 @@ export function ScrubActionOverlay({
 
       {/* Circular icon button (the action). */}
       <Group opacity={iconOpacity}>
-        <Circle cx={iconCx} cy={iconCy} r={iconR} color={pillColor} />
+        <Circle cx={iconCx} cy={iconCy} r={badge.iconR} color={pillColor} />
         <SkiaText
           x={iconGlyphX}
           y={iconGlyphY}
@@ -167,17 +157,17 @@ export function ScrubActionOverlay({
       {/* Price pill (capsule). */}
       <Group opacity={priceOpacity}>
         <RoundedRect
-          x={priceX}
-          y={priceY}
-          width={priceW}
+          x={badge.priceX}
+          y={badge.priceY}
+          width={badge.priceW}
           height={priceH}
           r={priceR}
           color={pillColor}
         />
         <SkiaText
-          x={priceTextX}
-          y={textY}
-          text={priceText}
+          x={badge.priceTextX}
+          y={badge.textY}
+          text={badge.priceText}
           font={font}
           color={labelColor}
         />
@@ -186,17 +176,17 @@ export function ScrubActionOverlay({
       {/* X-axis time pill (capsule) where the vertical line meets the axis. */}
       <Group opacity={timeOpacity}>
         <RoundedRect
-          x={timeX}
-          y={timeY}
-          width={timeW}
+          x={time.x}
+          y={time.y}
+          width={time.w}
           height={timeH}
           r={timeR}
           color={pillColor}
         />
         <SkiaText
-          x={timeTextX}
-          y={timeTextY}
-          text={timeText}
+          x={time.textX}
+          y={time.textY}
+          text={time.timeText}
           font={font}
           color={labelColor}
         />

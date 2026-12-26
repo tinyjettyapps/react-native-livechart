@@ -5,54 +5,37 @@ import {
 } from "@shopify/react-native-skia";
 import { useDerivedValue, type SharedValue } from "react-native-reanimated";
 import type { TooltipLayout } from "../hooks/crosshairShared";
+import { useFields } from "../hooks/useFields";
 import type { LiveChartPalette } from "../types";
 
-// Candle tooltips have exactly O/H/L/C + time. This component is only mounted
-// for candle mode, so reserving the multi-series capacity registered 40 unused
-// derived-value mappers (8 empty rows × 5 mappers).
-const TOOLTIP_STACK_SLOTS = 5;
+// Candle tooltips have at most O/H/L/C, and the time.
+const VALUE_LINES = [0, 1, 2, 3] as const;
+const TIME_LINE = 4;
 
-function TooltipStackLine({
-  index,
-  tooltipLayout,
-  font,
-  palette,
-}: {
-  index: number;
-  tooltipLayout: SharedValue<TooltipLayout>;
-  font: SkFont;
-  palette: LiveChartPalette;
-}) {
-  const opacity = useDerivedValue(() => {
-    const sl = tooltipLayout.value.stackedLines;
-    if (!sl || index >= sl.length) return 0;
-    return 1;
-  });
-  const text = useDerivedValue(() => {
-    const sl = tooltipLayout.value.stackedLines;
-    if (!sl || index >= sl.length) return "";
-    return sl[index].text;
-  });
-  const x = useDerivedValue(() => {
-    const sl = tooltipLayout.value.stackedLines;
-    if (!sl || index >= sl.length) return -400;
-    return sl[index].textX;
-  });
-  const y = useDerivedValue(() => {
-    const sl = tooltipLayout.value.stackedLines;
-    if (!sl || index >= sl.length) return 0;
-    return sl[index].baselineY;
-  });
-  const color = useDerivedValue(() => {
-    const sl = tooltipLayout.value.stackedLines;
-    if (!sl || index >= sl.length) return palette.tooltipText;
-    return sl[index].dim ? palette.gridLabel : palette.tooltipText;
-  });
-  return (
-    <Group opacity={opacity}>
-      <SkiaText x={x} y={y} text={text} font={font} color={color} />
-    </Group>
-  );
+type StackLines = { [K in `text${number}`]: string } & { [K in `${"x" | "y"}${number}`]: number };
+
+const LINE_FIELDS = [0, 1, 2, 3, 4].flatMap(
+  (i) => [`text${i}`, `x${i}`, `y${i}`] as const,
+);
+
+/** One field per text prop, so a line that kept its value notifies nobody. */
+function stackLines(lines: TooltipLayout["stackedLines"]): StackLines {
+  "worklet";
+  const out: StackLines = {};
+  for (let i = 0; i <= TIME_LINE; i++) {
+    out[`text${i}`] = "";
+    out[`x${i}`] = -400;
+    out[`y${i}`] = 0;
+  }
+  if (!lines) return out;
+  let next = 0;
+  for (const { text, textX, baselineY, dim } of lines) {
+    const slot = dim ? TIME_LINE : next++;
+    out[`text${slot}`] = text;
+    out[`x${slot}`] = textX;
+    out[`y${slot}`] = baselineY;
+  }
+  return out;
 }
 
 export function MultiSeriesTooltipStack({
@@ -64,15 +47,18 @@ export function MultiSeriesTooltipStack({
   font: SkFont;
   palette: LiveChartPalette;
 }) {
+  const lines = useDerivedValue(() => stackLines(tooltipLayout.get().stackedLines));
+  const fields = useFields(lines, LINE_FIELDS);
   return (
     <Group>
-      {Array.from({ length: TOOLTIP_STACK_SLOTS }, (_, i) => (
-        <TooltipStackLine
+      {[...VALUE_LINES, TIME_LINE].map((i) => (
+        <SkiaText
           key={i}
-          index={i}
-          tooltipLayout={tooltipLayout}
+          x={fields[`x${i}`]}
+          y={fields[`y${i}`]}
+          text={fields[`text${i}`]}
           font={font}
-          palette={palette}
+          color={i === TIME_LINE ? palette.gridLabel : palette.tooltipText}
         />
       ))}
     </Group>

@@ -1,7 +1,11 @@
 import { type SkFont } from "@shopify/react-native-skia";
 import { type Gesture } from "react-native-gesture-handler";
 import type { DerivedValue, SharedValue } from "react-native-reanimated";
-import { measureFontTextWidth } from "../lib/measureFontTextWidth";
+import {
+  measureFontTextWidth,
+  measureLabelWidth,
+  type LabelWidthCache,
+} from "../lib/measureFontTextWidth";
 import { type ChartPadding } from "../draw/line";
 import { interpolateAtTime } from "../math/interpolate";
 import {
@@ -105,9 +109,12 @@ function measureTooltipTextWidth(
   font: SkFont,
   text: string,
   monoCharWidth: number,
+  widths?: LabelWidthCache,
 ): number {
   "worklet";
-  const measured = measureFontTextWidth(font, text);
+  const measured = widths
+    ? measureLabelWidth(font, text, widths)
+    : measureFontTextWidth(font, text);
   return measured > 0 ? measured : text.length * monoCharWidth;
 }
 
@@ -116,7 +123,6 @@ export interface TooltipRow {
   text: string;
   color: string;
 }
-
 
 export interface TooltipLayout {
   x: number;
@@ -665,6 +671,7 @@ export function computeTooltipLayoutMulti(
   /** Monospace advance width fallback when font measurement returns zero. */
   monoCharWidth = 0,
   rows: TooltipRow[] = [],
+  widths?: LabelWidthCache,
 ): TooltipLayout {
   "worklet";
   if (!scrubActive || lines.length === 0) return HIDDEN_TOOLTIP;
@@ -676,11 +683,11 @@ export function computeTooltipLayoutMulti(
   const allRows = n + rows.length;
   const totalH = TOOLTIP_PAD_Y * 2 + lineH * allRows + lineGap * Math.max(0, allRows - 1);
 
-  const rowWidths = rows.map(({ text }) => measureTooltipTextWidth(font, text, monoCharWidth));
+  const rowWidths = rows.map(({ text }) => measureTooltipTextWidth(font, text, monoCharWidth, widths));
   let contentW = Math.max(0, ...rowWidths);
   const lineWidths: number[] = [];
   for (let i = 0; i < n; i++) {
-    const w = measureTooltipTextWidth(font, lines[i].text, monoCharWidth);
+    const w = measureTooltipTextWidth(font, lines[i].text, monoCharWidth, widths);
     lineWidths.push(w);
     if (w > contentW) contentW = w;
   }
@@ -745,16 +752,24 @@ export function computeCandleTooltipLayout(
   gap: CandleGap | null = null,
   gapValue: number | null = null,
   rows: TooltipRow[] = [],
+  /** Text widths kept between calls, so only a changed text is measured. */
+  widths?: LabelWidthCache,
 ): TooltipLayout {
   "worklet";
   if (!scrubActive || (!candle && !gap)) return HIDDEN_TOOLTIP;
+  const valueStr = candle
+    ? formatValue(candle.close)
+    : gapValue === null
+      ? ""
+      : formatValue(gapValue);
+  const timeStr = formatTime(scrubTime);
   const lines: { text: string; dim: boolean }[] = candle
     ? [
         { text: `O ${formatValue(candle.open)}`, dim: false },
         { text: `H ${formatValue(candle.high)}`, dim: false },
         { text: `L ${formatValue(candle.low)}`, dim: false },
-        { text: `C ${formatValue(candle.close)}`, dim: false },
-        { text: formatTime(scrubTime), dim: true },
+        { text: `C ${valueStr}`, dim: false },
+        { text: timeStr, dim: true },
       ]
     : [
         {
@@ -763,8 +778,8 @@ export function computeCandleTooltipLayout(
         },
         ...(gapValue === null
           ? []
-          : [{ text: `Last ${formatValue(gapValue)}`, dim: false }]),
-        { text: formatTime(scrubTime), dim: true },
+          : [{ text: `Last ${valueStr}`, dim: false }]),
+        { text: timeStr, dim: true },
       ];
   const layout = computeTooltipLayoutMulti(
     scrubActive,
@@ -775,17 +790,14 @@ export function computeCandleTooltipLayout(
     font,
     monoCharWidth,
     rows,
+    widths,
   );
   // Surface the close + time as the single-value strings too. The built-in
   // OHLC stack renders `stackedLines`, but a custom `renderTooltip` reads
   // `valueStr` / `timeStr` off the layout (same as line mode) — so a custom
   // candle tooltip gets a ready-made close + time without its own formatter.
-  layout.valueStr = candle
-    ? formatValue(candle.close)
-    : gapValue === null
-      ? ""
-      : formatValue(gapValue);
-  layout.timeStr = formatTime(scrubTime);
+  layout.valueStr = valueStr;
+  layout.timeStr = timeStr;
   return layout;
 }
 

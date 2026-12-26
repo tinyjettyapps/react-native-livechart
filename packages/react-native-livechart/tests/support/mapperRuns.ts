@@ -1,4 +1,4 @@
-import { startMapper, stopMapper } from "react-native-reanimated";
+import { makeMutable, startMapper, stopMapper } from "react-native-reanimated";
 
 /**
  * Runs Reanimated's real mapper registry on Jest's single thread and counts
@@ -69,6 +69,21 @@ export function mapperRunsDuring(change: () => void): number {
     if (runs !== before.get(id)) ran++;
   });
   return ran;
+}
+
+/**
+ * Makes all of `change`'s writes and then runs the mappers once, as a device does
+ * with what a frame wrote. What is still behind afterwards is drawn a frame late.
+ */
+export function inOneFrame(change: () => void) {
+  // Writes made by a mapper wait for the next pass, and the newest mapper runs last.
+  const go = makeMutable(false);
+  const id = startMapper(() => {
+    if (go.get()) change();
+  }, [go]);
+  go.set(true);
+  stopMapper(id);
+  runMapperPass(1);
 }
 
 /** Later frames with no writes: runs the mappers that asked for another one. */

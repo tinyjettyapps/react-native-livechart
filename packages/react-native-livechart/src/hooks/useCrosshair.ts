@@ -14,6 +14,7 @@ import type { ResolvedScrubActionConfig } from "../core/resolveConfig";
 import type { SingleEngineState } from "../core/useLiveChartEngine";
 import { type ChartPadding } from "../draw/line";
 import { lineGapContainsData, previousLineValueAtTime } from "../draw/lineGap";
+import { makeLabelWidthCache } from "../lib/measureFontTextWidth";
 import { indicatorReadings, type IndicatorReading, type IndicatorReadouts } from "../math/indicators";
 import { interpolateAtTime } from "../math/interpolate";
 import {
@@ -54,7 +55,10 @@ import {
   snapPrice,
   snapScrubXToCandleCenter,
   startPlainScrub,
+  type ActionBadgeLayout,
   type CrosshairState,
+  type TimeBadgeLayout,
+  type TooltipLayout,
   type TooltipRow,
   updatePlainScrub,
 } from "./crosshairShared";
@@ -66,6 +70,7 @@ import {
   resetDelayedPanGuard,
   shouldStartDelayedPan,
 } from "./delayedPanGuard";
+import { useFields } from "./useFields";
 import { useScrubMarkers, type ScrubMarkerOptions } from "./useScrubMarkers";
 
 import { useLatestCallback } from "./useLatestCallback";
@@ -143,6 +148,74 @@ const EMPTY_GAPS: CandleGap[] = [];
 const NO_READINGS: IndicatorReading[] = [];
 const NO_INDICATORS: ScrubIndicator[] = [];
 const NO_ROWS: TooltipRow[] = [];
+
+/** What the finger's X points at. */
+interface CrosshairSnapshot {
+  x: number;
+  time: number;
+  candle: CandlePoint | null;
+  gap: CandleGap | null;
+  value: number | null;
+  opacity: number;
+  dotY: number;
+  layout: TooltipLayout;
+  indicators: ScrubIndicator[];
+}
+
+/** One object for as long as nothing is selected, so nothing after it runs. */
+const IDLE_SNAPSHOT: CrosshairSnapshot = {
+  x: -1,
+  time: -1,
+  candle: null,
+  gap: null,
+  value: null,
+  opacity: 0,
+  dotY: -1,
+  layout: HIDDEN_TOOLTIP,
+  indicators: NO_INDICATORS,
+};
+const SNAPSHOT_FIELDS = [
+  "time", "candle", "gap", "value", "opacity", "dotY", "layout", "indicators",
+] as const;
+
+/** The order ticket's locked reticle. */
+interface LockSnapshot {
+  price: number | null;
+  y: number;
+  time: number;
+  candle: CandlePoint | null;
+  badge: ActionBadgeLayout;
+  timeLayout: TimeBadgeLayout;
+}
+
+const IDLE_LOCK: LockSnapshot = {
+  price: null,
+  y: -1,
+  time: -1,
+  candle: null,
+  badge: HIDDEN_ACTION_BADGE,
+  timeLayout: HIDDEN_TIME_BADGE,
+};
+const LOCK_FIELDS = ["price", "y", "time", "candle", "badge", "timeLayout"] as const;
+
+/** Tooltip rows of the indicators drawn over the prices. */
+function indicatorTooltipRows(
+  readings: IndicatorReading[],
+  formatValue: (value: number) => string,
+): TooltipRow[] {
+  "worklet";
+  const rows: TooltipRow[] = [];
+  for (const { panel, label, value, color } of readings) {
+    if (panel === null) rows.push({ text: `${label} ${formatValue(value)}`, color });
+  }
+  return rows;
+}
+
+function scrubIndicatorValues(readings: IndicatorReading[]): ScrubIndicator[] {
+  "worklet";
+  if (readings.length === 0) return NO_INDICATORS;
+  return readings.map(({ label, value }) => ({ label, value }));
+}
 
 function resolveCrosshairSettings(
   chartOpts: CrosshairChartOpts | undefined,
@@ -415,178 +488,170 @@ export function useCrosshair(
   // the tooltip layout worklet can size text by character count instead of a
   // per-frame Skia measureText.
   const monoCharWidth = font.measureText("0").width;
-  const scrubTime = useSharedValue(-1);
-  const scrubCandle = useSharedValue<CandlePoint | null>(null);
-  const scrubGap = useSharedValue<CandleGap | null>(null);
-  const scrubValue = useSharedValue<number | null>(null);
-  const scrubIndicators = useSharedValue<ScrubIndicator[]>(NO_INDICATORS);
-  const crosshairOpacity = useSharedValue(0);
-  const scrubDotY = useSharedValue(-1);
-  const tooltipLayout = useSharedValue(HIDDEN_TOOLTIP);
+  // A candle keeps its four prices while the finger crosses it.
+  const tooltipWidths = useRef(makeLabelWidthCache());
+  const {
+    data: lineSV,
+    timestamp: nowSV,
+    displayWindow: windowSV,
+    displayMin: minSV,
+    displayMax: maxSV,
+    canvasWidth: widthSV,
+    canvasHeight: heightSV,
+    isLog: isLogScale,
+  } = engineWhen(enabled, engine);
 
-  // These six outputs traverse the same scrub + engine inputs. One reaction
-  // computes and publishes the snapshot atomically instead of compiling six
-  // independent derived-value mappers with chained dependencies.
-  useAnimatedReaction(
-    () => {
-      "worklet";
-      const active = scrubActive.get();
-      const x = scrubX.get();
-      const canvasWidth = engine.canvasWidth.get();
-      const canvasHeight = engine.canvasHeight.get();
-      const time = computeScrubTime(
-        active,
-        x,
-        padding,
-        canvasWidth,
-        engine.timestamp.get(),
-        engine.displayWindow.get(),
-      );
-      const candle =
-        isCandleMode && candlesSV && active && time >= 0
-          ? pickCandleAtTime(
+  // Everything the finger's X decides, worked out in one go. A derived value split
+  // into its fields, rather than a reaction that writes them: Reanimated then knows
+  // that the label comes after them and draws it in the same frame as the line.
+  const snapshot = useDerivedValue((): CrosshairSnapshot => {
+    if (!scrubActive.get()) return IDLE_SNAPSHOT;
+    const x = scrubX.get();
+    const canvasWidth = widthSV.get();
+    const canvasHeight = heightSV.get();
+    const time = computeScrubTime(
+      true,
+      x,
+      padding,
+      canvasWidth,
+      nowSV.get(),
+      windowSV.get(),
+    );
+    const candle =
+      isCandleMode && candlesSV && time >= 0
+        ? pickCandleAtTime(
+            candlesSV.get(),
+            liveCandleSV?.get() ?? null,
+            time,
+            candleWidthSecs,
+          )
+        : null;
+    const lineData = lineSV.get();
+    const candidateGap =
+      time >= 0 && (!isCandleMode || !candle)
+        ? pickCandleGapAtTime(chartGaps, time)
+        : null;
+    const gap =
+      candidateGap &&
+      !isCandleMode &&
+      lineGapContainsData(lineData, candidateGap)
+        ? null
+        : candidateGap;
+    const gapBridged = gap
+      ? gap.kind === "no-trades"
+        ? bridgeNoTrades
+        : gap.kind === "unavailable"
+          ? bridgeUnavailable
+          : bridgeUnknown
+      : false;
+    const gapValue =
+      gap && gapBridged
+        ? isCandleMode && candlesSV
+          ? previousCandleCloseAtTime(
               candlesSV.get(),
               liveCandleSV?.get() ?? null,
               time,
-              candleWidthSecs,
             )
-          : null;
-      const lineData = engine.data.get();
-      const candidateGap =
-        active && time >= 0 && (!isCandleMode || !candle)
-          ? pickCandleGapAtTime(chartGaps, time)
-          : null;
-      const gap =
-        candidateGap &&
-        !isCandleMode &&
-        lineGapContainsData(lineData, candidateGap)
-          ? null
-          : candidateGap;
-      const gapBridged = gap
-        ? gap.kind === "no-trades"
-          ? bridgeNoTrades
-          : gap.kind === "unavailable"
-            ? bridgeUnavailable
-            : bridgeUnknown
-        : false;
-      const gapValue =
-        gap && gapBridged
-          ? isCandleMode && candlesSV
-            ? previousCandleCloseAtTime(
-                candlesSV.get(),
-                liveCandleSV?.get() ?? null,
-                time,
-              )
-            : previousLineValueAtTime(lineData, gap.from)
-          : null;
-      const value =
-        !active || time < 0
-          ? null
-          : isCandleMode
-            ? (candle?.close ?? gapValue)
-            : gap
-              ? gapValue
-              : interpolateAtTime(lineData, time);
-      const dotY = computeScrubDotY(
-        value,
-        engine.displayMin.get(),
-        engine.displayMax.get(),
-        canvasHeight,
-        padding.top,
-        padding.bottom,
-        engine.isLog,
-      );
-      const readings =
-        readoutsSV && value !== null && !gap
-          ? indicatorReadings(readoutsSV.get(), time)
-          : NO_READINGS;
-      const rows =
-        readings.length > 0 && tooltipShowValue
-          ? readings
-              .filter(({ panel }) => panel === null)
-              .map(({ label, value: reading, color }) => ({ text: `${label} ${formatValue(reading)}`, color }))
-          : NO_ROWS;
-      const layout = isCandleMode
-        ? computeCandleTooltipLayout(
-            active,
+          : previousLineValueAtTime(lineData, gap.from)
+        : null;
+    const value =
+      time < 0
+        ? null
+        : isCandleMode
+          ? (candle?.close ?? gapValue)
+          : gap
+            ? gapValue
+            : interpolateAtTime(lineData, time);
+    const dotY = computeScrubDotY(
+      value,
+      minSV.get(),
+      maxSV.get(),
+      canvasHeight,
+      padding.top,
+      padding.bottom,
+      isLogScale,
+    );
+    const readings =
+      readoutsSV && value !== null && !gap
+        ? indicatorReadings(readoutsSV.get(), time)
+        : NO_READINGS;
+    const rows = tooltipShowValue ? indicatorTooltipRows(readings, formatValue) : NO_ROWS;
+    const layout = isCandleMode
+      ? computeCandleTooltipLayout(
+          true,
+          x,
+          candle,
+          time,
+          padding,
+          canvasWidth,
+          formatValue,
+          formatTime,
+          font,
+          monoCharWidth,
+          gap,
+          gapValue,
+          rows,
+          tooltipWidths.current,
+        )
+      : gap
+        ? computeLineGapTooltipLayout(
+            true,
             x,
-            candle,
+            gap,
             time,
+            padding,
+            canvasWidth,
+            formatTime,
+            font,
+            monoCharWidth,
+            tooltipPlacement,
+            tooltipShowValue,
+            tooltipShowTime,
+            canvasHeight,
+            tooltipMargin,
+            dotY,
+          )
+        : deriveCrosshairTooltipSingle(
+            true,
+            x,
+            time,
+            value,
             padding,
             canvasWidth,
             formatValue,
             formatTime,
             font,
             monoCharWidth,
-            gap,
-            gapValue,
+            tooltipPlacement,
+            tooltipShowValue,
+            tooltipShowTime,
+            canvasHeight,
+            tooltipMargin,
+            dotY,
             rows,
-          )
-        : gap
-          ? computeLineGapTooltipLayout(
-              active,
-              x,
-              gap,
-              time,
-              padding,
-              canvasWidth,
-              formatTime,
-              font,
-              monoCharWidth,
-              tooltipPlacement,
-              tooltipShowValue,
-              tooltipShowTime,
-              canvasHeight,
-              tooltipMargin,
-              dotY,
-            )
-          : deriveCrosshairTooltipSingle(
-              active,
-              x,
-              time,
-              value,
-              padding,
-              canvasWidth,
-              formatValue,
-              formatTime,
-              font,
-              monoCharWidth,
-              tooltipPlacement,
-              tooltipShowValue,
-              tooltipShowTime,
-              canvasHeight,
-              tooltipMargin,
-              dotY,
-              rows,
-            );
-      return {
-        time,
-        candle,
-        gap,
-        value,
-        opacity: computeCrosshairOpacity(active, x, canvasWidth, padding.right),
-        dotY,
-        layout,
-        indicators:
-          readings.length > 0
-            ? readings.map(({ label, value: reading }) => ({ label, value: reading }))
-            : NO_INDICATORS,
-      };
-    },
-    (snapshot) => {
-      "worklet";
-      scrubTime.set(snapshot.time);
-      scrubCandle.set(snapshot.candle);
-      scrubGap.set(snapshot.gap);
-      scrubValue.set(snapshot.value);
-      crosshairOpacity.set(snapshot.opacity);
-      scrubDotY.set(
-        inPlotY(snapshot.dotY, padding.top, engine.canvasHeight.get(), padding.bottom),
-      );
-      tooltipLayout.set(snapshot.layout);
-      if (readoutsSV) scrubIndicators.set(snapshot.indicators);
-    },
-  );
+          );
+    return {
+      x,
+      time,
+      candle,
+      gap,
+      value,
+      opacity: computeCrosshairOpacity(true, x, canvasWidth, padding.right),
+      dotY: inPlotY(dotY, padding.top, canvasHeight, padding.bottom),
+      layout,
+      indicators: scrubIndicatorValues(readings),
+    };
+  });
+  const {
+    time: scrubTime,
+    candle: scrubCandle,
+    gap: scrubGap,
+    value: scrubValue,
+    opacity: crosshairOpacity,
+    dotY: scrubDotY,
+    layout: tooltipLayout,
+    indicators: scrubIndicators,
+  } = useFields(snapshot, SNAPSHOT_FIELDS, IDLE_SNAPSHOT);
 
   const scrubMarkers = useScrubMarkers(
     markerOptions, scrubActive, scrubTime, engine.timestamp, engine.displayWindow,
@@ -598,112 +663,106 @@ export function useCrosshair(
   const jsScrubMarkers = useRef<Marker[]>([]);
 
   // ── Scrub-action lock derivations ──────────────────────────────────────────
-  const lockPrice = useSharedValue<number | null>(null);
-  const lockY = useSharedValue(-1);
-  const lockTime = useSharedValue(-1);
-  const lockCandle = useSharedValue<CandlePoint | null>(null);
-  const actionBadge = useSharedValue(HIDDEN_ACTION_BADGE);
-  const timeBadge = useSharedValue(HIDDEN_TIME_BADGE);
+  const {
+    timestamp: lockNow,
+    displayWindow: lockWindow,
+    displayMin: lockMin,
+    displayMax: lockMax,
+    canvasWidth: lockCanvasWidth,
+    canvasHeight: lockCanvasHeight,
+    isLog: lockIsLog,
+  } = engineWhen(hasScrubAction, engine);
+  // The lock price, projected coordinates, candle and both badges are one
+  // coherent reticle snapshot, like the live crosshair's.
+  /* istanbul ignore next -- worklet (locked branch only runs on the UI thread) */
+  const lockSnapshot = useDerivedValue((): LockSnapshot => {
+    const active = lockActive.get();
+    const rawPrice = lockPriceValue.get();
+    if (!active && rawPrice === null) return IDLE_LOCK;
+    const x = lockX.get();
+    const canvasWidth = lockCanvasWidth.get();
+    const canvasHeight = lockCanvasHeight.get();
+    const price =
+      active && rawPrice !== null ? snapPrice(rawPrice, snapIncrement) : null;
+    let y = -1;
+    if (rawPrice !== null && canvasHeight - padding.top - padding.bottom > 0) {
+      y = clampPlotY(
+        computeScrubDotY(
+          rawPrice,
+          lockMin.get(),
+          lockMax.get(),
+          canvasHeight,
+          padding.top,
+          padding.bottom,
+          lockIsLog,
+        ),
+        padding.top,
+        canvasHeight,
+        padding.bottom,
+      );
+    }
+    const time = computeScrubTime(
+      active,
+      x,
+      padding,
+      canvasWidth,
+      lockNow.get(),
+      lockWindow.get(),
+    );
+    const candle =
+      isCandleMode && candlesSV && active && time >= 0
+        ? pickCandleAtTime(
+            candlesSV.get(),
+            liveCandleSV?.get() ?? null,
+            time,
+            candleWidthSecs,
+          )
+        : null;
+    const badge =
+      price === null
+        ? HIDDEN_ACTION_BADGE
+        : computeActionBadgeLayout(
+            active,
+            y,
+            actionShowText ? formatValue(price) : "",
+            actionIcon,
+            canvasWidth,
+            canvasWidth - padding.right,
+            font,
+            badgeMetrics.marginEdge,
+            badgeMetrics.padX,
+            badgeMetrics.padY,
+          );
+    const timeLayout =
+      !hasTimeBadge || !active || time < 0
+        ? HIDDEN_TIME_BADGE
+        : computeTimeBadgeLayout(
+            active,
+            x,
+            formatTime(time),
+            canvasWidth,
+            canvasHeight - padding.bottom + belowPlot + X_AXIS_LABEL_OFFSET_Y,
+            font,
+            badgeMetrics.padX,
+            badgeMetrics.padY,
+            badgeMetrics.marginEdge,
+          );
+    return { price, y, time, candle, badge, timeLayout };
+  });
+  const {
+    price: lockPrice,
+    y: lockY,
+    time: lockTime,
+    candle: lockCandle,
+    badge: actionBadge,
+    timeLayout: timeBadge,
+  } = useFields(lockSnapshot, LOCK_FIELDS, IDLE_LOCK);
   const hitTestActionBadge = useCallback((x: number, y: number): boolean => {
     "worklet";
     if (!enabled || !hasScrubAction || !lockActive.get()) return false;
     const rect = actionBadge.get();
     return rect.visible && pointInRect(x, y, rect, ACTION_HIT_SLOP);
   }, [enabled, hasScrubAction, lockActive, actionBadge]);
-
-  // The lock price, projected coordinates, candle and both badges are one
-  // coherent reticle snapshot. Publishing them from one reaction replaces six
-  // chained derived-value mappers and prevents intermediate mixed-frame state.
-  const lockEngine = engineWhen(hasScrubAction, engine);
-  /* istanbul ignore next -- worklet (locked branch only runs on the UI thread) */
-  useAnimatedReaction(
-    () => {
-      "worklet";
-      const active = lockActive.get();
-      const x = lockX.get();
-      const rawPrice = lockPriceValue.get();
-      const canvasWidth = lockEngine.canvasWidth.get();
-      const canvasHeight = lockEngine.canvasHeight.get();
-      const price =
-        active && rawPrice !== null ? snapPrice(rawPrice, snapIncrement) : null;
-      let y = -1;
-      if (
-        rawPrice !== null &&
-        canvasHeight - padding.top - padding.bottom > 0
-      ) {
-        y = clampPlotY(
-          computeScrubDotY(
-            rawPrice,
-            lockEngine.displayMin.get(),
-            lockEngine.displayMax.get(),
-            canvasHeight,
-            padding.top,
-            padding.bottom,
-            lockEngine.isLog,
-          ),
-          padding.top,
-          canvasHeight,
-          padding.bottom,
-        );
-      }
-      const time = computeScrubTime(
-        active,
-        x,
-        padding,
-        canvasWidth,
-        lockEngine.timestamp.get(),
-        lockEngine.displayWindow.get(),
-      );
-      const candle =
-        isCandleMode && candlesSV && active && time >= 0
-          ? pickCandleAtTime(
-              candlesSV.get(),
-              liveCandleSV?.get() ?? null,
-              time,
-              candleWidthSecs,
-            )
-          : null;
-      const badge =
-        price === null
-          ? HIDDEN_ACTION_BADGE
-          : computeActionBadgeLayout(
-              active,
-              y,
-              actionShowText ? formatValue(price) : "",
-              actionIcon,
-              canvasWidth,
-              canvasWidth - padding.right,
-              font,
-              badgeMetrics.marginEdge,
-              badgeMetrics.padX,
-              badgeMetrics.padY,
-            );
-      const timeLayout =
-        !hasTimeBadge || !active || time < 0
-          ? HIDDEN_TIME_BADGE
-          : computeTimeBadgeLayout(
-              active,
-              x,
-              formatTime(time),
-              canvasWidth,
-              canvasHeight - padding.bottom + belowPlot + X_AXIS_LABEL_OFFSET_Y,
-              font,
-              badgeMetrics.padX,
-              badgeMetrics.padY,
-              badgeMetrics.marginEdge,
-            );
-      return { price, y, time, candle, badge, timeLayout };
-    },
-    (snapshot) => {
-      "worklet";
-      lockPrice.set(snapshot.price);
-      lockY.set(snapshot.y);
-      lockTime.set(snapshot.time);
-      lockCandle.set(snapshot.candle);
-      actionBadge.set(snapshot.badge);
-      timeBadge.set(snapshot.timeLayout);
-    },
-  );
 
   /* istanbul ignore next -- invoked only via scheduleOnRN from UI-thread gesture */
   const handleScrubAction = useLatestCallback((
@@ -771,41 +830,42 @@ export function useCrosshair(
   const gestureEndsScrub = hasOnScrub && sharedTime === undefined;
   const hasOnGestureStart = onGestureStart != null;
   const hasOnGestureEnd = onGestureEnd != null;
-  const reportEngine = engineWhen(hasOnScrub, engine);
+  const {
+    canvasWidth: reportWidth,
+    canvasHeight: reportHeight,
+    displayMin: reportMin,
+    displayMax: reportMax,
+    isLog: reportIsLog,
+  } = engineWhen(hasOnScrub, engine);
+  // Left out where nobody listens, so a moving finger doesn't run the report.
+  const reported = hasOnScrub ? snapshot : null;
 
   useAnimatedReaction(
     () => {
       "worklet";
-      if (!hasOnScrub) return "__idle__";
+      if (!reported) return "__idle__";
       if (!scrubGestureActive.get() && !(canHold && latchedTime.get() >= 0))
         return "__inactive__";
       if (!scrubActive.get()) return "__unavailable__";
-      const time = scrubTime.get();
-      const val = scrubValue.get();
-      const x = scrubX.get();
+      const { time, value: val, x, candle, gap, indicators } = reported.get();
       if (val === null || time < 0) return "__pending__";
-      const chartW = reportEngine.canvasWidth.get() - padding.left - padding.right;
+      const chartW = reportWidth.get() - padding.left - padding.right;
       if (chartW <= 0) return "__pending__";
       const dotY = computeScrubDotY(
         val,
-        reportEngine.displayMin.get(),
-        reportEngine.displayMax.get(),
-        reportEngine.canvasHeight.get(),
+        reportMin.get(),
+        reportMax.get(),
+        reportHeight.get(),
         padding.top,
         padding.bottom,
-        reportEngine.isLog,
+        reportIsLog,
       );
-      let candleJson: string | null = null;
-      if (isCandleMode) {
-        const c = scrubCandle.get();
-        if (c) candleJson = JSON.stringify(c);
-      }
-      const gap = scrubGap.get();
+      const candleJson = candle ? JSON.stringify(candle) : null;
       const gapJson = gap ? JSON.stringify(gap) : null;
       return {
         point: JSON.stringify([
           time, val, x, dotY, candleJson, gapJson,
-          ...(readoutsSV ? [scrubIndicators.get()] : []),
+          ...(readoutsSV ? [indicators] : []),
         ]),
         markers: markerOptions ? scrubMarkers.get() : undefined,
       };
@@ -841,16 +901,15 @@ export function useCrosshair(
   );
 
   const hasOnScrubCandleChange = onScrubCandleChange != null;
+  const watchedCandle = hasOnScrubCandleChange && isCandleMode ? scrubCandle : null;
 
   // Keyed on the candle's bucket time rather than the candle itself, so the
   // forming candle's ticks don't re-fire it: one bridge crossing per candle.
   useAnimatedReaction(
     () => {
       "worklet";
-      if (!hasOnScrubCandleChange || !isCandleMode || !scrubActive.get()) {
-        return null;
-      }
-      return scrubCandle.get()?.time ?? null;
+      if (!watchedCandle || !scrubActive.get()) return null;
+      return watchedCandle.get()?.time ?? null;
     },
     (curr, prev) => {
       "worklet";
@@ -1417,6 +1476,7 @@ export function useCrosshair(
     relativeTracking,
     scrollActiveSV,
     scrubGestureActive,
+    scrubActive,
     scrubBottomExclude,
     scrubPointerX,
     scrubPointerY,

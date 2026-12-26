@@ -58,8 +58,11 @@ async function mount(props: Partial<LiveChartProps> = {}) {
 }
 
 function runsPerPublish() {
-  const step = (sv: { get: () => number; set: (v: number) => void }) =>
-    mapperRunsDuring(() => sv.set(sv.get() + 0.5));
+  const step = (sv: { get: () => number; set: (v: number) => void }) => {
+    // A label fade the last step started would count here.
+    runMapperPass(100);
+    return mapperRunsDuring(() => sv.set(sv.get() + 0.5));
+  };
   return {
     clock: step(mockEngine.timestamp),
     value: step(mockEngine.displayValue),
@@ -70,7 +73,7 @@ function runsPerPublish() {
 it("runs nothing for thresholds, reference lines or scrub options a chart doesn't use", async () => {
   await mount();
   const { clock, value, range } = runsPerPublish();
-  expect(clock).toBeLessThanOrEqual(24);
+  expect(clock).toBeLessThanOrEqual(14);
   expect(value).toBeLessThanOrEqual(21);
   expect(range).toBeLessThanOrEqual(24);
 });

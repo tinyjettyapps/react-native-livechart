@@ -28,6 +28,8 @@ import {
   useCrosshair,
 } from "../../src/hooks/useCrosshair";
 
+jest.mock("../../src/hooks/useFields", () => jest.requireActual("../support/fieldsMock").fieldsMock);
+
 const workletThreads = jest.requireActual<typeof import("react-native-worklets")>(
   "react-native-worklets/lib/module/threads.native",
 );
@@ -1424,12 +1426,10 @@ describe("buffered line scrub", () => {
       undefined, undefined, undefined, clampToLatest,
     ));
     const calls = jest.mocked(useAnimatedReaction).mock.calls;
-    const [prepareSnapshot, publishSnapshot] = calls[0];
     const [prepareCallback, publishCallback] = calls[calls.length - 2];
     let previous: unknown = null;
     const step = async () => {
       await act(async () => {
-        publishSnapshot(prepareSnapshot(), null);
         const next = prepareCallback();
         publishCallback(next, previous);
         previous = next;
@@ -1538,12 +1538,10 @@ describe("latched scrub (scrub.latch)", () => {
       undefined, undefined, undefined, clampToLatest, latch,
     ), { initialProps: { latch } });
     const calls = jest.mocked(useAnimatedReaction).mock.calls;
-    const [prepareSnapshot, publishSnapshot] = calls[0];
     const [prepareCallback, publishCallback] = calls[calls.length - 2];
     let previous: unknown = null;
     const step = async () => {
       await act(async () => {
-        publishSnapshot(prepareSnapshot(), null);
         const next = prepareCallback();
         publishCallback(next, previous);
         previous = next;
@@ -1684,16 +1682,18 @@ describe("useCrosshair marker callback payload", () => {
     jest.mocked(useAnimatedReaction).mockClear();
     const onScrub = jest.fn();
     const markers = withSharedValueAccessors({ markers: { value: [] } }).markers as unknown as SharedValue<Marker[]>;
+    const engine = makeEngine({ data: { value: [
+      { time: 1_700_000_000, value: 10 },
+      { time: 1_700_000_030, value: 50 },
+    ] } });
     const { result } = await renderHook(() => useCrosshair(
-      makeEngine(), padding, palette, formatValue, formatTime, font, true,
+      engine, padding, palette, formatValue, formatTime, font, true,
       onScrub, undefined, 0, undefined, undefined, undefined, undefined,
       undefined, undefined, "side", true, true, 8, 0, undefined, false, false,
       undefined, enabled ? { markers, radius: 16 } : undefined,
     ));
     const crosshair = result.current;
     setScrubbing(crosshair, true);
-    crosshair.scrubTime.set(1_700_000_015);
-    crosshair.scrubValue.set(50);
     crosshair.scrubX.set(160);
     const calls = jest.mocked(useAnimatedReaction).mock.calls;
     const [prepare, react] = calls[calls.length - 2];
@@ -1703,7 +1703,7 @@ describe("useCrosshair marker callback payload", () => {
       await act(async () => { react(current, previous); });
       previous = current;
     };
-    return { crosshair, onScrub, step };
+    return { crosshair, engine, onScrub, step };
   }
 
   it("reuses marker details between point updates and refreshes them without finger movement", async () => {
@@ -1733,13 +1733,14 @@ describe("useCrosshair marker callback payload", () => {
   });
 
   it("clears a trade readout once when entering an unpriced gap", async () => {
-    const { crosshair, onScrub, step } = await setup();
+    const { engine, onScrub, step } = await setup();
+    const prices = engine.data.get();
     await step();
-    crosshair.scrubValue.set(null);
+    engine.data.set([]);
     await step();
     await step();
     expect(onScrub.mock.calls.map(([point]) => point === null)).toEqual([false, true]);
-    crosshair.scrubValue.set(50);
+    engine.data.set(prices);
     await step();
     expect(onScrub.mock.calls[2][0].markers).toEqual([]);
   });

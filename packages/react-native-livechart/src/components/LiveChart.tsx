@@ -3379,21 +3379,30 @@ function ChartCandleLayer({ model }: { model: LiveChartModel }) {
   const scrubActive = crosshair.scrubActive;
   // ChartCandleLayer is single-series only; useCrosshair always supplies this
   // value (it is optional on the shared state type only for LiveChartSeries).
-  const scrubCandle = crosshair.scrubCandle!;
-  const scrubGap = crosshair.scrubGap!;
-  const scrubTime = crosshair.scrubTime;
+  const { scrubCandle, scrubGap, scrubTime } = crosshair;
+  // Left out without the focus, so a moving finger runs nothing here.
+  const focusSources = useMemo(
+    () => (focusOtherCandles
+      ? { scrubCandle: scrubCandle!, scrubGap: scrubGap!, scrubTime, candlesEngine, liveEngine, displayCandleWidth }
+      : null),
+    [focusOtherCandles, scrubCandle, scrubGap, scrubTime, candlesEngine, liveEngine, displayCandleWidth],
+  );
+  const { canvasWidth, canvasHeight, timestamp, displayWindow } = engineWhen(
+    focusOtherCandles,
+    engine,
+  );
   const currentFocusBucketTime = useDerivedValue(() => {
-    if (!focusOtherCandles) return null;
-    const candle = scrubCandle.get();
+    if (!focusSources) return null;
+    const candle = focusSources.scrubCandle.get();
     if (candle) return candle.time;
-    const gap = scrubGap.get();
+    const gap = focusSources.scrubGap.get();
     if (!gap) return null;
     return candleGapBucketStartAtTime(
       gap,
-      scrubTime.get(),
-      candlesEngine.get(),
-      liveEngine.get(),
-      displayCandleWidth.get(),
+      focusSources.scrubTime.get(),
+      focusSources.candlesEngine.get(),
+      focusSources.liveEngine.get(),
+      focusSources.displayCandleWidth.get(),
     );
   });
   // Keep the last selection after the current target clears so its clipped full-
@@ -3449,10 +3458,10 @@ function ChartCandleLayer({ model }: { model: LiveChartModel }) {
     return computeCandleFocusClip(
       focusBucket,
       effectivePadding,
-      engine.canvasWidth.get(),
-      engine.canvasHeight.get(),
-      engine.timestamp.get() - engine.displayWindow.get(),
-      engine.displayWindow.get(),
+      canvasWidth.get(),
+      canvasHeight.get(),
+      timestamp.get() - displayWindow.get(),
+      displayWindow.get(),
       displayCandleWidth.get(),
     );
   }, [
@@ -3460,10 +3469,10 @@ function ChartCandleLayer({ model }: { model: LiveChartModel }) {
     currentFocusBucketTime,
     lastFocusBucket,
     effectivePadding,
-    engine.canvasWidth,
-    engine.canvasHeight,
-    engine.timestamp,
-    engine.displayWindow,
+    canvasWidth,
+    canvasHeight,
+    timestamp,
+    displayWindow,
     displayCandleWidth,
   ]);
 

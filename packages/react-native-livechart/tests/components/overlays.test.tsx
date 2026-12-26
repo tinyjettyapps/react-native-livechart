@@ -34,6 +34,8 @@ import { useSharedValue, type SharedValue } from "react-native-reanimated";
 import { withSharedValueAccessors } from "../support/sharedValueMock";
 import { getAllByHostType } from "../rntl14";
 
+jest.mock("../../src/hooks/useFields", () => jest.requireActual("../support/fieldsMock").fieldsMock);
+
 const PULSE_ON = resolvePulse(true)!;
 
 const font = {

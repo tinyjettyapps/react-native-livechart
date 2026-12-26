@@ -10,12 +10,21 @@ import {
 import type { ReactNode } from "react";
 import { useDerivedValue, type SharedValue } from "react-native-reanimated";
 import { type ChartPadding } from "../draw/line";
-import { type TooltipLayout } from "../hooks/crosshairShared";
+import { HIDDEN_TOOLTIP, type TooltipLayout } from "../hooks/crosshairShared";
+import { useFields } from "../hooks/useFields";
 import { useCrosshairVisibleOpacity } from "../hooks/useCrosshairVisibleOpacity";
 import type { LiveChartPalette } from "../types";
 import type { ResolvedSelectionDotConfig } from "../core/resolveConfig";
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import { SelectionDotSlot } from "./SelectionDot";
+
+const TOOLTIP_FIELDS = [
+  "x", "y", "w", "h", "valueStr", "timeStr", "valueTextX", "timeTextX", "line1Y", "line2Y",
+] as const;
+
+type TooltipFields = {
+  [K in (typeof TOOLTIP_FIELDS)[number]]: SharedValue<TooltipLayout[K]>;
+};
 
 type CrosshairOverlayProps = {
   scrubX: SharedValue<number>;
@@ -159,17 +168,7 @@ export function CrosshairOverlay({
     [canvasHeight, padding.top, padding.bottom],
   );
 
-  const tipX = useDerivedValue(() => tooltipLayout.value.x);
-  const tipY = useDerivedValue(() => tooltipLayout.value.y);
-  const tipW = useDerivedValue(() => tooltipLayout.value.w);
-  const tipH = useDerivedValue(() => tooltipLayout.value.h);
-
-  const valueStr = useDerivedValue(() => tooltipLayout.value.valueStr);
-  const timeStr = useDerivedValue(() => tooltipLayout.value.timeStr);
-  const valueTextX = useDerivedValue(() => tooltipLayout.value.valueTextX);
-  const timeTextX = useDerivedValue(() => tooltipLayout.value.timeTextX);
-  const line1Y = useDerivedValue(() => tooltipLayout.value.line1Y);
-  const line2Y = useDerivedValue(() => tooltipLayout.value.line2Y);
+  const tip = useFields(tooltipLayout, TOOLTIP_FIELDS, HIDDEN_TOOLTIP);
 
   // Keep the built-in body in sync with computeTooltipLayout: when both rows
   // are disabled, retain the time row so the tooltip never renders empty.
@@ -231,10 +230,7 @@ export function CrosshairOverlay({
         scrubActive={scrubActive}
         selectionColor={selectionColor}
         showTooltip={showTooltip}
-        tipX={tipX}
-        tipY={tipY}
-        tipW={tipW}
-        tipH={tipH}
+        tip={tip}
         tooltipBorderRadius={tooltipBorderRadius}
         tooltipBackground={tooltipBackground}
         tooltipBorderColor={tooltipBorderColor}
@@ -242,12 +238,6 @@ export function CrosshairOverlay({
         renderTooltip={renderTooltip}
         tooltipShowValue={tooltipShowValue}
         effectiveTooltipShowTime={effectiveTooltipShowTime}
-        valueTextX={valueTextX}
-        timeTextX={timeTextX}
-        line1Y={line1Y}
-        line2Y={line2Y}
-        valueStr={valueStr}
-        timeStr={timeStr}
         font={font}
         tooltipColor={tooltipColor}
       >
@@ -338,10 +328,7 @@ function CrosshairVisibleLayer({
   scrubActive,
   selectionColor,
   showTooltip,
-  tipX,
-  tipY,
-  tipW,
-  tipH,
+  tip,
   tooltipBorderRadius,
   tooltipBackground,
   tooltipBorderColor,
@@ -350,12 +337,6 @@ function CrosshairVisibleLayer({
   renderTooltip,
   tooltipShowValue,
   effectiveTooltipShowTime,
-  valueTextX,
-  timeTextX,
-  line1Y,
-  line2Y,
-  valueStr,
-  timeStr,
   font,
   tooltipColor,
 }: {
@@ -375,10 +356,7 @@ function CrosshairVisibleLayer({
   scrubActive: SharedValue<number> | SharedValue<boolean>;
   selectionColor?: string | SharedValue<string>;
   showTooltip: boolean;
-  tipX: SharedValue<number>;
-  tipY: SharedValue<number>;
-  tipW: SharedValue<number>;
-  tipH: SharedValue<number>;
+  tip: TooltipFields;
   tooltipBorderRadius: number;
   tooltipBackground?: string;
   tooltipBorderColor?: string;
@@ -387,12 +365,6 @@ function CrosshairVisibleLayer({
   renderTooltip?: () => ReactNode;
   tooltipShowValue: boolean;
   effectiveTooltipShowTime: boolean;
-  valueTextX: SharedValue<number>;
-  timeTextX: SharedValue<number>;
-  line1Y: SharedValue<number>;
-  line2Y: SharedValue<number>;
-  valueStr: SharedValue<string>;
-  timeStr: SharedValue<string>;
   font: SkFont;
   tooltipColor?: string;
 }) {
@@ -419,10 +391,7 @@ function CrosshairVisibleLayer({
       />
       <CrosshairTooltip
         show={showTooltip}
-        tipX={tipX}
-        tipY={tipY}
-        tipW={tipW}
-        tipH={tipH}
+        tip={tip}
         borderRadius={tooltipBorderRadius}
         background={tooltipBackground ?? palette.tooltipBg}
         borderColor={tooltipBorderColor ?? palette.tooltipBorder}
@@ -430,12 +399,6 @@ function CrosshairVisibleLayer({
         renderTooltip={renderTooltip}
         showValue={tooltipShowValue}
         showTime={effectiveTooltipShowTime}
-        valueTextX={valueTextX}
-        timeTextX={timeTextX}
-        line1Y={line1Y}
-        line2Y={line2Y}
-        valueStr={valueStr}
-        timeStr={timeStr}
         font={font}
         valueColor={tooltipColor ?? palette.tooltipText}
         timeColor={palette.gridLabel}
@@ -479,10 +442,7 @@ function CrosshairLine({
 
 function CrosshairTooltip({
   show,
-  tipX,
-  tipY,
-  tipW,
-  tipH,
+  tip,
   borderRadius,
   background,
   borderColor,
@@ -491,21 +451,12 @@ function CrosshairTooltip({
   renderTooltip,
   showValue,
   showTime,
-  valueTextX,
-  timeTextX,
-  line1Y,
-  line2Y,
-  valueStr,
-  timeStr,
   font,
   valueColor,
   timeColor,
 }: {
   show: boolean;
-  tipX: SharedValue<number>;
-  tipY: SharedValue<number>;
-  tipW: SharedValue<number>;
-  tipH: SharedValue<number>;
+  tip: TooltipFields;
   borderRadius: number;
   background: string;
   borderColor: string;
@@ -514,12 +465,6 @@ function CrosshairTooltip({
   renderTooltip?: () => ReactNode;
   showValue: boolean;
   showTime: boolean;
-  valueTextX: SharedValue<number>;
-  timeTextX: SharedValue<number>;
-  line1Y: SharedValue<number>;
-  line2Y: SharedValue<number>;
-  valueStr: SharedValue<string>;
-  timeStr: SharedValue<string>;
   font: SkFont;
   valueColor: string;
   timeColor: string;
@@ -529,18 +474,18 @@ function CrosshairTooltip({
   return (
     <>
       <RoundedRect
-        x={tipX}
-        y={tipY}
-        width={tipW}
-        height={tipH}
+        x={tip.x}
+        y={tip.y}
+        width={tip.w}
+        height={tip.h}
         r={borderRadius}
         color={background}
       />
       <RoundedRect
-        x={tipX}
-        y={tipY}
-        width={tipW}
-        height={tipH}
+        x={tip.x}
+        y={tip.y}
+        width={tip.w}
+        height={tip.h}
         r={borderRadius}
         color={borderColor}
         style="stroke"
@@ -550,18 +495,18 @@ function CrosshairTooltip({
         <Group>
           {showValue ? (
             <SkiaText
-              x={valueTextX}
-              y={line1Y}
-              text={valueStr}
+              x={tip.valueTextX}
+              y={tip.line1Y}
+              text={tip.valueStr}
               font={font}
               color={valueColor}
             />
           ) : null}
           {showTime ? (
             <SkiaText
-              x={timeTextX}
-              y={showValue ? line2Y : line1Y}
-              text={timeStr}
+              x={tip.timeTextX}
+              y={showValue ? tip.line2Y : tip.line1Y}
+              text={tip.timeStr}
               font={font}
               color={timeColor}
             />

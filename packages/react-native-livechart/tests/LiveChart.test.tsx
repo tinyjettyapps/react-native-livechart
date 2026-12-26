@@ -8,6 +8,7 @@ import { makeMutable, useSharedValue, type SharedValue } from "react-native-rean
 import type { TestInstance } from "test-renderer";
 import { LiveChart } from "../src/components/LiveChart";
 import { getAllByHostType } from "./rntl14";
+import { fieldsMock } from "./support/fieldsMock";
 import * as customReferenceLines from "../src/components/CustomReferenceLineOverlay";
 import * as engineHooks from "../src/core/useLiveChartEngine";
 import * as badgeHooks from "../src/hooks/useBadge";
@@ -15,6 +16,7 @@ import * as candlePathHooks from "../src/hooks/useCandlePaths";
 import * as chartPathHooks from "../src/hooks/useChartPaths";
 import * as chartOverlayHooks from "../src/hooks/useChartOverlayContext";
 import * as crosshairHooks from "../src/hooks/useCrosshair";
+import * as fieldHooks from "../src/hooks/useFields";
 import * as degenHooks from "../src/hooks/useDegen";
 import * as panHooks from "../src/hooks/usePanScroll";
 import * as resetButtonHooks from "../src/hooks/useResetButton";
@@ -1746,6 +1748,7 @@ describe("free crosshair", () => {
   // Seed a held gesture before mount. The Jest mapper evaluates each drawing
   // primitive once, so its host props expose the resulting native coordinates.
   function holdScrub(x: number) {
+    jest.spyOn(fieldHooks, "useFields").mockImplementation(fieldsMock.useFields as never);
     jest.spyOn(crosshairHooks, "useCrosshair").mockImplementation((...args) => {
       const [engine] = args;
       engine.canvasWidth.set(400);

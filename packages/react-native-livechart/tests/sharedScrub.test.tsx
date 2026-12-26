@@ -9,7 +9,7 @@ import { useCrosshair } from "../src/hooks/useCrosshair";
 import type { ClosedHours } from "../src/math/closedHours";
 import { resolveTheme } from "../src/theme";
 import type { CandlePoint, LiveChartProps, ScrubPoint } from "../src/types";
-import { installMapperRegistry, mapperRunsDuring } from "./support/mapperRuns";
+import { inOneFrame, installMapperRegistry, mapperRunsDuring, runMapperPass } from "./support/mapperRuns";
 
 jest.mock("react-native-worklets", () => ({
   ...jest.requireActual("react-native-worklets"),
@@ -119,18 +119,22 @@ async function setup(options: Options | Options[] = {}) {
   );
   const everything = charts.map((_, i) => i);
   const screen = await render(tree(everything));
+  // Everything the finger changes shows on all charts after one pass.
   const call = (i: number, name: string, ...args: Parameters<Handler>) =>
     act(async () => {
       const gesture = name === "tap" ? charts[i].crosshair.tapGesture : charts[i].crosshair.gesture;
       const handlers = (gesture as unknown as { handlers: Record<string, Handler> }).handlers;
-      handlers[name === "tap" ? "onEnd" : name](...args);
+      inOneFrame(() => handlers[name === "tap" ? "onEnd" : name](...args));
     });
   return {
     charts,
     sharedTime,
     down: (i: number, time: number, y = 80) => call(i, "onStart", { x: xAt(time), y }),
     move: (i: number, time: number, y = 80) => call(i, "onUpdate", { x: xAt(time), y }),
-    lift: (i: number) => call(i, "onFinalize", { x: 0, y: 0 }),
+    lift: async (i: number) => {
+      await call(i, "onFinalize", { x: 0, y: 0 });
+      runMapperPass(1);
+    },
     tap: (i: number) => call(i, "tap", { x: 100, y: 80 }, true),
     show: (shown: number[]) => screen.rerender(tree(shown)),
     change: (changes: Options) => screen.rerender(tree(everything, changes)),

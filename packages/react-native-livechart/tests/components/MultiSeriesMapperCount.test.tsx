@@ -107,7 +107,7 @@ describe("multi-series mapper count", () => {
     expect(mockUseDerivedValue).toHaveBeenCalledTimes(seriesCount * 12);
   });
 
-  it("mounts only the five fixed candle-tooltip rows", async () => {
+  it("lays out all candle-tooltip rows with one mapper", async () => {
     mockUseDerivedValue.mockClear();
     await render(
       <MultiSeriesTooltipStack
@@ -117,6 +117,6 @@ describe("multi-series mapper count", () => {
       />,
     );
 
-    expect(mockUseDerivedValue).toHaveBeenCalledTimes(5 * 5);
+    expect(mockUseDerivedValue).toHaveBeenCalledTimes(1);
   });
 });

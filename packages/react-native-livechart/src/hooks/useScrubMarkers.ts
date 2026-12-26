@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import {
   useAnimatedReaction,
   useSharedValue,
@@ -37,6 +38,12 @@ export function useScrubMarkers(
   candleWidth = 60,
   gap?: SharedValue<ChartGap | null>,
 ): SharedValue<Marker[]> {
+  // Left out without marker readouts, so the clock and the finger run nothing here.
+  const enabled = options !== undefined;
+  const watched = useMemo(
+    () => (enabled ? { active, time, now, window, canvasWidth, candle, gap } : null),
+    [enabled, active, time, now, window, canvasWidth, candle, gap],
+  );
   const source = useSharedValue<Marker[]>([]);
   const selected = useSharedValue<Marker[]>([]);
   // A fresh shallow snapshot also detects .modify() edits where the caller
@@ -49,18 +56,18 @@ export function useScrubMarkers(
   );
   useAnimatedReaction(
     () => {
-      if (!options || !active.get() || gap?.get()) return null;
+      if (!options || !watched || !watched.active.get() || watched.gap?.get()) return null;
       return {
         markers: source.get(),
         tipTime: options.tipTime?.get(),
         range: scrubMarkerRange(
-          time.get(),
-          now.get(),
-          window.get(),
-          canvasWidth.get() - horizontalPadding,
+          watched.time.get(),
+          watched.now.get(),
+          watched.window.get(),
+          watched.canvasWidth.get() - horizontalPadding,
           options.radius,
           candleMode,
-          candle?.get()?.time ?? null,
+          watched.candle?.get()?.time ?? null,
           candleWidth,
         ),
       };
