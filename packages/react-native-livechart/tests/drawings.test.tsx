@@ -4,7 +4,7 @@ import React, { useState, type ReactElement, type ReactNode } from "react";
 import type { ComposedGesture, GestureType } from "react-native-gesture-handler";
 import { makeMutable, type SharedValue } from "react-native-reanimated";
 
-import { FibonacciLevels, TrendLine } from "../src/components/Drawing";
+import { FibonacciLevels, HorizontalLine, Measure, Rectangle, TrendLine } from "../src/components/Drawing";
 import { MovingAverage } from "../src/components/Indicator";
 import { Rsi } from "../src/components/IndicatorPanel";
 import { LiveChart } from "../src/components/LiveChart";
@@ -211,6 +211,7 @@ beforeEach(() => jest.useFakeTimers({ doNotFake: ["queueMicrotask"] }));
 afterEach(async () => {
   await act(async () => jest.runOnlyPendingTimers());
   jest.useRealTimers();
+  jest.restoreAllMocks();
 });
 
 describe("a fixed drawing", () => {
@@ -537,6 +538,394 @@ describe("drawing a new one", () => {
     expect(press(place(start)).fail).not.toHaveBeenCalled();
     expect(press(place(end), 2).fail).toHaveBeenCalled();
     expect(drawings().grab.get()).toBeNull();
+  });
+});
+
+/** Texts on the canvas, as [text, color, x, baseline]. Record them before rendering. */
+function recordTexts() {
+  jest.spyOn(Skia, "Color").mockImplementation((color) => color as never);
+  let color: unknown;
+  jest.spyOn(Skia, "Paint").mockImplementation(
+    () => ({ setColor: (next: unknown) => (color = next), setAntiAlias: () => {} }) as never,
+  );
+  (Skia.PictureRecorder as unknown as jest.Mock).mockImplementation(() => {
+    let texts: unknown[][] = [];
+    return {
+      beginRecording: () => ({
+        drawText: (text: string, x: number, y: number) => texts.push([text, color, x, y]),
+      }),
+      finishRecordingAsPicture: () => {
+        const picture = { texts };
+        texts = [];
+        return picture;
+      },
+    };
+  });
+}
+const textsOf = (view: View) =>
+  view.container
+    .queryAll(({ props }) => props.picture !== undefined)
+    .flatMap(({ props }) => (props.picture as { get: () => { texts?: [string, string, number, number][] } }).get().texts ?? []);
+type Box = { x: number; y: number; width: number; height: number };
+/** Not the patch behind a label, which has a color of its own. */
+const isBox = ({ props: { rect, color } }: { props: Record<string, unknown> }) =>
+  (rect as SharedValue<Box> | undefined)?.get !== undefined && !String(color).startsWith("rgb(");
+/** The fill and the outline of the only box. */
+const boxOf = (view: View) => {
+  const [fill, outline, ...rest] = view.container
+    .queryAll(isBox);
+  expect(rest).toEqual([]);
+  expect(outline.props.rect).toBe(fill.props.rect);
+  expect(outline.props.style).toBe("stroke");
+  return (fill.props.rect as SharedValue<Box>).get();
+};
+const boxBetween = ({ from, to }: Drawing) => {
+  const [a, b] = [place(from), place(to)];
+  return closeBox({
+    x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y),
+  });
+};
+const closeBox = (box: Box) =>
+  Object.fromEntries(Object.entries(box).map(([key, n]) => [key, expect.closeTo(n, 4)]));
+
+describe("HorizontalLine", () => {
+  const level = (price: number) =>
+    segment({ ...place(at(0, price)), x: mockPadding.left }, { ...place(at(0, price)), x: 400 - mockPadding.right });
+  const handle = (price: number) =>
+    `O${plain({ x: (400 + mockPadding.left - mockPadding.right) / 2, y: place(at(0, price)).y })},5`;
+  function Level({ initial, seen, props }: {
+    initial?: number; seen?: jest.Mock; props?: Partial<LiveChartProps>;
+  }) {
+    const [price, setPrice] = useState(initial);
+    const change = (next: number) => {
+      seen?.(next);
+      setPrice(next);
+    };
+    return chart(<HorizontalLine value={price} onChange={change} color={COLOR} />, props);
+  }
+
+  it("crosses the whole plot with its price on it, wherever the chart scrolls", async () => {
+    recordTexts();
+    const formatValue = (price: number) => `$${price.toFixed(1)}`;
+    const view = await show(chart(<HorizontalLine value={150} color={COLOR} />, { formatValue, yAxis: false, badge: false }));
+    expect(drawn(view)).toEqual([level(150)]);
+    const label = () => textsOf(view).filter(([, color]) => color === COLOR);
+    const { x, y } = place(at(-100, 150));
+    expect(label()).toEqual([["$150.0", COLOR, x + 4, y - 4]]);
+    // On a patch of background a little wider than the text.
+    const patch = view.container.queryAll(({ props }) => props.rect !== undefined).map(({ props }) => props);
+    expect(patch).toHaveLength(1);
+    expect(patch[0].color).toMatch(/^rgb\(/);
+    expect((patch[0].rect as SharedValue<Box>).get()).toMatchObject({ x: x + 1 });
+    await act(async () => mockEngine.timestamp.set(NOW - 5000));
+    expect(drawn(view)).toEqual([level(150)]);
+    // At the top of the plot the label goes below the line.
+    await act(async () => mockEngine.displayMax.set(150));
+    expect(label()[0][3]).toBeGreaterThan(mockPadding.top + 4);
+    await act(async () => mockEngine.displayMax.set(140));
+    expect(drawn(view)).toEqual([""]);
+    expect(label()).toEqual([]);
+  });
+
+  it("is placed under the finger by the next drag, however short, and follows it", async () => {
+    const seen = jest.fn();
+    const view = await show(<Level seen={seen} />);
+    expect(drawn(view)).toEqual(["", ""]);
+    const start = place(at(-50, 150));
+    await act(async () => { hold(start, place(at(-40, 170))); });
+    expect(drawn(view)).toEqual([level(170), handle(170)]);
+    // Back to 5 px from where it started: too short for a drawing with two ends.
+    const near = { x: start.x + 3, y: start.y - 4 };
+    await act(async () => {
+      handlers().onUpdate(near);
+      lift();
+    });
+    const price = 150 + (4 / (300 - mockPadding.top - mockPadding.bottom)) * 100;
+    expect(seen.mock.calls).toEqual([[expect.closeTo(price, 4)]]);
+    expect(drawn(view)).toEqual([level(price), handle(price)]);
+    // A tap places nothing.
+    const tapped = jest.fn();
+    await show(<Level key="tap" seen={tapped} />);
+    await dragFinger(start, { x: start.x + 1, y: start.y });
+    expect(tapped).not.toHaveBeenCalled();
+  });
+
+  it("moves up and down from anywhere along it, and stays on the plot", async () => {
+    const seen = jest.fn();
+    const view = await show(<Level initial={150} seen={seen} />);
+    const down = beside(at(-90, 150), 0, 6);
+    const moved = beside(at(-20, 170), 0, 6);
+    await dragFinger(down, moved);
+    expect(seen.mock.calls).toEqual([[expect.closeTo(170, 4)]]);
+    expect(drawn(view)[0]).toBe(level(170));
+    await dragFinger(place(at(-90, 170)), { x: 100, y: -200 });
+    expect(seen).toHaveBeenLastCalledWith(expect.closeTo(200, 4));
+  });
+
+  it("takes zero for a level, on a percentage axis and else", async () => {
+    const seen = jest.fn();
+    const view = await render(<Level initial={0} seen={seen} />);
+    await layOut();
+    await act(async () => mockEngine.displayMin.set(-200));
+    // Halfway between -200 and 200.
+    const y = (300 - mockPadding.bottom + mockPadding.top) / 2;
+    expect(drawn(view)[0]).toBe(segment({ x: mockPadding.left, y }, { x: 400 - mockPadding.right, y }));
+    expect(press({ x: 60, y }).fail).not.toHaveBeenCalled();
+  });
+
+  it("gives back the value under the finger on a log axis and beside closed hours", async () => {
+    const seen = jest.fn();
+    const props = {
+      priceScale: "logarithmic" as const, closedHours: [{ from: NOW - 5000, to: NOW - 45 }],
+    };
+    await show(<Level initial={120} seen={seen} props={props} />, true);
+    await dragFinger(place(at(-50, 120), true), place(at(-30, 180), true));
+    expect(seen.mock.calls).toEqual([[expect.closeTo(180, 4)]]);
+  });
+
+  it("lets touches through when it is fixed", async () => {
+    await show(chart(<HorizontalLine value={150} />));
+    expect(press(place(at(-50, 150))).fail).toHaveBeenCalled();
+  });
+});
+
+describe("Rectangle", () => {
+  function Rect({ initial, seen, props }: {
+    initial?: Drawing; seen?: jest.Mock; props?: Partial<LiveChartProps>;
+  }) {
+    const [ends, setEnds] = useState(initial);
+    const change = (next: Drawing) => {
+      seen?.(next);
+      setEnds(next);
+    };
+    return chart(<Rectangle from={ends?.from} to={ends?.to} onChange={change} color={COLOR} />, props);
+  }
+  const { from, to } = LINE;
+
+  it("fills the area between two corners, up to just outside the plot", async () => {
+    const view = await show(chart(<Rectangle {...LINE} color={COLOR} intervals={[4, 2]} />));
+    expect(boxOf(view)).toEqual(boxBetween(LINE));
+    expect(view.container.queryAll(({ props }) => String(props.intervals) === "4,2")).toHaveLength(1);
+    // The left edge scrolls off: out of sight, but not far away.
+    await act(async () => mockEngine.timestamp.set(NOW + 60));
+    expect(boxOf(view).x).toBe(mockPadding.left - 20);
+    await act(async () => mockEngine.timestamp.set(NOW + 1000));
+    expect(boxOf(view)).toMatchObject({ x: mockPadding.left - 20, width: 0 });
+  });
+
+  it("is drawn by one drag, and shows its four handles", async () => {
+    const seen = jest.fn();
+    const view = await show(<Rect seen={seen} />);
+    expect(boxOf(view)).toEqual({ x: -100, y: -100, width: 0, height: 0 });
+    await act(async () => { hold(place(from), place(at(-40, 150)), place(to)); });
+    expect(boxOf(view)).toEqual(boxBetween(LINE));
+    expect(seen).not.toHaveBeenCalled();
+    await act(async () => lift());
+    expect(seen.mock.calls).toEqual([[close(LINE)]]);
+    const corners = [from, to, { ...from, value: to.value }, { ...to, value: from.value }];
+    expect(drawn(view)).toEqual([corners.map((corner) => `O${plain(place(corner))},5`).join(" ")]);
+    // One too small is no box.
+    seen.mockClear();
+    await show(<Rect key="small" seen={seen} />);
+    await dragFinger(place(from), beside(from, 5, -5));
+    expect(seen).not.toHaveBeenCalled();
+  });
+
+  const target = at(-50, 140);
+  it.each<[string, LiveChartPoint, Drawing]>([
+    ["first corner", from, { from: target, to }],
+    ["second corner", to, { from, to: target }],
+    ["corner above the first", at(-60, 180), { from: { ...from, time: target.time }, to: { ...to, value: 140 } }],
+    ["corner below the second", at(-20, 120), { from: { ...from, value: 140 }, to: { ...to, time: target.time } }],
+  ])("resizes by its %s", async (_, corner, expected) => {
+    const seen = jest.fn();
+    const view = await show(<Rect initial={LINE} seen={seen} />);
+    await dragFinger(place(corner), place(target));
+    expect(seen.mock.calls).toEqual([[close(expected)]]);
+    expect(boxOf(view)).toEqual(boxBetween(expected));
+  });
+
+  it("moves by any edge, and leaves touches inside to the chart", async () => {
+    const seen = jest.fn();
+    await show(<Rect initial={LINE} seen={seen} />);
+    const inside = place(at(-40, 150));
+    expect(press(inside).fail).toHaveBeenCalled();
+    expect(drawings().hitTest(inside.x, inside.y)).toBe(false);
+    // The left edge, then the top one.
+    await dragFinger(place(at(-60, 150)), place(at(-65, 145)));
+    const first = { from: at(-65, 115), to: at(-25, 175) };
+    expect(seen).toHaveBeenLastCalledWith(close(first));
+    await dragFinger(place(at(-45, 175)), place(at(-40, 180)));
+    expect(seen).toHaveBeenLastCalledWith(close(LINE));
+  });
+
+  it("keeps real times and prices on a log axis with closed hours", async () => {
+    const seen = jest.fn();
+    const closedHours = [{ from: NOW - 5000, to: NOW - 45 }];
+    // 55 s of trading before NOW, and 20 s.
+    const initial = { from: { time: NOW - 5010, value: 120 }, to: at(-20, 180) };
+    await show(<Rect initial={initial} seen={seen} props={{ closedHours, priceScale: "logarithmic" }} />, true);
+    await act(async () => mockEngine.timestamp.set(NOW - 4955));
+    await dragFinger(place(at(-55, 180), true), place(at(-65, 150), true));
+    expect(seen.mock.calls).toEqual([
+      [close({ from: { time: NOW - 5020, value: 120 }, to: at(-20, 150) })],
+    ]);
+  });
+});
+
+describe("Measure", () => {
+  const [UP, DOWN] = ["#00ff00", "#ff0000"];
+  const props: Partial<LiveChartProps> = {
+    palette: { candleUp: UP, candleDown: DOWN }, formatValue: (price) => price.toFixed(1), yAxis: false, badge: false,
+  };
+  const labelOf = (view: View) => textsOf(view).filter(([text]) => text.includes(" · "));
+  const colorsOf = (view: View) =>
+    view.container
+      .queryAll(isBox)
+      .map(({ props: { color } }) => (color as SharedValue<string>).get());
+
+  it("says how far the price moved, and turns red when it falls under the finger", async () => {
+    recordTexts();
+    const onChange = jest.fn();
+    const view = await show(chart(<Measure {...LINE} onChange={onChange} />, props));
+    expect(boxOf(view)).toEqual(boxBetween(LINE));
+    expect(labelOf(view).map(([text, color]) => [text, color])).toEqual([["+60.0 (+50.00%) · 40s", UP]]);
+    expect(colorsOf(view)).toEqual([UP, UP]);
+    await act(async () => { hold(place(LINE.to), place(at(30, 108))); });
+    // Held at the live edge, since the finger can't leave the plot.
+    expect(labelOf(view).map(([text, color]) => [text, color])).toEqual([["-12.0 (-10.00%) · 1m", DOWN]]);
+    expect(colorsOf(view)).toEqual([DOWN, DOWN]);
+    await act(async () => lift());
+    expect(onChange.mock.calls).toEqual([[close({ from: LINE.from, to: at(0, 108) })]]);
+  });
+
+  it("keeps its label on the plot, and drops it once the box is gone", async () => {
+    recordTexts();
+    const view = await show(chart(<Measure {...LINE} />, props));
+    const { right } = mockPadding;
+    await act(async () => mockEngine.timestamp.set(NOW - 55));
+    const [[, , x, y]] = labelOf(view);
+    expect(x).toBeLessThan(400 - right);
+    expect(y).toBeGreaterThan(mockPadding.top);
+    await act(async () => mockEngine.timestamp.set(NOW - 5000));
+    expect(labelOf(view)).toEqual([]);
+  });
+
+  it.each([
+    ["linear", "+60 (+50.00%) · 40s"],
+    ["percentage", "+60.00 pts · 40s"],
+    ["indexedTo100", "+60.00 pts · 40s"],
+  ] as const)("on a %s LiveChartSeries says %s", async (priceScale, text) => {
+    recordTexts();
+    const series = makeMutable<SeriesConfig[]>([
+      { id: "a", color: "red", data: [at(-90, 110), at(-10, 150)], value: 150 },
+    ]);
+    const measure = (ends: Drawing) => (
+      <LiveChartSeries
+        series={series} timeWindow={100} nowOverride={NOW} priceScale={priceScale}
+        formatValue={priceScale === "linear" ? String : undefined}
+      >
+        <Measure {...ends} />
+      </LiveChartSeries>
+    );
+    const view = await show(measure(LINE));
+    expect(labelOf(view).map(([shown]) => shown)).toEqual([text]);
+    await view.rerender(measure({ from: LINE.to, to: { ...LINE.from, time: NOW } }));
+    const fall = priceScale === "linear" ? "-60 (-33.33%) · 20s" : "-60.00 pts · 20s";
+    expect(labelOf(view).map(([shown]) => shown)).toEqual([fall]);
+  });
+
+  it("keeps to prices on a LiveChart whose axis shows percentages", async () => {
+    recordTexts();
+    const view = await show(chart(<Measure {...LINE} />, { ...props, priceScale: "percentage" }));
+    expect(labelOf(view).map(([text]) => text)).toEqual(["+60.0 (+50.00%) · 40s"]);
+  });
+});
+
+it.each([
+  // Placing it, its line, its label, and the label's background and picture.
+  ["HorizontalLine", <HorizontalLine key="a" value={150} />, 5],
+  // Placing it and its box.
+  ["Rectangle", <Rectangle key="a" {...LINE} />, 2],
+  // The same, its color, its label, and the label's background and picture.
+  ["Measure", <Measure key="a" {...LINE} />, 6],
+])("%s recalculates only what it draws when the chart moves", async (_, tool, own) => {
+  const run = () => mapperRunsDuring(() => mockEngine.timestamp.set(NOW + 1));
+  const plain = await show(chart(<MovingAverage />));
+  const before = [mapperCount(), run()];
+  await plain.unmount();
+  await show(chart(<><MovingAverage />{tool}</>));
+  // One more for the clip, which only follows the chart's size.
+  expect([mapperCount() - before[0], run() - before[1]]).toEqual([own + 1, own]);
+});
+
+describe.each<[string, (onChange: jest.Mock) => ReactElement, (view: View) => unknown]>([
+  ["HorizontalLine", (onChange) => <HorizontalLine value={180} onChange={onChange} color={COLOR} />,
+    (view) => drawn(view)],
+  ["Rectangle", (onChange) => <Rectangle {...LINE} onChange={onChange} color={COLOR} />, boxOf],
+  ["Measure", (onChange) => <Measure {...LINE} onChange={onChange} />, boxOf],
+])("%s, as every drawing,", (_, tool, look) => {
+  const grab = LINE.to;
+  const target = at(-30, 160);
+
+  it("returns to its props when the app keeps the old ones, and comes to rest", async () => {
+    const onChange = jest.fn();
+    const view = await show(chart(tool(onChange)));
+    const before = look(view);
+    // Whatever the drawing publishes makes the canvas draw again.
+    let published = 0;
+    view.container
+      .queryAll(({ props }) => props.rect !== undefined || props.picture !== undefined || props.color === COLOR)
+      .map(({ props }) => (props.rect ?? props.picture ?? props.path) as SharedValue<unknown>)
+      .forEach((part, i) => part.addListener(-1 - i, () => published++));
+    await dragFinger(place(grab), place(target));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(look(view)).not.toEqual(before);
+    await act(async () => {
+      jest.advanceTimersByTime(200);
+      runMapperPass(2);
+    });
+    expect(look(view)).toEqual(before);
+    expect(drawings().layer.drag.get()).toBeNull();
+    expect(published).toBeGreaterThan(0);
+    published = 0;
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+      runMapperPass(5);
+    });
+    expect(published).toBe(0);
+  });
+
+  it("lets go when it is removed under the finger", async () => {
+    const onChange = jest.fn();
+    const view = await show(chart(tool(onChange)));
+    await act(async () => { hold(place(grab), place(target)); });
+    await view.rerender(chart(<MovingAverage />));
+    expect(drawings().grab.get()).toBeNull();
+    expect(drawings().layer.drag.get()).toBeNull();
+    await act(async () => lift());
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("leaves touches elsewhere to the chart", async () => {
+    const onChange = jest.fn();
+    await show(chart(tool(onChange)));
+    const elsewhere = place(at(-85, 110));
+    expect(press(elsewhere).fail).toHaveBeenCalled();
+    expect(drawings().hitTest(elsewhere.x, elsewhere.y)).toBe(false);
+    expect(drawings().hitTest(place(grab).x, place(grab).y)).toBe(true);
+  });
+
+  it.each<[string, Partial<LiveChartProps>]>([
+    ["sleeping", { paused: true, autoSleep: true }],
+    ["static", { static: true }],
+  ])("can be moved on a %s chart without waking it", async (__, props) => {
+    const onChange = jest.fn();
+    await show(chart(tool(onChange), props));
+    const time = mockEngine.timestamp.get();
+    await dragFinger(place(grab), place(target));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(mockEngine.timestamp.get()).toBe(time);
   });
 });
 

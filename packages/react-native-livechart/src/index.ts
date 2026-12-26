@@ -22,7 +22,7 @@ export { Atr, IndicatorBars, IndicatorPanel, Macd, Rsi, Stochastic, Volume } fro
 
 // ── Drawings (children of either chart) ──────────────────────────────────────
 
-export { FibonacciLevels, TrendLine } from "./components/Drawing";
+export { FibonacciLevels, HorizontalLine, Measure, Rectangle, TrendLine } from "./components/Drawing";
 
 // ── Utilities ────────────────────────────────────────────────────────────────
 
@@ -87,6 +87,7 @@ export type {
   GradientConfig,
   GridMetrics,
   GridStyleConfig,
+  HorizontalLineProps,
   IndicatorBarsProps,
   IndicatorLineStyle,
   IndicatorPanelLayout,
@@ -116,6 +117,7 @@ export type {
   MarkerPressEvent,
   MarkerRenderContext,
   MarkerSide,
+  MeasureProps,
   Momentum,
   MomentumConfig,
   MotionMetrics,
@@ -127,6 +129,7 @@ export type {
   PriceScaleMode,
   PulseConfig,
   RangeAnimationConfig,
+  RectangleProps,
   SeriesRangeAnimationConfig,
   ReferenceLine,
   ReferenceLineBadgeConfig,

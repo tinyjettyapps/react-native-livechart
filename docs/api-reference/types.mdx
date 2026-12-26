@@ -295,6 +295,21 @@ interface TrendLineProps {
 interface FibonacciLevelsProps extends TrendLineProps {
   levels?: number[]; // 0 at `to`, 1 at `from`; default [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]
 }
+
+interface HorizontalLineProps {
+  value?: number;                     // in the units of the price axis
+  onChange?: (value: number) => void; // makes it draggable; without value, the next drag places it
+  color?: string;
+  strokeWidth?: number;               // default 1.5
+  opacity?: number;
+  intervals?: [number, number];
+}
+
+// `from` and `to` are opposite corners.
+type RectangleProps = Omit<TrendLineProps, "extend">;
+
+// Colored by the palette's `candleUp` and `candleDown`. Default strokeWidth 1.
+type MeasureProps = Omit<RectangleProps, "color">;
 ```
 
 See [Drawings](/guides/drawings).

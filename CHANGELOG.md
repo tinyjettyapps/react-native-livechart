@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Drawings as children of either chart: `TrendLine` and `FibonacciLevels`, between two
   points in time and price. With `onChange` the user can move an end or the whole
   drawing, and a drawing without `from` and `to` is drawn by the next drag on the plot.
+- Three more drawings: `HorizontalLine`, a price level with its price on it, `Rectangle`,
+  a box that can be dragged by all four corners, and `Measure`, a box that says how far
+  the price moved, in percent too, and in how much time.
 - `LiveChartSeries` accepts `autoSleep`, `static` and `isFrameLoopActive`, as `LiveChart`
   does. A paused, parked, still or off-screen chart can now stop drawing entirely.
 

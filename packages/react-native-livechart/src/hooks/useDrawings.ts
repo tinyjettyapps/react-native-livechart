@@ -9,7 +9,7 @@ import {
   draggedEnds,
   drawingView,
   grabDrawing,
-  toScreen,
+  isTooShort,
   type DrawingDrag,
   type DrawingGrab,
   type DrawingView,
@@ -21,8 +21,6 @@ import { useLatestCallback } from "./useLatestCallback";
 
 /** Travel (px) past which a held drawing starts moving. */
 const DRAG_ACTIVATE_PX = 4;
-/** A new drawing shorter than this (px) was not meant as one. */
-const MIN_LENGTH_PX = 10;
 /** How long (ms) a dropped drawing waits for the app to pass back new ends. */
 const ANSWER_MS = 100;
 
@@ -208,13 +206,7 @@ export function useDrawings(
         if (!held || !current || current.dropped) return;
         const view = readDrawingView(scale);
         const dropped = view && draggedEnds(current, view);
-        if (!dropped) {
-          drag.set(null);
-          return;
-        }
-        const from = toScreen(dropped.from, view);
-        const to = toScreen(dropped.to, view);
-        if (current.isNew && Math.hypot(to.x - from.x, to.y - from.y) < MIN_LENGTH_PX) {
+        if (!dropped || isTooShort(current, dropped, view)) {
           drag.set(null);
           return;
         }

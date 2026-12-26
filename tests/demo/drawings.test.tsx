@@ -1,6 +1,6 @@
 import { act, fireEvent, render } from "@testing-library/react-native";
 import { Children, type ReactElement, type ReactNode } from "react";
-import type { TrendLineProps } from "react-native-livechart";
+import type { HorizontalLineProps, TrendLineProps } from "react-native-livechart";
 import DrawingsScreen from "../../app/demo/drawings";
 
 jest.mock("../../demo-lib/DemoScreen", () => ({
@@ -13,6 +13,7 @@ jest.mock("react-native-livechart", () => ({
     return null;
   },
   TrendLine: "TrendLine", FibonacciLevels: "FibonacciLevels",
+  HorizontalLine: "HorizontalLine", Rectangle: "Rectangle", Measure: "Measure",
 }));
 
 beforeEach(() => jest.useFakeTimers());
@@ -40,4 +41,20 @@ it("arms one tool at a time, keeps what was drawn and clears it", async () => {
   expect(shown()).toHaveLength(1);
   await fireEvent.press(screen.getByText("Clear"));
   expect(shown()).toEqual([]);
+});
+
+it("keeps a price for a level and two ends for the other tools", async () => {
+  const screen = await render(<DrawingsScreen />);
+  await fireEvent.press(screen.getByText("Price level"));
+  const [level] = shown() as ReactElement[] as ReactElement<HorizontalLineProps>[];
+  expect(level.props.value).toBeUndefined();
+  // Zero is a price too: the level is placed, and waits no longer.
+  await act(async () => level.props.onChange!(0));
+  for (const label of ["Rectangle", "Measure"]) {
+    await fireEvent.press(screen.getByText(label));
+    await act(async () => shown().at(-1)!.props.onChange!(ends));
+  }
+  expect(shown().map(({ type }) => type)).toEqual(["HorizontalLine", "Rectangle", "Measure"]);
+  expect(shown()[0].props).toMatchObject({ value: 0 });
+  expect(shown()[2].props).toMatchObject(ends);
 });

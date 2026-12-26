@@ -3590,6 +3590,8 @@ function ChartMainPlotLayer({
                   palette={palette}
                   font={skiaFont}
                   formatValue={formatValue}
+                  // Percent and index labels aside, this chart's axis is in prices.
+                  isRebased={false}
                 >
                   {children}
                 </DrawingLayer>

@@ -935,6 +935,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     indicatorRanges,
     indicatorReadouts,
     seriesOnAxis: series,
+    isRebasedScale: isRebased(priceScale),
     presentationTime,
     drawingLayer,
     panelAreas,
@@ -1273,6 +1274,7 @@ function SeriesIndicatorLayer({ model }: { model: LiveChartSeriesModel }) {
               palette={model.palette}
               font={model.skiaFont}
               formatValue={model.formatValue}
+              isRebased={model.isRebasedScale}
             >
               {model.children}
             </DrawingLayer>

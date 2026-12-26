@@ -1,7 +1,7 @@
 import type { ChartPadding } from "../draw/line";
 import type { Drawing, LiveChartPoint, TrendLineProps } from "../types";
 import { toChartTime, toRealTime, type ClosedHours } from "./closedHours";
-import { fractionToPrice, priceToFraction } from "./priceScale";
+import { formatIndexed, formatPercent, fractionToPrice, isUsableBase, priceToFraction, toAxisUnits } from "./priceScale";
 
 type Extend = NonNullable<TrendLineProps["extend"]>;
 
@@ -32,23 +32,42 @@ export interface ScreenLine {
   y2: number;
 }
 
-/** What a drawing looks like, besides where its two ends are. */
-export interface DrawingShape {
-  extend: Extend;
-  /** Fibonacci levels. `null` for a trend line. */
-  levels: number[] | null;
+export interface ScreenRect extends ScreenPoint {
+  width: number;
+  height: number;
 }
 
+/** What a drawing looks like, besides where its two ends are. */
+export type DrawingShape =
+  | { kind: "trend"; extend: Extend }
+  | { kind: "fibonacci"; extend: Extend; levels: number[] }
+  /** Across the whole plot at the value of `to`. `from` and both times don't count. */
+  | { kind: "horizontal" }
+  /** Between the two ends as opposite corners. */
+  | { kind: "box" };
+
 /** A drawing the user can change. Without `ends` it waits to be drawn. */
-export interface EditableDrawing extends DrawingShape {
+export interface EditableDrawing {
   id: string;
   ends: Drawing | null;
+  shape: DrawingShape;
 }
+
+/** An end, or one of a box's other two corners: the time of one end, the value of the other. */
+type HandlePart = keyof Drawing | "fromTo" | "toFrom";
+
+const HANDLE_ENDS: Record<HandlePart, { time: keyof Drawing; value: keyof Drawing }> = {
+  from: { time: "from", value: "from" },
+  to: { time: "to", value: "to" },
+  fromTo: { time: "from", value: "to" },
+  toFrom: { time: "to", value: "from" },
+};
 
 /** What a finger holds on to. */
 export interface DrawingGrab {
   id: string;
-  part: keyof Drawing | "line";
+  kind: DrawingShape["kind"];
+  part: HandlePart | "line";
   /** Where both ends were when the finger came down. An end not held stays there. */
   ends: Drawing;
   /** Distance (px) from the finger to each end. */
@@ -70,6 +89,10 @@ export const HANDLE_RADIUS = 5;
 /** Touch radius (px) of a handle, and reach (px) around a line. */
 const HANDLE_REACH = 22;
 const LINE_REACH = 14;
+/** A new drawing shorter than this (px) was not meant as one. */
+const MIN_LENGTH_PX = 10;
+/** How far (px) past the plot a box may go, so that an edge out there is not seen. */
+const BOX_MARGIN = 20;
 
 /** `null` before the chart has a size and a range. */
 export function drawingView(
@@ -148,9 +171,22 @@ export function draggedEnds(
       to: toDrawingPoint({ x: x + to.x, y: y + to.y }, view),
     };
   }
-  const { x, y } = offset[part];
-  const held = toDrawingPoint(clampToPlot({ x: finger.x + x, y: finger.y + y }, view), view);
-  return part === "from" ? { from: held, to: ends.to } : { from: ends.from, to: held };
+  const { time, value } = HANDLE_ENDS[part];
+  const corner = { x: finger.x + offset[time].x, y: finger.y + offset[value].y };
+  const held = toDrawingPoint(clampToPlot(corner, view), view);
+  const moved = { ...ends };
+  moved[time] = { ...moved[time], time: held.time };
+  moved[value] = { ...moved[value], value: held.value };
+  return moved;
+}
+
+/** Whether a new drawing is so small that it was a slip of the finger. */
+export function isTooShort({ kind, isNew }: DrawingGrab, ends: Drawing, view: DrawingView): boolean {
+  "worklet";
+  if (!isNew || kind === "horizontal") return false;
+  const from = toScreen(ends.from, view);
+  const to = toScreen(ends.to, view);
+  return Math.hypot(to.x - from.x, to.y - from.y) < MIN_LENGTH_PX;
 }
 
 /** The part of the line through `a` and `b` that is on the plot, or `null`. */
@@ -197,18 +233,24 @@ export function formatLevel(level: number): string {
   return `${Number((level * 100).toFixed(2))}%`;
 }
 
-/** Every line of a drawing that is on the plot, levels in the order they were given. */
+/** The lines of a drawing that are on the plot, levels in the order they were given. */
 export function drawingLines(
   ends: Drawing,
-  { extend, levels }: DrawingShape,
+  shape: DrawingShape,
   view: DrawingView,
 ): { trend: ScreenLine | null; levels: (ScreenLine & { level: number })[] } {
   "worklet";
   const from = toScreen(ends.from, view);
   const to = toScreen(ends.to, view);
-  if (!levels) return { trend: visibleLine(from, to, extend, view), levels: [] };
+  if (shape.kind === "box") return { trend: null, levels: [] };
+  if (shape.kind === "horizontal") {
+    const { left, right } = view;
+    return { trend: visibleLine({ x: left, y: to.y }, { x: right, y: to.y }, "none", view), levels: [] };
+  }
+  const { extend } = shape;
+  if (shape.kind === "trend") return { trend: visibleLine(from, to, extend, view), levels: [] };
   const lines: (ScreenLine & { level: number })[] = [];
-  for (const level of levels) {
+  for (const level of shape.levels) {
     const { y } = toScreen({ time: ends.from.time, value: levelValue(ends, level) }, view);
     const line = visibleLine(
       { x: Math.min(from.x, to.x), y },
@@ -221,15 +263,56 @@ export function drawingLines(
   return { trend: visibleLine(from, to, "none", view), levels: lines };
 }
 
+/** The lines a finger can take a drawing by. A box has only its edges: touches inside go to the chart. */
+function grabLines(ends: Drawing, shape: DrawingShape, view: DrawingView): ScreenLine[] {
+  "worklet";
+  if (shape.kind !== "box") {
+    const { trend, levels } = drawingLines(ends, shape, view);
+    return trend ? [trend, ...levels] : levels;
+  }
+  const from = toScreen(ends.from, view);
+  const to = toScreen(ends.to, view);
+  const corners = [from, { x: to.x, y: from.y }, to, { x: from.x, y: to.y }];
+  const edges: ScreenLine[] = [];
+  corners.forEach((corner, i) => {
+    const edge = visibleLine(corner, corners[(i + 1) % 4], "none", view);
+    if (edge) edges.push(edge);
+  });
+  return edges;
+}
+
+/** Where a drawing's handles are, on the plot or not. */
+export function drawingHandles(
+  ends: Drawing,
+  { kind }: DrawingShape,
+  view: DrawingView,
+): (ScreenPoint & { part: HandlePart })[] {
+  "worklet";
+  const from = toScreen(ends.from, view);
+  const to = toScreen(ends.to, view);
+  if (kind === "horizontal") return [{ part: "to", x: (view.left + view.right) / 2, y: to.y }];
+  const handles: (ScreenPoint & { part: HandlePart })[] = [
+    { part: "from", ...from },
+    { part: "to", ...to },
+  ];
+  if (kind === "box") {
+    handles.push({ part: "fromTo", x: from.x, y: to.y }, { part: "toFrom", x: to.x, y: from.y });
+  }
+  return handles;
+}
+
 /** The area the levels span, cut off at the plot's edges. */
-export function levelsBox(ends: Drawing, { extend, levels }: DrawingShape, view: DrawingView) {
+export function levelsBox(
+  ends: Drawing,
+  { extend, levels }: Extract<DrawingShape, { kind: "fibonacci" }>,
+  view: DrawingView,
+): ScreenRect {
   "worklet";
   const { left, right } = view;
   const at = (time: number, level: number) =>
     clampToPlot(toScreen({ time, value: levelValue(ends, level) }, view), view);
-  const all = levels ?? [];
-  const a = at(ends.from.time, Math.min(...all));
-  const b = at(ends.to.time, Math.max(...all));
+  const a = at(ends.from.time, Math.min(...levels));
+  const b = at(ends.to.time, Math.max(...levels));
   const x = extend === "both" ? left : Math.min(a.x, b.x);
   const y = Math.min(a.y, b.y);
   return {
@@ -238,6 +321,90 @@ export function levelsBox(ends: Drawing, { extend, levels }: DrawingShape, view:
     width: (extend === "none" ? Math.max(a.x, b.x) : right) - x,
     height: Math.max(a.y, b.y) - y,
   };
+}
+
+/** The area between the two ends. Far off the plot it stops, which keeps a dashed edge short. */
+export function cornersBox(ends: Drawing, view: DrawingView): ScreenRect {
+  "worklet";
+  const area = {
+    ...view,
+    left: view.left - BOX_MARGIN,
+    right: view.right + BOX_MARGIN,
+    top: view.top - BOX_MARGIN,
+    bottom: view.bottom + BOX_MARGIN,
+  };
+  const a = clampToPlot(toScreen(ends.from, view), area);
+  const b = clampToPlot(toScreen(ends.to, view), area);
+  return {
+    x: Math.min(a.x, b.x),
+    y: Math.min(a.y, b.y),
+    width: Math.abs(a.x - b.x),
+    height: Math.abs(a.y - b.y),
+  };
+}
+
+/** Baseline of a label above `y`, or below it when the plot has no room above. */
+export function labelBaseline(y: number, size: number, gap: number, { top }: DrawingView): number {
+  "worklet";
+  return y - gap - size >= top ? y - gap : Math.max(y, top) + gap + size;
+}
+
+/** Where a box's label goes: centered over the part on the plot. `null` when there is none. */
+export function boxLabelPlace(
+  { x, y, width, height }: ScreenRect,
+  textWidth: number,
+  size: number,
+  gap: number,
+  view: DrawingView,
+): ScreenPoint | null {
+  "worklet";
+  const { left, right, top, bottom } = view;
+  if (x > right || x + width < left || y > bottom || y + height < top) return null;
+  const middle = (Math.max(x, left) + Math.min(x + width, right)) / 2;
+  return {
+    x: Math.max(left + gap, Math.min(right - gap - textWidth, middle - textWidth / 2)),
+    y: labelBaseline(y, size, gap, view),
+  };
+}
+
+const TIME_UNITS: [seconds: number, name: string][] = [[86400, "d"], [3600, "h"], [60, "m"], [1, "s"]];
+
+/** The two largest units of a time span: `2d 4h`, `5m 30s`, `-1h`. */
+export function formatSpan(seconds: number): string {
+  "worklet";
+  let rest = Math.round(Math.abs(seconds));
+  const parts: string[] = [];
+  for (const [size, name] of TIME_UNITS) {
+    const count = Math.floor(rest / size);
+    rest -= count * size;
+    if (count > 0) parts.push(`${count}${name}`);
+    // The unit after the largest is the last, also when there is none of it.
+    else if (parts.length > 0) break;
+    if (parts.length === 2) break;
+  }
+  if (parts.length === 0) return "0s";
+  return (seconds < 0 ? "-" : "") + parts.join(" ");
+}
+
+/**
+ * What a measurement says, from `from` to `to`. On an axis that is in percent or index
+ * points already (`isRebased`), the change is in points: a percentage of those would mean nothing.
+ */
+export function measureText(
+  { from, to }: Drawing,
+  formatValue: (value: number) => string,
+  isRebased: boolean,
+): string {
+  "worklet";
+  const change = to.value - from.value;
+  const sign = change > 0 ? "+" : change < 0 ? "-" : "";
+  const size = Math.abs(change);
+  const span = formatSpan(to.time - from.time);
+  if (isRebased) return `${sign}${formatIndexed(size)} pts · ${span}`;
+  const percent = isUsableBase(from.value)
+    ? ` (${formatPercent(toAxisUnits(to.value, from.value, "percentage"))})`
+    : "";
+  return `${sign}${formatValue(size)}${percent} · ${span}`;
 }
 
 export function distanceToLine({ x, y }: ScreenPoint, { x1, y1, x2, y2 }: ScreenLine): number {
@@ -273,12 +440,13 @@ export function grabDrawing(
   "worklet";
   const isFingerOnPlot = isOnPlot(finger, view);
   if (isFingerOnPlot) {
-    for (const { id, ends } of drawings) {
+    for (const { id, ends, shape } of drawings) {
       if (ends) continue;
       const point = toDrawingPoint(finger, view);
       const none = { x: 0, y: 0 };
       return {
         id,
+        kind: shape.kind,
         part: "to",
         ends: { from: point, to: point },
         offset: { from: none, to: none },
@@ -291,8 +459,7 @@ export function grabDrawing(
   let line: DrawingGrab | null = null;
   let handleReach = HANDLE_REACH;
   let lineReach = LINE_REACH;
-  for (const drawing of drawings) {
-    const { id, ends } = drawing;
+  for (const { id, ends, shape } of drawings) {
     if (!ends) continue;
     const from = toScreen(ends.from, view);
     const to = toScreen(ends.to, view);
@@ -300,21 +467,21 @@ export function grabDrawing(
       from: { x: from.x - finger.x, y: from.y - finger.y },
       to: { x: to.x - finger.x, y: to.y - finger.y },
     };
-    for (const part of ["from", "to"] as const) {
-      const distance = Math.hypot(offset[part].x, offset[part].y);
+    const grab = { id, kind: shape.kind, ends, offset, finger, isNew: false };
+    for (const spot of drawingHandles(ends, shape, view)) {
+      const distance = Math.hypot(spot.x - finger.x, spot.y - finger.y);
       // One left right at the edge can end up just past it.
-      const isVisible = isOnPlot(part === "from" ? from : to, view, HANDLE_RADIUS);
-      if (distance > handleReach || !isVisible) continue;
+      if (distance > handleReach || !isOnPlot(spot, view, HANDLE_RADIUS)) continue;
       handleReach = distance;
-      handle = { id, part, ends, offset, finger, isNew: false };
+      handle = { ...grab, part: spot.part };
     }
     if (!isFingerOnPlot) continue;
-    const { trend, levels } = drawingLines(ends, drawing, view);
-    for (const candidate of trend ? [trend, ...levels] : levels) {
+    for (const candidate of grabLines(ends, shape, view)) {
       const distance = distanceToLine(finger, candidate);
       if (distance > lineReach) continue;
       lineReach = distance;
-      line = { id, part: "line", ends, offset, finger, isNew: false };
+      // Held by its value alone, a horizontal line can't be left just off the plot.
+      line = { ...grab, part: shape.kind === "horizontal" ? "to" : "line" };
     }
   }
   return handle ?? line;

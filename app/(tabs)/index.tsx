@@ -145,7 +145,7 @@ const SECTIONS: DemoSection[] = [
       {
         href: "/demo/drawings" as Href,
         title: "Drawings",
-        blurb: "Trend lines and Fibonacci levels: draw them with a finger, then drag an end or all of it.",
+        blurb: "Lines, price levels, boxes, measurements and Fibonacci: draw them with a finger, then drag an end or all of it.",
       },
       {
         href: "/demo/markers-and-trades",

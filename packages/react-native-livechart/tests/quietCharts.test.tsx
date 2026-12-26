@@ -4,7 +4,7 @@ import { makeMutable, type SharedValue } from "react-native-reanimated";
 import { LiveChart } from "../src/components/LiveChart";
 import { LiveChartSeries } from "../src/components/LiveChartSeries";
 import { Atr, Macd, Rsi, Stochastic, Volume } from "../src/components/IndicatorPanel";
-import { FibonacciLevels, TrendLine } from "../src/components/Drawing";
+import { FibonacciLevels, HorizontalLine, Measure, Rectangle, TrendLine } from "../src/components/Drawing";
 import { BollingerBands, Indicator } from "../src/components/Indicator";
 import type { ChartEngineScroll, MultiEngineState, SingleEngineState } from "../src/core/useLiveChartEngine";
 import type { MultiSeriesEngineConfig } from "../src/core/useLiveChartSeriesEngine";
@@ -163,6 +163,9 @@ describe("without new prices", () => {
         <LiveChart data={makeMutable(data)} value={makeMutable(data[199].value)} timeWindow={DAY} pulse={false}>
           <TrendLine from={from} to={to} onChange={() => {}} extend="both" />
           <FibonacciLevels from={from} to={to} />
+          <HorizontalLine value={from.value} onChange={() => {}} />
+          <Rectangle from={from} to={to} onChange={() => {}} />
+          <Measure from={from} to={to} onChange={() => {}} />
           <TrendLine onChange={() => {}} />
         </LiveChart>
       );
@@ -223,6 +226,9 @@ it("leaves drawings out of the price range, and lets a chart with them sleep", a
     <LiveChart data={makeMutable(data)} value={makeMutable(100)} timeWindow={60} pulse={false} paused autoSleep>
       <TrendLine {...far} onChange={() => {}} />
       <FibonacciLevels {...far} />
+      <HorizontalLine value={700} onChange={() => {}} />
+      <Rectangle {...far} />
+      <Measure {...far} onChange={() => {}} />
     </LiveChart>,
   );
   await act(async () => { busyFrames(150); });

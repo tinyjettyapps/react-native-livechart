@@ -233,6 +233,35 @@ export interface FibonacciLevelsProps extends TrendLineProps {
   levels?: number[];
 }
 
+/** Props of `HorizontalLine`, a price level across the whole plot with its price on it. */
+export interface HorizontalLineProps
+  extends Pick<TrendLineProps, "color" | "strokeWidth" | "opacity" | "intervals"> {
+  /** In the price axis' units, as for {@link ReferenceLine.value}. */
+  value?: number;
+  /**
+   * Lets the user drag the line up and down. Called once, when the finger lifts. Store
+   * the result and pass it back as `value`; otherwise the line returns to where it was.
+   *
+   * Without `value` the line waits for the user: the next one-finger drag on the plot
+   * places it under the finger.
+   */
+  onChange?: (value: number) => void;
+}
+
+/**
+ * Props of `Rectangle`, a filled box with `from` and `to` as opposite corners. With
+ * `onChange` the user can drag all four corners, or an edge to move the whole box.
+ * Touches inside it go to the chart.
+ */
+export type RectangleProps = Omit<TrendLineProps, "extend">;
+
+/**
+ * Props of `Measure`, a box labelled with how the price changed from `from` to `to`:
+ * the change, its percentage and the time between. It moves like a `Rectangle`, and is
+ * the palette's `candleUp` or `candleDown`. Default `strokeWidth` is `1`.
+ */
+export type MeasureProps = Omit<RectangleProps, "color">;
+
 /** Development counters for continuous engine-frame state updates. */
 export interface LiveChartFrameStats {
   /** Frame callbacks that ran while the chart was live. */
@@ -3386,9 +3415,10 @@ export interface LiveChartProps extends LiveChartCoreProps {
    * Indicators drawn over the price (`MovingAverage`, `BollingerBands`, `Vwap`, or
    * your own with `Indicator`) or in a panel of their own (`Rsi`, `Macd`,
    * `Stochastic`, `Atr`, `Volume`, `IndicatorPanel`). They read the chart's prices
-   * themselves, and the crosshair shows their values. `TrendLine` and
-   * `FibonacciLevels` are drawn between two points. Children are drawn on the Skia
-   * canvas, so React Native views don't work here.
+   * themselves, and the crosshair shows their values. The drawings `TrendLine`,
+   * `HorizontalLine`, `Rectangle`, `Measure` and `FibonacciLevels` stay at their time
+   * and price. Children are drawn on the Skia canvas, so React Native views don't work
+   * here.
    */
   children?: ReactNode;
   /**
@@ -3680,9 +3710,9 @@ export interface LiveChartSeriesProps extends LiveChartCoreProps {
   /**
    * The same indicators as in `LiveChart`, over the price or in a panel of their own.
    * Each reads the first series, or the one its `seriesId` names. A hidden series'
-   * indicators draw nothing and their panels stay, empty. `TrendLine` and
-   * `FibonacciLevels` work too, in the units of the price axis: percentages or index
-   * points on those scales. Children are drawn on the Skia canvas, so React Native
+   * indicators draw nothing and their panels stay, empty. The drawings `TrendLine`,
+   * `HorizontalLine`, `Rectangle`, `Measure` and `FibonacciLevels` work too, in the
+   * units of the price axis: percentages or index points on those scales. Children are drawn on the Skia canvas, so React Native
    * views don't work here.
    */
   children?: ReactNode;

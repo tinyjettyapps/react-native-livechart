@@ -1,7 +1,7 @@
 ---
 title: Drawings
 icon: "pencil"
-description: "Trend lines and Fibonacci levels anchored in time and price, fixed or drawn by the user."
+description: "Lines, boxes, measurements and Fibonacci levels anchored in time and price, fixed or drawn by the user."
 ---
 
 <Note>
@@ -10,8 +10,15 @@ description: "Trend lines and Fibonacci levels anchored in time and price, fixed
   in the example app under **Annotations & overlays → Drawings**.
 </Note>
 
-Put a drawing inside `LiveChart` or `LiveChartSeries`, like an [indicator](/guides/indicators). Both kinds
-go between two points in time and price:
+Put a drawing inside `LiveChart` or `LiveChartSeries`, like an [indicator](/guides/indicators):
+
+- `TrendLine`: a line between two points
+- `HorizontalLine`: a price level across the whole plot
+- `Rectangle`: a filled box between two corners
+- `Measure`: how far the price moved between two points, and in how much time
+- `FibonacciLevels`: levels of a move
+
+All but `HorizontalLine` go from one point in time and price to another:
 
 ```tsx
 import { FibonacciLevels, LiveChart, TrendLine } from "react-native-livechart";
@@ -44,7 +51,7 @@ const [trend, setTrend] = useState<Drawing>();
 
 - **Without `from` and `to`** the drawing waits. The next one-finger drag on the
   plot draws it, from where the finger comes down to where it lifts. That drag doesn't
-  scroll or scrub. A tap, or a drag too short to be a line, does nothing and it keeps
+  scroll or scrub. A tap, or a drag too short to be a drawing, does nothing and it keeps
   waiting. When several wait, the first one gets the drag.
 - **With both** it has a round handle at each end. Dragging a handle moves that end,
   dragging the line moves the whole drawing. Every other touch scrolls, zooms and
@@ -60,6 +67,55 @@ don't render it. Leave `onChange` out to lock it.
 
 Drags work on `static` and sleeping charts too. When a chart's drawings are all
 fixed, touches go straight to the chart.
+
+## Horizontal lines
+
+`HorizontalLine` has a `value` instead of two ends, and shows it as the chart's
+`formatValue` writes it:
+
+```tsx
+const [level, setLevel] = useState<number>();
+
+<HorizontalLine value={level} onChange={setLevel} color="#f43f5e" />;
+```
+
+Without `value`, the next drag on the plot places it: the line appears under the finger
+and follows it until it lifts. After that it can be dragged up and down from anywhere
+along it, so start a scroll beside the line.
+
+For an order or an alert on `LiveChart`, use a
+[draggable reference line](/guides/reference-lines-and-bands#draggable-lines-draggable) instead: it
+has badges, snapping and bounds, and reports the price during the drag.
+
+## Rectangles
+
+`from` and `to` are opposite corners of a `Rectangle`. All four corners have a handle,
+and dragging an edge moves the whole box:
+
+```tsx
+<Rectangle from={box?.from} to={box?.to} onChange={setBox} color="#38bdf8" />
+```
+
+The inside doesn't take touches. A box can cover most of the plot, and you can still
+scroll and scrub there.
+
+## Measure
+
+`Measure` is a box with a label: the price change from `from` to `to`, the same in
+percent, and the time between.
+
+```tsx
+<Measure from={start} to={end} onChange={setMeasured} /> // +123.4 (+1.25%) · 5m 30s
+```
+
+It is the palette's `candleUp` when the price rose and `candleDown` when it fell, and
+has no `color` of its own. The change is formatted by the chart's `formatValue`. The time
+has the two largest units of days, hours, minutes and seconds. It is real time, closed
+hours included, and negative when `to` is before `from`. Corners and edges work as on a
+`Rectangle`.
+
+On a `LiveChartSeries` with a percentage or indexed scale the values are no prices, so the
+label gives the change in points alone: `+1.25 pts · 5m 30s`.
 
 ## Fibonacci levels
 
@@ -81,12 +137,13 @@ Levels split the move by price, on a logarithmic axis as well.
 
 | Prop          | Default                                        |                                                                                       |
 | ------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `from`, `to`  | —                                              | `{ time, value }`, with the time in unix seconds                                      |
+| `from`, `to`  | —                                              | `{ time, value }`, with the time in unix seconds. Not on `HorizontalLine`             |
+| `value`       | —                                              | `HorizontalLine` only                                                                 |
 | `onChange`    | —                                              | Makes the drawing editable                                                            |
-| `extend`      | `"none"`                                       | `"right"` continues the lines to the plot's right edge, `"both"` to both edges        |
+| `extend`      | `"none"`                                       | `"right"` continues the lines to the plot's right edge, `"both"` to both edges. `TrendLine` and `FibonacciLevels` only |
 | `levels`      | `[0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]`      | `FibonacciLevels` only                                                                |
-| `color`       | the chart's line color                         |                                                                                       |
-| `strokeWidth` | `1.5` for `TrendLine`, `1` for `FibonacciLevels` | In px                                                                               |
+| `color`       | the chart's line color                         | Not on `Measure`                                                                      |
+| `strokeWidth` | `1.5`, or `1` for `Measure` and `FibonacciLevels` | In px                                                                              |
 | `opacity`     | `1`                                            | Of the whole drawing                                                                  |
 | `intervals`   | solid                                          | Dash pattern, `[dash, gap]`                                                           |
 
@@ -106,5 +163,5 @@ closed hours is drawn at the next open.
 ## Limits
 
 - Drawings are not saved for you. Keep the ends with the rest of your app's data.
-- In a scroll view, a drag that starts on a handle, an editable line or the plot of a
+- In a scroll view, a drag that starts on a handle, an editable line or edge, or the plot of a
   waiting drawing moves the drawing instead of the page.

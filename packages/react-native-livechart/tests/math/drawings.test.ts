@@ -1,12 +1,17 @@
 import { normalizeClosedHours } from "../../src/math/closedHours";
 import {
+  boxLabelPlace,
+  cornersBox,
   distanceToLine,
   draggedEnds,
   drawingLines,
   drawingView,
   formatLevel,
+  formatSpan,
   grabDrawing,
+  isTooShort,
   levelsBox,
+  measureText,
   toDrawingPoint,
   toScreen,
   visibleLine,
@@ -99,7 +104,7 @@ describe("Fibonacci levels", () => {
   const ends: Drawing = { from: at(1010, 110), to: at(1050, 190) };
 
   it("counts back from the end of the move", () => {
-    const { levels } = drawingLines(ends, { extend: "none", levels: [0, 0.25, 1] }, view);
+    const { levels } = drawingLines(ends, { kind: "fibonacci", extend: "none", levels: [0, 0.25, 1] }, view);
     expect(levels.map(({ level, y1 }) => [level, toDrawingPoint(p(0, y1), view).value])).toEqual([
       [0, 190], [0.25, 170], [1, 110],
     ]);
@@ -108,22 +113,22 @@ describe("Fibonacci levels", () => {
 
   it("splits the move by price on a log axis too", () => {
     const log = drawingView(chart, padding, true, null)!;
-    const { levels } = drawingLines(ends, { extend: "none", levels: [0.5] }, log);
+    const { levels } = drawingLines(ends, { kind: "fibonacci", extend: "none", levels: [0.5] }, log);
     expect(toDrawingPoint(p(0, levels[0].y1), log).value).toBeCloseTo(150);
   });
 
   it("extends the levels but not the trend, and leaves out levels off the plot", () => {
-    const { trend, levels } = drawingLines(ends, { extend: "right", levels: [0.5, 2] }, view);
+    const { trend, levels } = drawingLines(ends, { kind: "fibonacci", extend: "right", levels: [0.5, 2] }, view);
     expect(levels.map(({ level, x1, x2 }) => [level, x1, x2])).toEqual([[0.5, 40, 310]]);
     expect(trend).toMatchObject({ x1: 40, x2: 160 });
   });
 
   it("fills between the outermost levels, up to the plot's edge", () => {
-    expect(levelsBox(ends, { extend: "none", levels: [1, 0, 0.5] }, view)).toEqual({
+    expect(levelsBox(ends, { kind: "fibonacci", extend: "none", levels: [1, 0, 0.5] }, view)).toEqual({
       x: 40, y: 40, width: 120, height: 160,
     });
     // Level 2 is at a price of 30, below the plot.
-    expect(levelsBox(ends, { extend: "right", levels: [0, 2] }, view)).toEqual({
+    expect(levelsBox(ends, { kind: "fibonacci", extend: "right", levels: [0, 2] }, view)).toEqual({
       x: 40, y: 40, width: 270, height: 180,
     });
   });
@@ -142,7 +147,7 @@ it("measures the distance to the line, not to its continuation", () => {
 
 describe("grabDrawing", () => {
   const trend = (id: string, from: ReturnType<typeof at>, to: ReturnType<typeof at>): EditableDrawing => ({
-    id, ends: { from, to }, extend: "none", levels: null,
+    id, ends: { from, to }, shape: { kind: "trend", extend: "none" },
   });
   // On the canvas from (40, 200) to (160, 40).
   const line = trend("a", at(1010, 110), at(1050, 190));
@@ -167,7 +172,9 @@ describe("grabDrawing", () => {
   });
 
   it("takes a drawing by any Fibonacci level", () => {
-    const fibonacci = { ...line, extend: "right" as const, levels: [0.5] };
+    const fibonacci: EditableDrawing = {
+      ...line, shape: { kind: "fibonacci", extend: "right", levels: [0.5] },
+    };
     expect(grab([fibonacci], 300, 125)).toEqual(["a", "line"]);
     expect(grab([line], 300, 125)).toBeNull();
   });
@@ -180,8 +187,45 @@ describe("grabDrawing", () => {
     expect(grab([wide], 12, 120)).toEqual(["a", "line"]);
   });
 
+  it("takes a horizontal line anywhere along it, by its value alone", () => {
+    const horizontal: EditableDrawing = {
+      id: "a", ends: { from: at(0, 150), to: at(0, 150) }, shape: { kind: "horizontal" },
+    };
+    expect(grab([horizontal], 12, 120 + 13)).toEqual(["a", "to"]);
+    expect(grab([horizontal], 308, 120 - 13)).toEqual(["a", "to"]);
+    expect(grab([horizontal], 100, 120 + 16)).toBeNull();
+    // Its handle in the middle reaches further.
+    expect(grab([horizontal], 160, 120 + 20)).toEqual(["a", "to"]);
+    // Above the visible prices there is nothing to hold.
+    const off = { ...horizontal, ends: { from: at(0, 201), to: at(0, 201) } };
+    expect(grab([off], 100, 20)).toBeNull();
+    expect(drawingLines(off.ends, off.shape, view).trend).toBeNull();
+  });
+
+  it("takes a box by its corners and edges, never by its inside", () => {
+    // On the canvas from (40, 40) to (220, 200).
+    const box: EditableDrawing = {
+      id: "a", ends: { from: at(1010, 110), to: at(1070, 190) }, shape: { kind: "box" },
+    };
+    expect(grab([box], 42, 198)).toEqual(["a", "from"]);
+    expect(grab([box], 218, 42)).toEqual(["a", "to"]);
+    expect(grab([box], 42, 42)).toEqual(["a", "fromTo"]);
+    expect(grab([box], 218, 198)).toEqual(["a", "toFrom"]);
+    for (const [x, y] of [[130, 50], [130, 190], [50, 120], [210, 120]]) {
+      expect(grab([box], x, y)).toEqual(["a", "line"]);
+    }
+    expect(grab([box], 130, 120)).toBeNull();
+    expect(grab([box], 130, 56)).toBeNull();
+    // The left edge is off screen: only the parts still on the plot can be held.
+    const cut = { ...box, ends: { from: at(990, 110), to: at(1070, 190) } };
+    expect(grab([cut], 12, 120)).toBeNull();
+    expect(grab([cut], 12, 42)).toEqual(["a", "line"]);
+  });
+
   it("gives the plot to the first drawing that waits", () => {
-    const waiting = (id: string): EditableDrawing => ({ id, ends: null, extend: "none", levels: null });
+    const waiting = (id: string): EditableDrawing => ({
+      id, ends: null, shape: { kind: "trend", extend: "none" },
+    });
     expect(grab([line, waiting("b"), waiting("c")], 40, 200)).toEqual(["b", "to"]);
     expect(grab([waiting("b")], 350, 120)).toBeNull();
     expect(grab([waiting("b")], 100, 250)).toBeNull();
@@ -190,7 +234,7 @@ describe("grabDrawing", () => {
 
 describe("draggedEnds", () => {
   const ends: Drawing = { from: at(1010, 110), to: at(1050, 190) };
-  const line: EditableDrawing = { id: "a", ends, extend: "none", levels: null };
+  const line: EditableDrawing = { id: "a", ends, shape: { kind: "trend", extend: "none" } };
   const drag = (down: ReturnType<typeof p>, finger: ReturnType<typeof p>) =>
     draggedEnds({ ...grabDrawing([line], down, view)!, finger, dropped: null }, view);
 
@@ -199,6 +243,31 @@ describe("draggedEnds", () => {
     const moved = drag(p(45, 200), p(75, 180));
     expect(moved.from).toEqual(closeTo(at(1020, 120)));
     expect(moved.to).toBe(ends.to);
+  });
+
+  it("moves one time and one value with a box's other corners", () => {
+    const box: EditableDrawing = { ...line, shape: { kind: "box" } };
+    const drop = (down: ReturnType<typeof p>, finger: ReturnType<typeof p>) =>
+      draggedEnds({ ...grabDrawing([box], down, view)!, finger, dropped: null }, view);
+    // The top left corner is (40, 40): the time of `from`, the value of `to`.
+    expect(drop(p(40, 40), p(70, 60))).toEqual({
+      from: { time: expect.closeTo(1020, 6), value: 110 }, to: { time: 1050, value: expect.closeTo(180, 6) },
+    });
+    expect(drop(p(160, 200), p(190, 180))).toEqual({
+      from: { time: 1010, value: expect.closeTo(120, 6) }, to: { time: expect.closeTo(1060, 6), value: 190 },
+    });
+  });
+
+  it("keeps a horizontal line on the plot when it was picked up beside itself", () => {
+    const horizontal: EditableDrawing = {
+      id: "a", ends: { from: at(0, 190), to: at(0, 190) }, shape: { kind: "horizontal" },
+    };
+    const held = grabDrawing([horizontal], p(100, 50), view)!;
+    const move = (y: number) => draggedEnds({ ...held, finger: p(250, y), dropped: null }, view).to.value;
+    // The line is 10 px above the finger.
+    expect(move(110)).toBeCloseTo(160);
+    expect(move(20)).toBeCloseTo(200);
+    expect(move(900)).toBeCloseTo(100);
   });
 
   it("moves both ends with the line, off the plot if need be", () => {
@@ -225,5 +294,78 @@ describe("draggedEnds", () => {
   it("stays where it was dropped", () => {
     const dropped = { from: at(1, 1), to: at(2, 2) };
     expect(draggedEnds({ ...grabDrawing([line], p(40, 200), view)!, dropped }, view)).toBe(dropped);
+  });
+});
+
+it("drops new drawings that are too short, except a line across the plot", () => {
+  const short = { from: at(1010, 110), to: at(1012, 112) };
+  const grab = (kind: "trend" | "horizontal" | "box", isNew: boolean) => ({
+    ...grabDrawing([{ id: "a", ends: null, shape: { kind: "box" } }], p(40, 200), view)!, kind, isNew,
+  });
+  expect(isTooShort(grab("trend", true), short, view)).toBe(true);
+  expect(isTooShort(grab("box", true), short, view)).toBe(true);
+  expect(isTooShort(grab("horizontal", true), short, view)).toBe(false);
+  // Moving one end next to the other is up to the user.
+  expect(isTooShort(grab("box", false), short, view)).toBe(false);
+  expect(isTooShort(grab("box", true), { from: at(1010, 110), to: at(1013, 114) }, view)).toBe(false);
+});
+
+describe("a box", () => {
+  it("spans its corners whichever was first, and ends just outside the plot", () => {
+    const box = { x: 40, y: 40, width: 120, height: 160 };
+    expect(cornersBox({ from: at(1010, 110), to: at(1050, 190) }, view)).toEqual(box);
+    expect(cornersBox({ from: at(1050, 190), to: at(1010, 110) }, view)).toEqual(box);
+    expect(cornersBox({ from: at(0, 110), to: at(9000, 1e9) }, view)).toEqual({
+      x: -10, y: 0, width: 340, height: 200,
+    });
+  });
+
+  const label = (x: number, y: number, width: number, height: number) =>
+    boxLabelPlace({ x, y, width, height }, 60, 12, 5, view);
+
+  it("has its label centered above it, or inside when there is no room", () => {
+    expect(label(40, 60, 120, 100)).toEqual(p(70, 55));
+    expect(label(40, 30, 120, 100)).toEqual(p(70, 47));
+    expect(label(40, 0, 120, 100)).toEqual(p(70, 37));
+  });
+
+  it("keeps the label on the plot, over the part that is", () => {
+    expect(label(-10, 60, 60, 50)).toEqual(p(15, 55));
+    expect(label(290, 60, 40, 50)).toEqual(p(245, 55));
+    expect(label(-10, 60, 340, 50)).toEqual(p(130, 55));
+    // All of it off one side.
+    for (const [x, y] of [[-10, 60], [320, 60], [100, 0], [100, 230]]) {
+      expect(label(x, y, 10, 10)).toBeNull();
+    }
+  });
+});
+
+describe("a measurement", () => {
+  const price = (value: number) => value.toFixed(1);
+
+  it.each([
+    [0, "0s"], [0.4, "0s"], [-0.4, "0s"], [59.6, "1m"], [330, "5m 30s"], [3600, "1h"], [3605, "1h"],
+    [3660, "1h 1m"], [2 * 86400 + 4 * 3600 + 59, "2d 4h"], [-90, "-1m 30s"],
+  ])("writes %s seconds as %s", (seconds, text) => {
+    expect(formatSpan(seconds)).toBe(text);
+  });
+
+  it("gives the change in price, percent and time", () => {
+    const text = (from: number, to: number) =>
+      measureText({ from: at(0, from), to: at(330, to) }, price, false);
+    expect(text(200, 202.5)).toBe("+2.5 (+1.25%) · 5m 30s");
+    expect(text(200, 197.5)).toBe("-2.5 (-1.25%) · 5m 30s");
+    expect(text(200, 200)).toBe("0.0 (0.00%) · 5m 30s");
+    // Nothing to take a percentage of. Below zero, up is still up.
+    expect(text(0, 5)).toBe("+5.0 · 5m 30s");
+    expect(text(-200, -100)).toBe("+100.0 (+50.00%) · 5m 30s");
+  });
+
+  it("gives points alone where the axis is not in prices", () => {
+    const percent = (value: number) => `${value > 0 ? "+" : ""}${value}%`;
+    const text = (from: number, to: number) =>
+      measureText({ from: at(0, from), to: at(60, to) }, percent, true);
+    expect(text(10, 11.25)).toBe("+1.25 pts · 1m");
+    expect(text(1, -2)).toBe("-3.00 pts · 1m");
   });
 });
