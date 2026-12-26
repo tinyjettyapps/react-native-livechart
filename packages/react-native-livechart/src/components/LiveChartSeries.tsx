@@ -824,7 +824,9 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     },
   });
 
+  const fingersOnChart = useSharedValue(0);
   const pinchZoomGesture = usePinchZoom({
+    fingers: yAxisCfg?.scaleGesture ? fingersOnChart : undefined,
     engine,
     padding: effectivePadding,
     minTime: scrollMinTime,
@@ -879,6 +881,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     deferHit: deferAxisHit,
     onStart: clearCrosshair,
     active: axisScaleActive,
+    fingers: fingersOnChart,
   });
 
   const backgroundColor = `rgb(${palette.bgRgb[0]}, ${palette.bgRgb[1]}, ${palette.bgRgb[2]})`;

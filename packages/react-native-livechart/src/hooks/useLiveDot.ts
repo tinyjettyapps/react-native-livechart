@@ -35,7 +35,7 @@ export function useLiveDot(
   /** Keep the dot on recorded geometry when the viewport includes future space. */
   shouldOmitTipBeyondData = false,
 ) {
-  const { canvasWidth, canvasHeight, displayMin, displayMax, displayValue, isLog } =
+  const { canvasWidth, canvasHeight, displayMin, displayMax, displayValue, isLog, easesRange } =
     engine;
   // By default the dot sits at the right edge at the eased live value. Only a
   // recorded or parked tip needs its position in the window, so only then connect
@@ -127,6 +127,7 @@ export function useLiveDot(
       padding.top + priceToFraction(indicatorValue.value, dMin, dMax, isLog) * chartH,
       padding,
       h,
+      easesRange,
     );
   });
 

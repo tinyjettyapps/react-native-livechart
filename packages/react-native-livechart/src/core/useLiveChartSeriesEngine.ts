@@ -734,6 +734,7 @@ export function useLiveChartSeriesEngine(
     displayMin,
     displayMax,
     isLog: config.isLog,
+    easesRange: config.rangeAnimation !== undefined,
     displayWindow,
     navigationWindow,
     navigationEnd,

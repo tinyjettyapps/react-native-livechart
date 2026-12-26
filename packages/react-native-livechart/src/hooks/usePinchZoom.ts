@@ -79,6 +79,8 @@ export interface UsePinchZoomOptions {
    * {@link usePanScroll} (resolved from `timeScroll.overscroll`).
    */
   overscroll?: number;
+  /** Kept at the number of fingers on the chart, for a gesture that sees only its own. */
+  fingers?: SharedValue<number>;
 }
 
 /** Clamp a window width to `[minWin, maxWin]`. */
@@ -170,6 +172,7 @@ export function usePinchZoom({
   maxTimeWindow,
   onZoomStart,
   overscroll = 0,
+  fingers,
 }: UsePinchZoomOptions): ReturnType<typeof Gesture.Pinch> {
   const { viewWindow, viewEnd, liveEdge, displayWindow, navigationWindow, canvasWidth } = engine;
   const padLeft = padding.left;
@@ -248,12 +251,25 @@ export function usePinchZoom({
         );
       };
 
-    return Gesture.Pinch().enabled(enabled).onStart(onStart).onChange(onChange);
+    const pinch = Gesture.Pinch().enabled(enabled).onStart(onStart).onChange(onChange);
+    if (!fingers) return pinch;
+    const count = (event: { numberOfTouches: number }) => {
+      "worklet";
+      fingers.set(event.numberOfTouches);
+    };
+    return pinch
+      .onTouchesDown(count)
+      .onTouchesUp(count)
+      .onFinalize(() => {
+        "worklet";
+        fingers.set(0);
+      });
   }, [
     canvasWidth,
     displayWindow,
     navigationWindow,
     enabled,
+    fingers,
     fullHistoryWindow,
     liveEdge,
     maxTimeWindow,

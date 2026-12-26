@@ -203,6 +203,7 @@ export function useMultiSeriesDegen(
                 padding.top + priceToFraction(v, dMin, dMax, engine.isLog) * chartH,
                 padding,
                 ch,
+                engine.easesRange,
               );
         // No burst for a price that is off the plot.
         if (oy < 0 || oy > ch) continue;

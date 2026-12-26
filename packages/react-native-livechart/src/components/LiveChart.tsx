@@ -2445,6 +2445,7 @@ function useLiveChartController({
   // Pinch-to-zoom the visible window (two-finger). Anchors at the focal point and
   // writes viewWindow + viewEnd; composes via Simultaneous (it's two-finger, so
   // disjoint from the one-finger pan/scrub). See `zoom`.
+  const fingersOnChart = useSharedValue(0);
   const pinchZoomGesture = usePinchZoom({
     engine,
     padding: effectivePadding,
@@ -2455,6 +2456,7 @@ function useLiveChartController({
     maxTimeWindow: zoomCfg?.maxTimeWindow,
     overscroll: timeScrollOverscroll,
     onZoomStart: clearCrosshair,
+    fingers: yAxisCfg?.scaleGesture ? fingersOnChart : undefined,
   });
 
   // Floating reset-view button: visibility and placement on the UI thread, a
@@ -2776,6 +2778,7 @@ function useLiveChartController({
     // the candle palette). The reserved band height is read by the x-axis.
     volumeActive: volumeCfg !== null,
     volumeBandHeight,
+    fingersOnChart,
     dotX,
     dotY,
     liveDotOpacity,
@@ -4714,6 +4717,7 @@ function ChartView({
     gesture: rootGesture,
     range: model.engine.viewRange,
     rangeGestureOwned: model.engine.viewRangeGestureOwned,
+    fingers: model.fingersOnChart,
   });
   // The reset tap goes first: it claims only touches on the visible button and
   // fails instantly elsewhere, so the plot graph never waits on it — while a

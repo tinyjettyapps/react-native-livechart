@@ -190,14 +190,17 @@ describe("livePriceY", () => {
     expect([10, 150, 270].map((y) => livePriceY(y, padding, 300))).toEqual([10, 150, 270]);
   });
 
-  it("waits at the edge just past the plot", () => {
-    expect(livePriceY(-10, padding, 300)).toBe(10);
-    expect(livePriceY(290, padding, 300)).toBe(270);
+  it("waits at the edge just past the plot while the range is easing", () => {
+    expect(livePriceY(-10, padding, 300, true)).toBe(10);
+    expect(livePriceY(290, padding, 300, true)).toBe(270);
+    expect(livePriceY(-11, padding, 300, true)).toBe(-100);
+    expect(livePriceY(291, padding, 300, true)).toBe(400);
   });
 
-  it("leaves the canvas further out, on the side the price is on", () => {
-    expect(livePriceY(-11, padding, 300)).toBe(-100);
-    expect(livePriceY(291, padding, 300)).toBe(400);
+  it("leaves the canvas past the plot, on the side the price is on", () => {
+    expect(livePriceY(9.6, padding, 300)).toBe(10);
+    expect(livePriceY(9, padding, 300)).toBe(-100);
+    expect(livePriceY(271, padding, 300)).toBe(400);
     expect(pinToPlotY(-100, padding, 300)).toBe(10);
     expect(pinToPlotY(400, padding, 300)).toBe(270);
   });

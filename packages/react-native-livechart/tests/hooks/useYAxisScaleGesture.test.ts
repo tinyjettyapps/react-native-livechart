@@ -223,7 +223,9 @@ async function setup(deferHit?: (x: number, y: number) => boolean) {
   const gesture = Gesture.Simultaneous(Gesture.Pan(), Gesture.Pinch());
   const onStart = jest.fn();
   const active = shared(false);
+  const fingers = shared(0);
   const options = {
+    fingers,
     engine,
     padding,
     font,
@@ -250,7 +252,7 @@ async function setup(deferHit?: (x: number, y: number) => boolean) {
     },
   );
   const [pan, reset] = hook.result.current.toGestureArray();
-  return { ...hook, engine, scale, gesture, onStart, active, pan, reset };
+  return { ...hook, engine, scale, gesture, onStart, active, fingers, pan, reset };
 }
 
 type Handlers = {
@@ -382,6 +384,26 @@ describe("axis gesture ownership", () => {
     h.onTouchesMove(down(370, 160), state);
     expect(state.activate).not.toHaveBeenCalled();
     expect(scale.get()).toBe(2);
+  });
+
+  it("leaves a pinch alone when its second finger is the one on the prices", async () => {
+    const { pan, scale, fingers } = await setup();
+    const h = pan.handlers as unknown as Handlers;
+    const state = { ...manager(), end: jest.fn() };
+    // The first finger is on the plot, so this gesture sees one finger, its own.
+    h.onTouchesDown(down(370), state);
+    fingers.set(2);
+    h.onTouchesMove(down(370, 160), state);
+    expect(state.fail).toHaveBeenCalledTimes(1);
+    expect(state.activate).not.toHaveBeenCalled();
+    h.onTouchesMove(down(370, 200), state);
+    expect(scale.get()).toBe(2);
+
+    fingers.set(1);
+    h.onTouchesDown(down(370), state);
+    h.onTouchesMove(down(370, 180), state);
+    expect(state.activate).toHaveBeenCalledTimes(1);
+    expect(scale.get()).toBeCloseTo(2 * Math.exp(0.5));
   });
 
   it("still keeps a tap on the axis away from the plot", async () => {

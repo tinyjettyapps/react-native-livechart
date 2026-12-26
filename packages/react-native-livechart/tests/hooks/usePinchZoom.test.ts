@@ -1,9 +1,11 @@
-import type { SharedValue } from "react-native-reanimated";
+import { renderHook } from "@testing-library/react-native";
+import { useSharedValue, type SharedValue } from "react-native-reanimated";
 
 import {
   clampWindow,
   focalTime,
   resetPinchZoom,
+  usePinchZoom,
   zoomViewEnd,
   zoomWindowBounds,
 } from "../../src/hooks/usePinchZoom";
@@ -32,6 +34,54 @@ describe("resetPinchZoom", () => {
     resetPinchZoom(state);
     expect(state.viewWindow.value).toBeNull();
     expect(state.viewEnd.value).toBeNull();
+  });
+});
+
+describe("usePinchZoom finger count", () => {
+  type Handlers = Record<
+    "onTouchesDown" | "onTouchesUp" | "onFinalize",
+    ((event: { numberOfTouches: number }) => void) | undefined
+  >;
+  const setup = async (counts: boolean) => {
+    const { result } = await renderHook(() => {
+      const fingers = useSharedValue(0);
+      const value = useSharedValue(60);
+      const gesture = usePinchZoom({
+        engine: {
+          viewWindow: value,
+          viewEnd: value,
+          liveEdge: value,
+          displayWindow: value,
+          canvasWidth: value,
+        } as unknown as Parameters<typeof usePinchZoom>[0]["engine"],
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        minTime: value,
+        timeWindow: 60,
+        enabled: true,
+        fingers: counts ? fingers : undefined,
+      });
+      return { fingers, gesture };
+    });
+    const { fingers, gesture } = result.current;
+    return { fingers, handlers: gesture.handlers as unknown as Handlers };
+  };
+
+  it("keeps the number of fingers on the chart, and none once the pinch is over", async () => {
+    const { fingers, handlers } = await setup(true);
+    handlers.onTouchesDown?.({ numberOfTouches: 1 });
+    handlers.onTouchesDown?.({ numberOfTouches: 2 });
+    expect(fingers.get()).toBe(2);
+    handlers.onTouchesUp?.({ numberOfTouches: 1 });
+    expect(fingers.get()).toBe(1);
+    // Another gesture won: the lifts that follow are not reported.
+    handlers.onTouchesDown?.({ numberOfTouches: 2 });
+    handlers.onFinalize?.({ numberOfTouches: 2 });
+    expect(fingers.get()).toBe(0);
+  });
+
+  it("asks for no touch events when nobody reads the count", async () => {
+    const { handlers } = await setup(false);
+    expect(handlers.onTouchesDown).toBeUndefined();
   });
 });
 

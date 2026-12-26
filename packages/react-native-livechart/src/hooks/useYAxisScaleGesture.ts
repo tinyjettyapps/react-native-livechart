@@ -130,6 +130,11 @@ type Options = {
    */
   range?: SharedValue<Pick<ChartScale, "min" | "max"> | null>;
   rangeGestureOwned?: SharedValue<boolean>;
+  /**
+   * Fingers on the whole chart, counted by the pinch. A finger that lands here while
+   * another is on the plot looks like a first touch to this gesture.
+   */
+  fingers?: SharedValue<number>;
 };
 
 /** Owns gutter drags; fails immediately everywhere else. */
@@ -147,6 +152,7 @@ export function useYAxisScaleGesture({
   active,
   range,
   rangeGestureOwned,
+  fingers,
 }: Options) {
   const startScale = useSharedValue(1);
   // Gesture-owned bounds at touch-down; null scales `scale` instead.
@@ -225,6 +231,11 @@ export function useYAxisScaleGesture({
           const dx = touch.x - startX.get();
           const dy = touch.y - startY.get();
           if (Math.hypot(dx, dy) < CLAIM_DISTANCE) return;
+          if (fingers && fingers.get() > 1) {
+            armed.set(false);
+            manager.fail();
+            return;
+          }
           claimed.set(true);
           manager.activate();
         }
@@ -320,6 +331,7 @@ export function useYAxisScaleGesture({
     scale,
     range,
     rangeGestureOwned,
+    fingers,
     startRange,
     startScale,
     startX,

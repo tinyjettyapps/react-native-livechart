@@ -238,8 +238,8 @@ export function seriesPlotClip(
   };
 }
 
-/** How far past the plot, as a share of its height, the live price still shows at the edge. */
-const LIVE_PRICE_EDGE_SLACK = 0.08;
+/** How far past the plot, as a share of its height, an eased range may trail the live price. */
+const EASED_RANGE_SLACK = 0.08;
 
 /** Keep a canvas Y inside the plot. */
 export function pinToPlotY(y: number, padding: ChartPadding, canvasHeight: number): number {
@@ -251,13 +251,22 @@ export function pinToPlotY(y: number, padding: ChartPadding, canvasHeight: numbe
  * Where the live dot and its value line go for a price at `y`. A stretched or
  * panned price axis can leave the live price outside the plot, where nothing else
  * of the chart is drawn. They then go off the canvas, on the side the price is on,
- * so {@link pinToPlotY} still gives the edge for the badge. Just past the plot they
- * wait at the edge: an eased range (`rangeAnimation`) trails a new high for a moment,
- * and they must not blink.
+ * so {@link pinToPlotY} still gives the edge for the badge.
+ *
+ * With `easesRange` they wait at the edge just past the plot: a range eased by
+ * `rangeAnimation` trails a new high for a moment, and they must not blink.
  */
-export function livePriceY(y: number, padding: ChartPadding, canvasHeight: number): number {
+export function livePriceY(
+  y: number,
+  padding: ChartPadding,
+  canvasHeight: number,
+  easesRange = false,
+): number {
   "worklet";
-  const slack = (canvasHeight - padding.top - padding.bottom) * LIVE_PRICE_EDGE_SLACK;
+  // Half a pixel, for a price that rounds onto the edge.
+  const slack = easesRange
+    ? (canvasHeight - padding.top - padding.bottom) * EASED_RANGE_SLACK
+    : 0.5;
   if (y < padding.top - slack) return -100;
   if (y > canvasHeight - padding.bottom + slack) return canvasHeight + 100;
   return pinToPlotY(y, padding, canvasHeight);

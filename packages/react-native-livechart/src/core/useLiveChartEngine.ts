@@ -164,6 +164,8 @@ export interface ChartEngineLayout {
   displayMax: SharedValue<number>;
   /** Prices are spaced by ratio. Pass to every price-to-pixel projection. */
   isLog?: boolean;
+  /** `rangeAnimation` is on: the range may trail the live price (see `livePriceY`). */
+  easesRange?: boolean;
   /** Animating window (lerps toward {@link timeWindow}); use for positioning. */
   displayWindow: SharedValue<number>;
   /**
@@ -1197,6 +1199,7 @@ export function useLiveChartEngine(
     displayMin,
     displayMax,
     isLog,
+    easesRange: rangeAnimation !== undefined,
     displayWindow,
     timeWindow,
     canvasWidth,

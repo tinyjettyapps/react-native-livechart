@@ -50,6 +50,7 @@ function SeriesValueLabelAtIndex({
             padding.top + priceToFraction(v, dMin, dMax, engine.isLog) * chartH,
             padding,
             h,
+            engine.easesRange,
           );
 
     const fm = font.getMetrics();

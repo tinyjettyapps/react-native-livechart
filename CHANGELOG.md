@@ -67,9 +67,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   line now hide while the live price is out of view, and the badge stays at the plot's edge.
   The scrub dot hides for a price out of view too, and so do the dots, lines and labels of
   `LiveChartSeries`.
-- A pinch works when one of its fingers lands on the price axis first, on charts with
-  `yAxis={{ scaleGesture: true }}`. The axis used to take the whole touch at once. It now
-  takes it when the finger has moved 4 px.
+- A pinch works when one of its fingers is on the price axis, on charts with
+  `yAxis={{ scaleGesture: true }}`. The axis used to take the finger that landed on it, and
+  stretched the prices. It now takes only a single finger, once that has moved 4 px.
 - Adding the first draggable line, or the first line on a chart with
   `onReferenceLinePress`, replaced all of the chart's gestures, and a finger on the chart
   was lost. A chart with `referenceLines`, even empty, now has them from the start.

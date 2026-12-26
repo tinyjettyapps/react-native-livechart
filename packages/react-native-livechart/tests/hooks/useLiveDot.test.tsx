@@ -74,9 +74,8 @@ describe("useLiveDot", () => {
     };
     expect(await y(20)).toBe(-100);
     expect(await y(-20)).toBe(200);
-    // An eased range trails a new high for a moment: the dot waits at the edge.
-    expect(await y(10.5)).toBe(DEFAULT_PADDING.top);
-    expect(await y(-0.5)).toBe(100 - DEFAULT_PADDING.bottom);
+    expect(await y(10.5)).toBe(-100);
+    expect(await y(10)).toBe(DEFAULT_PADDING.top);
   });
 
   it("tracks the edge value when followViewEdge is set", async () => {
