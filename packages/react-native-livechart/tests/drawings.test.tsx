@@ -365,6 +365,22 @@ describe("moving a drawing", () => {
     expect(drawn(view)[0]).toBe(segmentOf(LINE));
   });
 
+  it("keeps a second drop in place when the wait for the first runs out", async () => {
+    const view = await show(<Editable initial={LINE} />);
+    await dragFinger(place(LINE.to), place(target));
+    const second = { from: LINE.from, to: at(-30, 170) };
+    await act(async () => {
+      hold(place(target), place(second.to));
+      // The app hears of this one only after the first one's timer has fired.
+      drawings().gesture!.handlers.onFinalize!({} as never, true);
+      jest.advanceTimersByTime(100);
+      runMapperPass(1);
+      expect(drawn(view)[0]).toBe(segmentOf(second));
+    });
+    expect(drawn(view)[0]).toBe(segmentOf(second));
+    expect(drawings().layer.drag.get()).toBeNull();
+  });
+
   it("stays under a resting finger while the chart scrolls on", async () => {
     const seen = jest.fn();
     await show(<Editable initial={LINE} seen={seen} />);

@@ -62,6 +62,8 @@ export interface DrawingGrab {
 export interface DrawingDrag extends DrawingGrab {
   /** Where it was let go, held until the app's answer arrives. */
   dropped: Drawing | null;
+  /** Which drop that is, counted from 1. */
+  drop: number;
 }
 
 export const HANDLE_RADIUS = 5;
@@ -132,7 +134,7 @@ function clampToPlot({ x, y }: ScreenPoint, view: DrawingView): ScreenPoint {
 
 /** Where the finger puts the drawing's ends. */
 export function draggedEnds(
-  { part, ends, offset, finger, dropped }: DrawingDrag,
+  { part, ends, offset, finger, dropped }: Omit<DrawingDrag, "drop">,
   view: DrawingView,
 ): Drawing {
   "worklet";

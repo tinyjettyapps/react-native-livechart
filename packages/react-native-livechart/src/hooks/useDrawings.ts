@@ -54,11 +54,14 @@ export function readDrawingView(scale: DrawingScale): DrawingView | null {
   );
 }
 
-/** Stop showing a drawing where it was dropped, unless it is on the move again. */
-export function settleDrawing(drag: SharedValue<DrawingDrag | null>, id: string) {
+/**
+ * Stop showing a drawing where it was dropped. A later drop, or a move that is still
+ * going on, stays: the app has not answered that one yet.
+ */
+function settleDrawing(drag: SharedValue<DrawingDrag | null>, id: string, drop: number) {
   "worklet";
   const current = drag.get();
-  if (current?.id === id && current.dropped) drag.set(null);
+  if (current?.id === id && current.dropped && current.drop === drop) drag.set(null);
 }
 
 /**
@@ -92,6 +95,7 @@ export function useDrawings(
   const grab = useSharedValue<DrawingGrab | null>(null);
   // The same once it moves. The drawings read this one, so a tap redraws nothing.
   const drag = useSharedValue<DrawingDrag | null>(null);
+  const drops = useSharedValue(0);
 
   const listeners = useRef(new Map<string, (drawing: Drawing) => void>());
   const [isEditable, setIsEditable] = useState(false);
@@ -123,14 +127,21 @@ export function useDrawings(
     [drawings, grab, drag],
   );
 
+  // The last drop the app was told about.
+  const reported = useRef(0);
+  const settle = useCallback(
+    (id: string) => scheduleOnUI(settleDrawing, drag, id, reported.current),
+    [drag],
+  );
   const answerTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(answerTimer.current), []);
-  const emitChange = useLatestCallback((id: string, drawing: Drawing) => {
+  const emitChange = useLatestCallback((id: string, drawing: Drawing, drop: number) => {
+    reported.current = drop;
     listeners.current.get(id)?.(drawing);
     // New ends settle it at once (see `useDrawing`). An app that keeps the old ones
     // says nothing, so this is what brings the drawing back.
     clearTimeout(answerTimer.current);
-    answerTimer.current = setTimeout(() => scheduleOnUI(settleDrawing, drag, id), ANSWER_MS);
+    answerTimer.current = setTimeout(() => settle(id), ANSWER_MS);
   });
 
   const hitTest = useCallback(
@@ -176,7 +187,7 @@ export function useDrawings(
       .onStart(({ x, y }) => {
         "worklet";
         const held = grab.get();
-        if (held) drag.set({ ...held, finger: { x, y }, dropped: null });
+        if (held) drag.set({ ...held, finger: { x, y }, dropped: null, drop: 0 });
       })
       .onUpdate(({ x, y }) => {
         "worklet";
@@ -202,14 +213,16 @@ export function useDrawings(
           drag.set(null);
           return;
         }
-        drag.set({ ...current, dropped });
-        scheduleOnRN(emitChange, current.id, dropped);
+        const drop = drops.get() + 1;
+        drops.set(drop);
+        drag.set({ ...current, dropped, drop });
+        scheduleOnRN(emitChange, current.id, dropped, drop);
       });
-  }, [isEditable, drawings, grab, drag, scale, emitChange]);
+  }, [isEditable, drawings, grab, drag, drops, scale, emitChange]);
 
   const layer = useMemo(
-    () => ({ scale, drag, setDrawing, removeDrawing }),
-    [scale, drag, setDrawing, removeDrawing],
+    () => ({ scale, drag, setDrawing, removeDrawing, settle }),
+    [scale, drag, setDrawing, removeDrawing, settle],
   );
   return { gesture, hitTest, grab, layer };
 }

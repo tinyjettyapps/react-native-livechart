@@ -9,8 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useDerivedValue } from "react-native-reanimated";
-import { scheduleOnUI } from "react-native-worklets";
-import { readDrawingView, settleDrawing, type DrawingLayerState } from "../hooks/useDrawings";
+import { readDrawingView, type DrawingLayerState } from "../hooks/useDrawings";
 import { useLatestCallback } from "../hooks/useLatestCallback";
 import { usePathBuilder } from "../hooks/usePathBuilder";
 import {
@@ -64,7 +63,7 @@ function useDrawing(
   { from, to, onChange, extend = "none" }: TrendLineProps,
   levels: number[] | null,
 ) {
-  const { scale, drag, setDrawing, removeDrawing } = useDrawingChart();
+  const { scale, drag, setDrawing, removeDrawing, settle } = useDrawingChart();
   const id = useId();
   // By content, so points written inline in the app's render change nothing.
   const key = JSON.stringify(from && to ? { from, to } : null);
@@ -93,8 +92,8 @@ function useDrawing(
   useEffect(() => () => removeDrawing(id), [id, removeDrawing]);
   // After `shown` took over the new ends, so both reach the screen in one frame.
   useEffect(() => {
-    scheduleOnUI(settleDrawing, drag, id);
-  }, [ends, drag, id]);
+    settle(id);
+  }, [ends, settle, id]);
   return shown;
 }
 
