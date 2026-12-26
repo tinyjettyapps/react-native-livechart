@@ -30,6 +30,8 @@ export function useMultiSeriesDegen(
   onShake?: (payload: DegenShakePayload) => void,
   /** Optional stable transform owned by a chart whose particle layer mounts lazily. */
   shakeOutput?: SharedValue<[{ translateX: number }, { translateY: number }]>,
+  /** Runtime gate shared with the chart engine. */
+  isFrameLoopActive?: SharedValue<boolean>,
 ): {
   pack: SharedValue<Float64Array<ArrayBuffer>>;
   packRevision: SharedValue<number>;
@@ -138,6 +140,7 @@ export function useMultiSeriesDegen(
   useFrameCallback(
     /* istanbul ignore next -- worklet runs on UI thread, not in Jest */ (frame) => {
       "worklet";
+      if (isFrameLoopActive?.get() === false) return;
       // Effect timing is independent of the quantized/pinned viewport clock.
       const now = frame.timestamp / 1000;
       const buf = pack.get();

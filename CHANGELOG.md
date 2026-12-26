@@ -20,9 +20,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Scrubbing reads indicators too. The vertical line runs through the panels, which
   show their values at it, and the tooltip lists the indicators on the price.
   `onScrub` and `renderTooltip` get them as `indicators`.
+- `LiveChartSeries` accepts `autoSleep`, `static` and `isFrameLoopActive`, as `LiveChart`
+  does. A paused, parked, still or off-screen chart can now stop drawing entirely.
 
 ### Changed
 
+- The live dot pulses when a price arrives instead of repeating, so a chart waiting for
+  a price draws far less. Use `pulse={{ mode: "continuous" }}`, or
+  `dot={{ pulse: { mode: "continuous" } }}` on `LiveChartSeries`, for the previous
+  behavior. A pulse with an `interval` still repeats. The new default is skipped under
+  the system's reduce-motion setting.
 - `LiveChartSeries` moves its time axis in half-pixel steps, as `LiveChart` already
   does, and lands its eased values, opacities, window and price range once the rest is
   too small to see. It used to redraw every frame for as long as it was mounted. With

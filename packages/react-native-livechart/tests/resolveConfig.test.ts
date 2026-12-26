@@ -1418,7 +1418,7 @@ describe("resolvePulse", () => {
 
   it("returns defaults for true", () => {
     expect(resolvePulse(true)).toEqual({
-      mode: "continuous",
+      mode: "onUpdate",
       interval: 1500,
       duration: 900,
       maxRadius: 21,
@@ -1457,8 +1457,15 @@ describe("resolvePulse", () => {
     });
   });
 
-  it("carries onUpdate mode", () => {
-    expect(resolvePulse({ mode: "onUpdate" })?.mode).toBe("onUpdate");
+  it.each([
+    [{}, "onUpdate"],
+    [{ maxRadius: 16 }, "onUpdate"],
+    // Only a repeating pulse has an interval.
+    [{ interval: 2000 }, "continuous"],
+    [{ interval: 2000, mode: "onUpdate" }, "onUpdate"],
+    [{ mode: "continuous" }, "continuous"],
+  ] as const)("resolves the mode of %j to %s", (pulse, mode) => {
+    expect(resolvePulse(pulse)?.mode).toBe(mode);
   });
 });
 

@@ -28,7 +28,7 @@ jest.mock("react-native-reanimated", () => {
       get value() { return fn(); },
       get: fn,
     }),
-    useFrameCallback: jest.fn(),
+    useFrameCallback: jest.fn(() => ({ setActive() {} })),
     useAnimatedReaction: jest.fn(),
   };
 });

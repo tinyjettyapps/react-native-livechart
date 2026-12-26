@@ -1,7 +1,9 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   cancelAnimation,
   Easing,
+  startMapper,
+  stopMapper,
   useAnimatedReaction,
   useDerivedValue,
   useFrameCallback,
@@ -10,6 +12,7 @@ import {
   type SharedValue,
 } from "react-native-reanimated";
 import { MS_PER_FRAME_60FPS, RETURN_TO_LIVE_MS } from "../constants";
+import { useDemandFrameLoop } from "../hooks/useDemandFrameLoop";
 import { hasSameItems } from "../lib/hasSameItems";
 import type { LiveChartSeriesProps, LiveChartPoint, SeriesRangeAnimationConfig, SeriesConfig } from "../types";
 import {
@@ -51,6 +54,16 @@ export interface MultiSeriesEngineConfig {
   /** Right-edge buffer in seconds. Does not scale with the visible window. */
   windowBufferSeconds?: number;
   paused?: boolean;
+  /** No frame loop: settle once per data, layout or framing change. */
+  static?: boolean;
+  /** Runtime gate for the frame loop. */
+  isFrameLoopActive?: SharedValue<boolean>;
+  /** Stop requesting frames once nothing moves; inputs and {@link wake} restart it. */
+  autoSleep?: boolean;
+  /** Something outside the engine needs its frames, such as a continuous pulse. */
+  keepAwake?: boolean;
+  /** Entry reveal, 0 → 1. The engine stays awake below 1, so also while empty or loading. */
+  revealProgress?: SharedValue<number>;
   /**
    * Whether the `timeScroll` gesture is active. Flipping to `false` while scrolled
    * back clears {@link ChartEngineScroll.viewEnd} and **glides** the window back to
@@ -128,6 +141,8 @@ export interface MultiEngineFrameRefs {
   /** Preserves the absolute future boundary independently of the zoom window. */
   windowBufferSecondsSV?: FrameParameter<number>;
   pausedSV: FrameParameter<boolean>;
+  /** Land on every target at once, for a chart that gets a single frame. */
+  staticSV?: FrameParameter<boolean>;
   /** Pan-scroll right-edge override (null = follow live). Optional for callers/tests. */
   viewEndSV?: SharedValue<number | null>;
   /** Honor a `viewEnd` past the live edge (timeScroll.overscroll). Optional. */
@@ -328,7 +343,7 @@ export function applyLiveChartSeriesEngineFrame(
   input.series = seriesSnap;
   input.nowSeconds = Date.now() / 1000;
   input.paused = sv.pausedSV.value;
-  input.snap = snap || initialFit;
+  input.snap = snap || initialFit || sv.staticSV?.value === true;
   input.viewEnd = sv.viewEndSV?.value;
   input.allowFutureViewEnd = sv.allowFutureViewEndSV?.value ?? false;
   input.returnT = sv.returnTSV?.value;
@@ -392,6 +407,8 @@ export function useLiveChartSeriesEngine(
   navigationWindow: SharedValue<number>;
   navigationEnd: SharedValue<number>;
   fullHistoryWindow: SharedValue<number | null>;
+  /** Refresh the live edge and restart a sleeping loop. Call it as a gesture begins. */
+  wake: () => void;
 } {
   // Pinch-zoom window-width override (null = follow the configured window).
   // Declared first so `timeWindow` folds it in — see useLiveChartEngine.
@@ -412,7 +429,7 @@ export function useLiveChartSeriesEngine(
   // them as plain values avoids one native mutable and mapper per parameter.
   const configuredTimeWindow = { value: config.timeWindow };
   const historyStartTimeSV = { value: config.historyStartTime };
-  const smoothing = { value: config.smoothing };
+  const smoothing = { value: config.static ? 1 : config.smoothing };
   const rangeAnimationSV = { value: config.rangeAnimation };
   const adaptiveSpeedBoostSV = { value: config.adaptiveSpeedBoost };
   const exaggerateSV = { value: config.exaggerate ?? false };
@@ -426,6 +443,7 @@ export function useLiveChartSeriesEngine(
   const windowBufferSV = { value: config.windowBuffer ?? 0 };
   const windowBufferSecondsSV = { value: config.windowBufferSeconds ?? 0 };
   const pausedSV = { value: config.paused ?? false };
+  const staticSV = { value: config.static ?? false };
   // Whether time-scroll is active — drives the return-to-live reaction below.
   // Defaults to enabled (legacy behavior).
   const scrollEnabledSV = { value: config.scrollEnabled ?? true };
@@ -535,6 +553,7 @@ export function useLiveChartSeriesEngine(
     windowBufferSV,
     windowBufferSecondsSV,
     pausedSV,
+    staticSV,
     viewEndSV: viewEnd,
     allowFutureViewEndSV,
     returnTSV: returnT,
@@ -549,16 +568,6 @@ export function useLiveChartSeriesEngine(
     extremaMinTime,
     extremaMaxTime,
   };
-
-  useFrameCallback((frameInfo) => {
-    "worklet";
-    const scratch = scratchRef.current!;
-    applyLiveChartSeriesEngineFrame(
-      frameInfo,
-      frameRefs,
-      scratch,
-    );
-  });
 
   // Return the window to live when time-scroll is disabled while scrolled back
   // (mirrors useLiveChartEngine): with a positive duration, glide — snapshot the
@@ -588,7 +597,91 @@ export function useLiveChartSeriesEngine(
     },
   );
 
+  const isStatic = config.static ?? false;
+  const autoSleep = config.autoSleep === true && !isStatic;
+  const { isFrameLoopActive, presentationTime, revealProgress, yRangeScale, nowOverride } = config;
+  const keepAwake = config.keepAwake ?? false;
+  const isPaused = config.paused ?? false;
+  const horizonProgress = config.timeHorizon?.progress;
+
+  /** Advance one frame. Returns whether another one is needed. */
+  const tickFrame = (dt: number): boolean => {
+    "worklet";
+    if (isFrameLoopActive?.get() === false) return false;
+    const frame = { timeSincePreviousFrame: dt };
+    if (!autoSleep) {
+      applyLiveChartSeriesEngineFrame(frame, frameRefs, scratchRef.current!);
+      return true;
+    }
+    // Unchanged arrays are not published again, so comparing references is enough.
+    const published = [displayMin, displayMax, displayWindow, timestamp, displaySeriesValues, seriesOpacities, renderedSeries];
+    const before = published.map((item) => item.get());
+    applyLiveChartSeriesEngineFrame(frame, frameRefs, scratchRef.current!);
+    const changed = published.some((item, i) => item.get() !== before[i]);
+    // A stranded `viewEnd` falls back to following live and must not sleep.
+    const parked = viewEnd.get() !== null && navigationEnd.get() === viewEnd.get();
+    const clockMoves = !isPaused && !parked && nowOverride === undefined && presentationTime?.get() === undefined;
+    return changed || clockMoves || keepAwake || (revealProgress?.get() ?? 1) < 1 || returnT.get() < 1;
+  };
+
+  // Props need no entry here: a render replaces `tickFrame`, which restarts the loop.
+  const wakeRequests = useSharedValue(0);
+  const prepareWake = () => {
+    "worklet";
+    return [wakeRequests.get(), series.get(), seriesRevision.get(), canvasWidth.get(), canvasHeight.get(),
+      viewEnd.get(), viewWindow.get(), returnT.get(), snapSV.get(), yRangeScale?.get(), presentationTime?.get(),
+      horizonProgress?.get(), revealProgress?.get(), isFrameLoopActive?.get()];
+  };
+  useDemandFrameLoop(autoSleep, prepareWake, tickFrame);
+
+  // Keep its identity: the chart's gestures are rebuilt when it changes.
+  const wake = useCallback(() => {
+    "worklet";
+    if (!autoSleep) return;
+    if (isFrameLoopActive?.get() !== false && nowOverride === undefined && presentationTime?.get() === undefined) {
+      // The live edge stood still during sleep, and a pan clamps its first move to it.
+      const now = Date.now() / 1000;
+      liveEdge.set(liveEdge.get() + now - currentTime.get());
+      currentTime.set(now);
+    }
+    wakeRequests.set(wakeRequests.get() + 1);
+  }, [autoSleep, isFrameLoopActive, nowOverride, presentationTime, liveEdge, currentTime, wakeRequests]);
+
+  const loopActive = !isStatic && !autoSleep;
+  const frameCallback = useFrameCallback((frameInfo) => {
+    "worklet";
+    tickFrame(frameInfo.timeSincePreviousFrame ?? MS_PER_FRAME_60FPS);
+  }, loopActive);
+  useEffect(() => {
+    frameCallback.setActive(loopActive);
+  }, [loopActive, frameCallback]);
+
+  // A static chart settles when it mounts, and again when its inputs or framing
+  // change. An unrelated render must not: its clock would jump forward.
+  const framing = isStatic
+    ? JSON.stringify([
+        config.timeWindow, config.historyStartTime, config.exaggerate, config.referenceValue,
+        config.referenceValues, config.nonNegative, config.isLog, config.maxValue, config.minRange,
+        config.windowBuffer, config.windowBufferSeconds, config.timeHorizon?.at, nowOverride, isPaused, config.snapKey,
+      ])
+    : null;
+  const settle = () => {
+    "worklet";
+    applyLiveChartSeriesEngineFrame({ timeSincePreviousFrame: MS_PER_FRAME_60FPS }, frameRefs, scratchRef.current!);
+  };
+  const latestSettle = useRef(settle);
+  useLayoutEffect(() => {
+    latestSettle.current = settle;
+  });
+  useEffect(() => {
+    if (framing === null) return;
+    const inputs = [series, seriesRevision, canvasWidth, canvasHeight, viewEnd, viewWindow, yRangeScale, presentationTime, horizonProgress];
+    const mapper = startMapper(latestSettle.current, inputs);
+    return () => stopMapper(mapper);
+  }, [framing, series, seriesRevision, canvasWidth, canvasHeight, viewEnd, viewWindow, yRangeScale, presentationTime, horizonProgress]);
+
   return {
+    wake,
     data,
     value,
     displayValue,

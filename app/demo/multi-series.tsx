@@ -153,8 +153,8 @@ type DotLegendControlsProps = {
   setRing: Dispatch<SetStateAction<boolean>>;
   pulse: boolean;
   setPulse: Dispatch<SetStateAction<boolean>>;
-  pulseOnUpdate: boolean;
-  setPulseOnUpdate: Dispatch<SetStateAction<boolean>>;
+  pulseContinuous: boolean;
+  setPulseContinuous: Dispatch<SetStateAction<boolean>>;
   valueLabels: boolean;
   setValueLabels: Dispatch<SetStateAction<boolean>>;
   valueLines: boolean;
@@ -187,9 +187,9 @@ function DotLegendControls(props: DotLegendControlsProps) {
           onChange={props.setPulse}
         />
         <ToggleChip
-          label="Pulse on update"
-          value={props.pulseOnUpdate}
-          onChange={props.setPulseOnUpdate}
+          label="Continuous pulse"
+          value={props.pulseContinuous}
+          onChange={props.setPulseContinuous}
         />
         <ToggleChip
           label="Labels"
@@ -452,7 +452,7 @@ export default function MultiSeriesScreen() {
   const readoutText = useSharedValue("—");
 
   const [pulse, setPulse] = useState(true);
-  const [pulseOnUpdate, setPulseOnUpdate] = useState(false);
+  const [pulseContinuous, setPulseContinuous] = useState(false);
   const [valueLines, setValueLines] = useState(false);
   const [valueLabels, setValueLabels] = useState(true);
   const [dotRadius, setDotRadius] = useState(3.5);
@@ -508,7 +508,7 @@ export default function MultiSeriesScreen() {
     radius: dotRadius,
     show: dots,
     ring,
-    pulse: pulse && pulseOnUpdate ? { mode: "onUpdate" as const } : pulse,
+    pulse: pulse && pulseContinuous ? { mode: "continuous" as const } : pulse,
     valueLine: valueLines,
     valueLabel: valueLabels,
   };
@@ -620,8 +620,8 @@ export default function MultiSeriesScreen() {
           setRing={setRing}
           pulse={pulse}
           setPulse={setPulse}
-          pulseOnUpdate={pulseOnUpdate}
-          setPulseOnUpdate={setPulseOnUpdate}
+          pulseContinuous={pulseContinuous}
+          setPulseContinuous={setPulseContinuous}
           valueLabels={valueLabels}
           setValueLabels={setValueLabels}
           valueLines={valueLines}

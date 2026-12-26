@@ -30,12 +30,14 @@ function PulseOnSeriesChange({
   progress,
   duration,
   viewEnd,
+  isFrameLoopActive,
 }: {
   series: SharedValue<SeriesConfig[]>;
   index: number;
   progress: SharedValue<number>;
   duration: number;
   viewEnd?: SharedValue<number | null>;
+  isFrameLoopActive?: SharedValue<boolean>;
 }) {
   useAnimatedReaction(
     () => {
@@ -51,6 +53,7 @@ function PulseOnSeriesChange({
         return;
       }
       if (next.value === previous.value || viewEnd?.get() != null) return;
+      if (isFrameLoopActive?.get() === false) return;
       startUpdatePulse(progress, duration);
     },
   );
@@ -68,6 +71,7 @@ function SeriesDotAtIndex({
   ringColor,
   pulse,
   viewEnd,
+  isFrameLoopActive,
   pulseClockMs,
   series,
 }: {
@@ -87,6 +91,7 @@ function SeriesDotAtIndex({
   pulse: ResolvedPulseConfig | null;
   /** Pan/zoom right-edge override — pulse is frozen-out while scrolled back. */
   viewEnd?: SharedValue<number | null>;
+  isFrameLoopActive?: SharedValue<boolean>;
 }) {
   const dotX = useDerivedValue(() => {
     const w = engine.canvasWidth.value;
@@ -151,6 +156,7 @@ function SeriesDotAtIndex({
           progress={updateProgress}
           duration={pulse.duration}
           viewEnd={viewEnd}
+          isFrameLoopActive={isFrameLoopActive}
         />
       )}
       {pulse && (
@@ -199,6 +205,7 @@ export function MultiSeriesDots({
   color,
   pulse,
   viewEnd,
+  isFrameLoopActive,
   seriesCount,
   series,
 }: {
@@ -217,6 +224,8 @@ export function MultiSeriesDots({
   pulse: ResolvedPulseConfig | null;
   /** Pan/zoom right-edge override — pulse is frozen-out while scrolled back. */
   viewEnd?: SharedValue<number | null>;
+  /** Runtime gate shared with the chart engine. */
+  isFrameLoopActive?: SharedValue<boolean>;
   /** Number of live series slots to mount. */
   seriesCount: number;
   /** The app's series, which `pulse.mode: "onUpdate"` watches. */
@@ -227,7 +236,7 @@ export function MultiSeriesDots({
   const pulseClockMs = useSharedValue(0);
   const continuous = pulse?.mode === "onUpdate" ? null : pulse;
   const pulseClock = useFrameCallback((frame) => {
-    if (!continuous || viewEnd?.get() != null) return;
+    if (!continuous || viewEnd?.get() != null || isFrameLoopActive?.get() === false) return;
     pulseClockMs.value = pulseClockTime(
       frame.timestamp,
       continuous.interval,
@@ -254,6 +263,7 @@ export function MultiSeriesDots({
           ringColor={ringColor}
           pulse={pulse}
           viewEnd={viewEnd}
+          isFrameLoopActive={isFrameLoopActive}
           pulseClockMs={pulseClockMs}
           series={series}
         />

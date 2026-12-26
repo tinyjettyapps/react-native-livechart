@@ -291,14 +291,13 @@ taps with `onSeriesToggle`:
 
 ## Per-series dots
 
-Live-dot pulses use a shared UI-thread animation clock. They remain smooth when
-`nowOverride` holds chart time fixed or data arrives less often than display
-frames. Their 200 ms per-series stagger and configured interval stay unchanged.
+Each live dot pulses once when its own series value changes, and is otherwise still. See
+[Pulse on new data](/guides/line-and-area#pulse-on-new-data) for what counts as a change.
 Pulses are hidden while the viewport is parked in history.
 
-With `dot={{ pulse: { mode: "onUpdate" } }}` each dot instead pulses once when its own series
-value changes, without stagger, and is otherwise still. See
-[Pulse on new data](/guides/line-and-area#pulse-on-new-data) for what counts as a change.
+With `dot={{ pulse: { mode: "continuous" } }}` the dots repeat their pulse instead, 200 ms
+apart, on a shared UI-thread clock that keeps running when `nowOverride` holds chart time
+fixed.
 
 The `dot` prop controls the live dots, their pulse, optional static glow,
 value lines, and inline labels. Each dot has a crisp contrasting outer ring (in

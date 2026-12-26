@@ -161,6 +161,9 @@ function resolveLiveChartSeriesInputs({
   canvasMode = "transparent",
   timeWindow = 30,
   paused = false,
+  static: isStatic = false,
+  isFrameLoopActive,
+  autoSleep = false,
   loading = false,
   transitions,
   snapKey,
@@ -225,14 +228,14 @@ function resolveLiveChartSeriesInputs({
   const scrubEnabled = scrubCfg !== null;
   const seriesTooltipCfg =
     scrubCfg?.tooltip === true ? scrubCfg.seriesTooltip : null;
-  const timeScrollEnabled = Boolean(timeScroll);
+  const timeScrollEnabled = Boolean(timeScroll) && !isStatic;
   const returnToLiveMs = resolveReturnToLiveMs(returnToLive);
   const timeScrollOverscroll = timeScrollEnabled
     ? resolveOverscroll(timeScroll)
     : 0;
   const timeScrollFling = resolveFling(timeScroll);
   const zoomCfg = resolveZoom(zoom);
-  const zoomEnabled = zoomCfg !== null;
+  const zoomEnabled = zoomCfg !== null && !isStatic;
   const scrollGestureMode =
     typeof timeScroll === "object"
       ? (timeScroll.gesture ?? "holdToScrub")
@@ -249,13 +252,14 @@ function resolveLiveChartSeriesInputs({
     xAxisCfg?.gridLines ?? null,
     gridStyleCfg,
   );
-  const dotCfg = resolveMultiSeriesDot(dotProp);
+  const resolvedDot = resolveMultiSeriesDot(dotProp);
+  const dotCfg = isStatic ? { ...resolvedDot, pulse: null } : resolvedDot;
   const dotOuterRadius = Math.max(
     dotCfg.radius + (dotCfg.ring?.width ?? 0),
     dotCfg.glow ? dotGlowRadialOutset(dotCfg.glow.radius, dotCfg.glow.blur) : 0,
   );
   const legendCfg = resolveLegend(legendProp);
-  const degenCfg = resolveDegen(degen);
+  const degenCfg = isStatic ? null : resolveDegen(degen);
   const metricsCfg = resolveMetrics(metrics);
   const allRefLines = referenceLines ?? [];
   const refValues = collectReferenceValues(allRefLines);
@@ -288,6 +292,9 @@ function resolveLiveChartSeriesInputs({
     canvasMode,
     timeWindow,
     paused,
+    isStatic,
+    isFrameLoopActive,
+    autoSleep,
     loading,
     transitions,
     snapKey,
@@ -439,6 +446,9 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     canvasMode,
     timeWindow,
     paused,
+    isStatic,
+    isFrameLoopActive,
+    autoSleep,
     loading,
     transitions,
     snapKey,
@@ -585,12 +595,12 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
   const reveal = useChartReveal(
     loadingActive,
     hasData,
-    false,
+    isStatic,
     transitionsCfg.reveal,
   );
   const seriesIndicatorOpacity = useSeriesIndicatorOpacity(
     resolvedSeriesOpacity,
-    transitionsCfg.reveal === 0 ? 0 : SERIES_INDICATOR_FADE_MS,
+    isStatic || transitionsCfg.reveal === 0 ? 0 : SERIES_INDICATOR_FADE_MS,
   );
 
   const effectiveSeries = useMultiSeriesReverseMorphInputs({
@@ -605,6 +615,12 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     seriesChangeSource: series,
     timeWindow,
     paused,
+    static: isStatic,
+    isFrameLoopActive,
+    autoSleep,
+    // An `onUpdate` pulse animates by itself, so it lets the engine sleep.
+    keepAwake: (dotCfg.show && dotCfg.pulse?.mode === "continuous") || degenCfg !== null,
+    revealProgress: reveal.morphT,
     // Switching units moves every value; easing there would sweep the chart.
     snapKey: isRebased(priceScale) ? `${priceScale}:${snapKey}` : snapKey,
     scrollEnabled: timeScrollEnabled,
@@ -863,6 +879,8 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     backgroundColor,
     // engine + reveal
     engine,
+    isStatic,
+    isFrameLoopActive,
     reveal,
     loadingActive,
     // loading shell styling (null → not loading)
@@ -1103,6 +1121,7 @@ function SeriesChartStack({ model }: { model: LiveChartSeriesModel }) {
               color={dotCfg.color}
               pulse={dotCfg.pulse}
               viewEnd={engine.viewEnd}
+              isFrameLoopActive={model.isFrameLoopActive}
               seriesCount={activeSeriesCount}
               series={series}
             />
@@ -1148,6 +1167,8 @@ function SeriesChartStack({ model }: { model: LiveChartSeriesModel }) {
         waveAmplitude={loadingAmplitude}
         waveSpeed={loadingSpeed}
         waveFreezeAfterMs={loadingFreezeAfterMs}
+        isStatic={model.isStatic}
+        isFrameLoopActive={model.isFrameLoopActive}
         opaqueCanvas={canvasMode === "opaque"}
       />
     </Group>
@@ -1160,7 +1181,9 @@ function SeriesDegenLayer({ model, config }: {
   config: NonNullable<LiveChartSeriesModel["degenCfg"]>;
 }) {
   const { engine, effectivePadding, onDegenShake, degenShakeTransform, reveal, palette, lineColors } = model;
-  const effect = useMultiSeriesDegen(engine, effectivePadding, config, onDegenShake, degenShakeTransform);
+  const effect = useMultiSeriesDegen(
+    engine, effectivePadding, config, onDegenShake, degenShakeTransform, model.isFrameLoopActive,
+  );
   useEffect(() => () => {
     degenShakeTransform.set([{ translateX: 0 }, { translateY: 0 }]);
   }, [degenShakeTransform]);

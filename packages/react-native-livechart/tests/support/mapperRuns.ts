@@ -27,6 +27,8 @@ export function installMapperRegistry() {
     unregisterFrameCallback: () => {},
     manageStateFrameCallback: () => {},
   };
+  // The clock `withTiming` starts from, which the UI runtime provides.
+  (globalThis as Record<string, unknown>)._getAnimationTimestamp = () => performance.now();
   // Reanimated creates the registry lazily, with the first mapper.
   stopMapper(startMapper(() => {}));
   const registry = (globalThis as unknown as { __mapperRegistry: Registry })

@@ -199,19 +199,15 @@ tolerance guidance, multi-series overrides, and rendering-cost details.
 
 ## Badge, dot, and value line
 
-The pulse uses a UI-thread clock and advances on each visible display frame,
-including with a fixed `nowOverride`. It parks its clock while fully transparent
-between pulses. `static` disables the pulse; `isFrameLoopActive` suspends it.
-
-By default the chart draws a value badge at the tip, a pulsing live dot, and (optionally) a
-dashed value line across the plot.
+By default the chart draws a value badge at the tip, a live dot that pulses when the price
+changes, and (optionally) a dashed value line across the plot.
 
 ```tsx
 <LiveChart
   data={data}
   value={value}
   badge={{ variant: "default", position: "right" }}
-  pulse={{ interval: 2400, maxRadius: 20 }}
+  pulse={{ maxRadius: 20 }}
   valueLine={{ intervals: [4, 4] }}
 />
 ```
@@ -242,13 +238,8 @@ separate expanding-ring animation.
 
 ### Pulse on new data
 
-A repeating pulse says "live" even when nothing is arriving, and draws frames the whole time.
-With `mode: "onUpdate"` the ring plays once when the live value changes, and the dot is
-otherwise still, with no per-frame work:
-
-```tsx
-<LiveChart data={data} value={value} pulse={{ mode: "onUpdate" }} />
-```
+The ring plays once when the live value changes, and the dot is otherwise still, with no
+per-frame work. This is `mode: "onUpdate"`, the default.
 
 - The live value is what the dot is heading to: `value`, the `liveCandle` close in candle mode,
   or the newest point's value with `windowBuffer`, `windowBufferSeconds` or a `viewport`.
@@ -257,16 +248,26 @@ otherwise still, with no per-frame work:
   price, is not an update.
 - A change that arrives during a pulse does not restart it; the next change after it ends
   starts a new one.
-- `duration`, `maxRadius`, `opacity` and `strokeWidth` apply; `interval` does not.
 - The one-shot is an ordinary Reanimated animation, so it is skipped under the system's
   reduce-motion setting. It doesn't run while scrolled back (unless `dot.trackWhileParked`),
   while `isFrameLoopActive` is `false`, or on a `static` chart. A `paused` chart still pulses,
   as its dot still moves to new values.
-- With `autoSleep`, an `onUpdate` pulse lets the engine sleep.
-- On `LiveChartSeries`, set `dot={{ pulse: { mode: "onUpdate" } }}`: each dot pulses for its
-  own series.
+- With `autoSleep`, this pulse lets the engine sleep.
+- On `LiveChartSeries` each dot pulses for its own series. Set it with `dot={{ pulse }}`.
 
-The example app's **Line & area** screen has an **On update** pulse option.
+### Repeating pulse
+
+`mode: "continuous"` repeats the ring whether or not prices arrive, which says "live" at all
+times but draws frames about half the time. Setting an `interval` selects it too:
+
+```tsx
+<LiveChart data={data} value={value} pulse={{ mode: "continuous", interval: 2400 }} />
+```
+
+It uses a UI-thread clock, so it keeps running with a fixed `nowOverride`, and keeps
+`autoSleep` charts awake. `static` disables either pulse; `isFrameLoopActive` suspends it.
+
+The example app's **Line & area** screen has a **Continuous** pulse option.
 
 <Note>
   Most boolean-ish props accept `true` (defaults), `false` (off), or a config object — for

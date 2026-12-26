@@ -36,7 +36,8 @@ it.each<[string, Partial<LiveChartProps>, string[]]>([
 });
 
 it.each<[string, LiveChartProps["pulse"], boolean]>([
-  ["a continuous pulse", true, true],
+  ["a continuous pulse", { mode: "continuous" }, true],
+  ["the default pulse", true, false],
   ["an onUpdate pulse", { mode: "onUpdate" }, false],
   ["no pulse", false, false],
 ])("decides whether %s keeps the engine awake", async (_, pulse, awake) => {

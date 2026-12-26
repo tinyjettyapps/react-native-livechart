@@ -109,6 +109,28 @@ visible. See [right-edge padding](/guides/historical-data#fixed-duration-padding
   `timeWindow`. See [All history](/guides/multi-series#all-history).
 </ParamField>
 
+## Frame work
+
+<ParamField body="autoSleep" type="boolean" default="false">
+  Stop requesting frames once a paused, parked, or fixed-time chart has settled.
+  Prices, in-place edits, layout, props and gestures wake it. Live scrolling, a
+  `"continuous"` pulse, `degen`, loading and empty effects keep it awake.
+  Experimental; see [Automatic sleep](/guides/auto-sleep).
+</ParamField>
+
+<ParamField body="static" type="boolean" default="false">
+  Render once with no per-frame animation loops, and again when the data, layout,
+  or framing changes. The pulse, `degen`, entry reveal, `timeScroll` and `zoom` are
+  off; `scrub` still works. Takes priority over `autoSleep`. See
+  [Sparklines](/guides/sparklines).
+</ParamField>
+
+<ParamField body="isFrameLoopActive" type="SharedValue<boolean>">
+  Runtime gate for frame work. Set it to `false` while the chart is off screen or a
+  parent list scrolls; it catches up when it becomes `true`. Experimental; see
+  [Scroll interaction](/guides/scroll-interaction).
+</ParamField>
+
 ## Series opacity
 
 <ParamField body="seriesOpacity" type="SharedValue<number>" default="1">
@@ -260,8 +282,9 @@ default off.
   is on by default; `glow` is off by default and accepts `color`, `radius`,
   `blur`, and `opacity`. Pass `ring: false` for a flat circle, `dot={false}`
   to hide the dots, or `color` to override the per-series fill. (The deprecated
-  `dot={{ show: false }}` still hides them.) With `pulse: { mode: "onUpdate" }`
-  each dot pulses once when its own series value changes.
+  `dot={{ show: false }}` still hides them.) By default
+  each dot pulses once when its own series value changes;
+  `pulse: { mode: "continuous" }` repeats the pulse.
 </ParamField>
 
 ## Scrub

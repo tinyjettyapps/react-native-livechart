@@ -82,7 +82,6 @@ settled. Unlike setting `static`, this preserves easing and wakes automatically:
   timeWindow={span}
   nowOverride={lastTime}
   autoSleep
-  pulse={false}
 />
 ```
 
@@ -92,9 +91,9 @@ and scrub activation wake it. Paused wall-clock charts and charts parked in hist
 can sleep too. Live scrolling remains active. Existing Reanimated animations can
 finish independently of the engine.
 
-This prototype is **off by default** and applies to `LiveChart` line and candle
-modes, not `LiveChartSeries`. A continuous pulse keeps it awake, so use `pulse={false}`
-or `pulse={{ mode: "onUpdate" }}` when a still historical chart is intended. Loading/empty charts and enabled degen
+This prototype is **off by default** and works on `LiveChart` and
+`LiveChartSeries`. A `"continuous"` pulse keeps the chart awake; the default one does
+not. Loading/empty charts and enabled degen
 or trade-stream effects conservatively remain awake. `static` takes priority, and
 `isFrameLoopActive={false}` still gates work until re-enabled.
 

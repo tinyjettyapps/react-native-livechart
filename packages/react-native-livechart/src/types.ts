@@ -1764,15 +1764,16 @@ export interface LeftEdgeFadeConfig {
 /** Pulsing ring animation on the live dot. */
 export interface PulseConfig {
   /**
-   * `"continuous"` repeats the pulse every {@link interval}. `"onUpdate"` plays
-   * it once when the live value changes and otherwise leaves the dot still, with
-   * no per-frame work. The value is compared as a number, so writing the same
-   * one again is not an update, and a change during a pulse does not restart it.
-   * Like other Reanimated animations, the one-shot pulse is skipped under the
-   * system's reduce-motion setting. Default `"continuous"`.
+   * `"onUpdate"` plays the pulse once when the live value changes and otherwise
+   * leaves the dot still, with no per-frame work. The value is compared as a
+   * number, so writing the same one again is not an update, and a change during a
+   * pulse does not restart it. Like other Reanimated animations, it is skipped
+   * under the system's reduce-motion setting. `"continuous"` repeats the pulse
+   * every {@link interval}, which draws frames even when no price arrives. Default
+   * `"onUpdate"`, or `"continuous"` when {@link interval} is set.
    */
   mode?: "continuous" | "onUpdate";
-  /** Time between pulse starts in milliseconds. Ignored by `"onUpdate"`. Default `1500`. */
+  /** Time between the pulse starts of `"continuous"` in milliseconds. Default `1500`. */
   interval?: number;
   /** Duration of each pulse expansion in milliseconds. Default `900`. */
   duration?: number;
@@ -2127,7 +2128,7 @@ export interface DotConfig {
 
 /** Live dot configuration for multi-series charts (extends the shared {@link DotConfig}). */
 export interface MultiSeriesDotConfig extends DotConfig {
-  /** Pulsing ring animation on each series dot. `true` = defaults, or pass `PulseConfig`. Default `true`. */
+  /** Ring that pulses on a series' dot when its value changes. `true` = defaults, or pass `PulseConfig`. Default `true`. */
   pulse?: boolean | PulseConfig;
   /** Horizontal dashed line at each series' live value. `true` = defaults, or pass `ValueLineConfig`. Default `false`. */
   valueLine?: boolean | ValueLineConfig;
@@ -2797,6 +2798,35 @@ export interface LiveChartCoreProps {
   timeWindow?: number;
   /** Freeze chart scrolling. Resume catches up to real time. Default `false`. */
   paused?: boolean;
+  /** Render once with no per-frame animation loop — for many small charts (sparklines)
+   *  in a list. The continuous animations (pulse, degen, the entry reveal), `timeScroll`
+   *  and `zoom` are disabled, but `scrub` / `scrubAction` stay available — they're
+   *  on-demand touch gestures with no per-frame cost. May be toggled at runtime:
+   *  switching back to live restarts the suspended loops and catches up. Frame the data
+   *  with `timeWindow` + `nowOverride` (see the historical-data-fill pattern). Data,
+   *  layout, `timeWindow`, and `nowOverride` changes re-settle without restarting the
+   *  loop. Entering static mode lands on the new window even when data and framing
+   *  change in the same render (for example, a recycled list cell). */
+  static?: boolean;
+  /**
+   * Runtime gate for continuous frame work. Set this SharedValue to `false`
+   * while a parent scroll gesture needs the UI thread; data keeps updating and
+   * the chart catches up when it becomes `true`. Unlike {@link static}, this
+   * keeps pan, zoom, scrub, and draggable reference-line gestures mounted.
+   *
+   * @experimental
+   */
+  isFrameLoopActive?: SharedValue<boolean>;
+  /**
+   * Experimental demand scheduling. Stop engine frames after a paused, parked,
+   * or fixed-time chart settles; shared input changes, prop changes and
+   * gestures wake it on the UI thread. Default false. Live scrolling, a
+   * continuous pulse, loading/reveal, and enabled degen/trade effects keep the
+   * engine awake.
+   * Does not cache a bitmap or disable gestures. `static` takes precedence.
+   * @experimental
+   */
+  autoSleep?: boolean;
   /**
    * Tune or disable the built-in transition animations. `true` / omitted keeps
    * the defaults; `false` makes them all instant (no grow-in on data
@@ -3363,7 +3393,7 @@ export interface LiveChartProps extends LiveChartCoreProps {
    * - `MomentumConfig` — auto-detect with custom sensitivity.
    */
   momentum?: boolean | Momentum | MomentumConfig;
-  /** Pulsing ring animation on the live dot. `true` = defaults, or pass `PulseConfig`. Default `true`. */
+  /** Ring that pulses on the live dot when its value changes. `true` = defaults, or pass `PulseConfig`. Default `true`. */
   pulse?: boolean | PulseConfig;
   /**
    * Live dot styling. `true`/omitted = shown defaults, `false` = hidden, or pass
@@ -3440,35 +3470,6 @@ export interface LiveChartProps extends LiveChartCoreProps {
   data: SharedValue<LiveChartPoint[]>;
   /** Latest live value for smooth interpolation between data updates. */
   value: SharedValue<number>;
-  /** Render once with no per-frame animation loop — for many small charts (sparklines)
-   *  in a list. The continuous animations (pulse, degen, the entry reveal) are disabled,
-   *  but `scrub` / `scrubAction` stay available — they're on-demand touch gestures with
-   *  no per-frame cost, so a still chart is still scrubbable. May be toggled at runtime:
-   *  switching back to live restarts the suspended loops and catches up. Frame the data
-   *  with `timeWindow` + `nowOverride` (see the historical-data-fill pattern). Data,
-   *  layout, `timeWindow`, and `nowOverride` changes re-settle without restarting the
-   *  loop. Entering static mode lands on the new window even when data and framing
-   *  change in the same render (for example, a recycled list cell). */
-  static?: boolean;
-  /**
-   * Runtime gate for continuous frame work. Set this SharedValue to `false`
-   * while a parent scroll gesture needs the UI thread; data keeps updating and
-   * the chart catches up when it becomes `true`. Unlike {@link static}, this
-   * keeps pan, zoom, scrub, and draggable reference-line gestures mounted.
-   *
-   * @experimental
-   */
-  isFrameLoopActive?: SharedValue<boolean>;
-  /**
-   * Experimental single-series demand scheduling. Stop engine frames after a
-   * paused, parked, or fixed-time chart settles; shared input changes and
-   * gestures wake it on the UI thread. Default false. Live scrolling, a
-   * continuous pulse, loading/reveal, and enabled degen/trade effects keep the
-   * engine awake.
-   * Does not cache a bitmap or disable gestures. `static` takes precedence.
-   * @experimental
-   */
-  autoSleep?: boolean;
   /**
    * Optional development counter for engine frames that did or did not change
    * tracked engine values. It is not a count of Skia redraws. Supplying it adds

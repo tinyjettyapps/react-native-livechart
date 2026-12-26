@@ -1399,7 +1399,7 @@ export function resolveLeftEdgeFade(
 }
 
 const PULSE_DEFAULTS: ResolvedPulseConfig = {
-  mode: "continuous",
+  mode: "onUpdate",
   interval: 1500,
   duration: 900,
   maxRadius: 21,
@@ -1410,11 +1410,15 @@ const PULSE_DEFAULTS: ResolvedPulseConfig = {
 /**
  * Resolves `pulse` prop to a fully-typed config or null (disabled).
  * `true` → defaults, object → merged with defaults, falsy → null.
+ * Only a repeating pulse has an interval, so setting one asks for `"continuous"`.
  */
 export function resolvePulse(
   prop: boolean | PulseConfig | undefined,
 ): ResolvedPulseConfig | null {
-  return resolveToggle(prop, PULSE_DEFAULTS, false);
+  const pulse = resolveToggle(prop, PULSE_DEFAULTS, false);
+  if (!pulse || typeof prop !== "object") return pulse;
+  const mode = prop.mode ?? (prop.interval === undefined ? "onUpdate" : "continuous");
+  return { ...pulse, mode };
 }
 
 const REFERENCE_LINE_VISUAL_DEFAULTS = {

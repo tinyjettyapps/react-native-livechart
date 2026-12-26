@@ -1,6 +1,6 @@
 import { act, render, renderHook } from "@testing-library/react-native";
 import React, { Activity, type ReactElement } from "react";
-import { makeMutable } from "react-native-reanimated";
+import { makeMutable, type SharedValue } from "react-native-reanimated";
 import { LiveChart } from "../src/components/LiveChart";
 import { LiveChartSeries } from "../src/components/LiveChartSeries";
 import { Macd, Rsi, Volume } from "../src/components/IndicatorPanel";
@@ -55,6 +55,8 @@ installMapperRegistry();
     else active.delete(id);
   },
 };
+
+(globalThis as Record<string, unknown>)._getAnimationTimestamp = () => now;
 
 const FRAME_MS = 1000 / 60;
 const START = 1_700_000_000_000;
@@ -306,4 +308,126 @@ it("comes to rest after a line was hidden", async () => {
   await act(async () => { busyFrames(150); });
   expect(mockSeriesEngine.seriesOpacities.get()).toEqual([1, 0]);
   expect(busyFrames(60)).toBe(0);
+});
+
+describe("LiveChartSeries without a frame loop", () => {
+  const tip = () => mockSeriesEngine.displaySeriesValues.get()[0];
+  const setPrice = (series: SharedValue<SeriesConfig[]>, value: number) =>
+    act(async () => {
+      series.set(series.get().map((item, i) => (i === 0 ? { ...item, value } : item)));
+    });
+
+  it("sleeps while paused, with the default pulse, until a price, a prop or a gesture wakes it", async () => {
+    const series = makeMutable(lines(1));
+    const chart = (timeWindow: number) => <LiveChartSeries series={series} timeWindow={timeWindow} paused autoSleep />;
+    const view = await show(chart(60));
+    const settled = async () => {
+      await act(async () => { busyFrames(150); });
+      expect(busyFrames(60)).toBe(0);
+      expect(animationFrames).toHaveLength(0);
+      expect(active.size).toBe(0);
+    };
+    await settled();
+
+    const target = tip() + 1;
+    await setPrice(series, target);
+    // The engine, and the ring of the dot whose price changed.
+    expect(animationFrames).toHaveLength(2);
+    await settled();
+    expect(tip()).toBe(target);
+
+    await view.rerender(chart(30));
+    await settled();
+    expect(mockSeriesEngine.displayWindow.get()).toBe(30);
+
+    // A pan starts from the live edge of now, not of when the chart fell asleep.
+    const { liveEdge, wake } = mockSeriesEngine as unknown as { liveEdge: SharedValue<number>; wake: () => void };
+    const stale = liveEdge.get();
+    now += 60_000;
+    await act(async () => wake());
+    expect(liveEdge.get()).toBeGreaterThan(stale + 59);
+    expect(animationFrames).toHaveLength(1);
+    await settled();
+  });
+
+  it("stays awake while it scrolls or a continuous pulse runs", async () => {
+    await show(<LiveChartSeries series={makeMutable(lines(1))} timeWindow={60} autoSleep />);
+    await act(async () => { busyFrames(150); });
+    expect(animationFrames).toHaveLength(1);
+    await show(
+      <LiveChartSeries series={makeMutable(lines(1))} paused autoSleep dot={{ pulse: { mode: "continuous" } }} />,
+    );
+    await act(async () => { busyFrames(150); });
+    expect(animationFrames).toHaveLength(2);
+  });
+
+  it("stops at once and catches up when the gate opens", async () => {
+    const series = makeMutable(lines(1));
+    const gate = makeMutable<boolean>(true);
+    await show(<LiveChartSeries series={series} timeWindow={60} isFrameLoopActive={gate} dot={{ pulse: { mode: "continuous" } }} />);
+    await act(async () => { busyFrames(150); });
+    await act(async () => { gate.set(false); });
+    const before = tip();
+    await setPrice(series, before + 1);
+    // The write itself, and nothing after it.
+    expect(busyFrames(60)).toBeLessThanOrEqual(1);
+    expect(tip()).toBe(before);
+    await act(async () => { gate.set(true); });
+    await act(async () => { busyFrames(150); });
+    expect(tip()).toBe(before + 1);
+  });
+
+  it("draws a static chart once per change", async () => {
+    const series = makeMutable(lines(1));
+    const chart = (timeWindow: number, isStatic = true) => (
+      <LiveChartSeries series={series} timeWindow={timeWindow} static={isStatic} dot={{ pulse: { mode: "continuous" } }} degen />
+    );
+    const { container, rerender } = await render(chart(60));
+    await act(async () => {
+      for (const { props } of container.queryAll(({ props: p }) => p.onLayout !== undefined)) {
+        props.onLayout({ nativeEvent: { layout: { width: 400, height: 300 } } });
+      }
+    });
+    await act(async () => runMapperPass(5));
+    expect(active.size).toBe(0);
+    expect(animationFrames).toHaveLength(0);
+    const [first] = series.get();
+    expect(tip()).toBe(first.value);
+    expect(mockSeriesEngine.displayMin.get()).toBeGreaterThan(90);
+
+    // Lands on the target, with no easing.
+    await setPrice(series, 150);
+    expect(tip()).toBe(150);
+    expect(mockSeriesEngine.displayMax.get()).toBeGreaterThan(150);
+
+    const drawnAt = mockSeriesEngine.timestamp.get();
+    now += 5000;
+    await rerender(chart(60));
+    await act(async () => runMapperPass(5));
+    expect(mockSeriesEngine.timestamp.get()).toBe(drawnAt);
+    await rerender(chart(20));
+    await act(async () => runMapperPass(5));
+    expect(mockSeriesEngine.displayWindow.get()).toBe(20);
+    expect(mockSeriesEngine.timestamp.get()).toBeGreaterThan(drawnAt + 4);
+
+    await rerender(chart(20, false));
+    expect(active.size).toBeGreaterThan(0);
+    await act(async () => { busyFrames(5); });
+    expect(mockSeriesEngine.timestamp.get()).toBeGreaterThan(drawnAt + 5);
+  });
+});
+
+it("pulses by default only when a price arrives", async () => {
+  const data = history(600);
+  const value = makeMutable(data[199].value);
+  await show(<LiveChart data={makeMutable(data)} value={value} timeWindow={DAY} paused autoSleep badge={false} />);
+  await act(async () => { busyFrames(150); });
+  expect(busyFrames(60)).toBe(0);
+  expect(animationFrames).toHaveLength(0);
+  // Too small to move the line for long, so what is left is the ring: 0.9 s.
+  await act(async () => { value.set(value.get() + 0.001); });
+  const busy = busyFrames(120);
+  expect(busy).toBeGreaterThan(50);
+  expect(busy).toBeLessThan(60);
+  expect(animationFrames).toHaveLength(0);
 });
