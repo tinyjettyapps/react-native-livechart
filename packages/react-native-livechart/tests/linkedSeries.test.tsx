@@ -224,6 +224,26 @@ describe("a linked LiveChartSeries", () => {
     expect(times()[0][1] - times()[0][0]).toBeCloseTo((parked[1] - parked[0]) / 2);
   });
 
+  it.each([
+    [0, false], [1, false], [2, false], [1, undefined],
+  ])("stays live while chart %i is pinched (windowSmoothing %s)", async (leader, windowSmoothing) => {
+    const shared = link();
+    const { charts, times } = await setup(shared, { a: { viewport: { ...shared.viewport, windowSmoothing } } });
+    const { pinch } = charts[leader];
+    await act(async () => pinch.handlers.onStart());
+    for (const scale of [0.5, 1.5, 3]) {
+      const [, before] = times()[0];
+      await act(async () => pinch.handlers.onChange({ scale, focalX: 60, numberOfPointers: 2 }));
+      await frames(12);
+      const [start, end] = times()[leader];
+      expect(shared.viewport.end.get()).toBeNull();
+      expect(end - before).toBeCloseTo((12 * FRAME_MS) / 1000, 0);
+      expect(end - start).toBeCloseTo(60 / scale, 2);
+    }
+    await frames(200);
+    same(times());
+  });
+
   it("makes no room for a time horizon, which the others wouldn't show", async () => {
     const timeHorizon = { at: NOW + 30, progress: makeMutable(1) };
     const { times, unmount } = await setup(link(), { a: { timeHorizon } });
