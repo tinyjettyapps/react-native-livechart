@@ -58,3 +58,28 @@ it("keeps a price for a level and two ends for the other tools", async () => {
   expect(shown()[0].props).toMatchObject({ value: 0 });
   expect(shown()[2].props).toMatchObject(ends);
 });
+
+it("recolors, locks and deletes the drawing that was tapped", async () => {
+  const screen = await render(<DrawingsScreen />);
+  for (const label of ["Trend line", "Rectangle"]) {
+    await fireEvent.press(screen.getByText(label));
+    await act(async () => shown().at(-1)!.props.onChange!(ends));
+  }
+  expect(screen.queryByText("Lock")).toBeNull();
+  await act(async () => shown()[0].props.onPress!());
+  expect(shown().map(({ props }) => props.selected)).toEqual([true, false]);
+
+  await fireEvent.press(screen.getByLabelText("Green"));
+  await fireEvent.press(screen.getByText("Lock"));
+  expect(shown()[0].props).toMatchObject({ color: "#22c55e", ...ends });
+  expect(shown().map(({ props }) => props.onChange !== undefined)).toEqual([false, true]);
+  await fireEvent.press(screen.getByText("Lock"));
+  expect(shown()[0].props.onChange).toBeDefined();
+
+  await act(async () => shown()[0].props.onDeselect!());
+  expect(screen.queryByText("Delete")).toBeNull();
+  await act(async () => shown()[0].props.onPress!());
+  await fireEvent.press(screen.getByText("Delete"));
+  expect(shown().map(({ type }) => type)).toEqual(["Rectangle"]);
+  expect(screen.queryByText("Delete")).toBeNull();
+});

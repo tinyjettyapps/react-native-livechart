@@ -130,7 +130,7 @@ import { useLiveDot } from "../hooks/useLiveDot";
 import { useLineGapPaths } from "../hooks/useLineGapPaths";
 import { useLoadingLook } from "../hooks/useLoadingLook";
 import { useMarkers } from "../hooks/useMarkers";
-import { useDrawings } from "../hooks/useDrawings";
+import { useDrawings, useDrawingTap } from "../hooks/useDrawings";
 import { useReferenceDrag } from "../hooks/useReferenceDrag";
 import { usePriceCross } from "../hooks/usePriceCross";
 import { useReferenceLinePress } from "../hooks/useReferenceLinePress";
@@ -1024,6 +1024,7 @@ function composeLiveChartRootGesture({
   refLineTapGesture,
   refDragGesture,
   drawingGesture,
+  drawingTapGesture,
   panelResizeGesture,
   panScrollGesture,
   pinchZoomGesture,
@@ -1042,6 +1043,7 @@ function composeLiveChartRootGesture({
   refLineTapGesture: ReturnType<typeof useReferenceLinePress>["tapGesture"];
   refDragGesture: ReturnType<typeof useReferenceDrag>["gesture"];
   drawingGesture: ReturnType<typeof useDrawings>["gesture"];
+  drawingTapGesture: ReturnType<typeof useDrawingTap>;
   panelResizeGesture: ReturnType<typeof usePanelResize>["gesture"];
   panScrollGesture: ReturnType<typeof usePanScroll>;
   pinchZoomGesture: ReturnType<typeof usePinchZoom>;
@@ -1085,8 +1087,8 @@ function composeLiveChartRootGesture({
   if (refDragMounted) {
     rootGesture = Gesture.Exclusive(refDragGesture, rootGesture);
   }
-  if (drawingGesture) {
-    rootGesture = Gesture.Exclusive(drawingGesture, rootGesture);
+  if (drawingGesture && drawingTapGesture) {
+    rootGesture = Gesture.Exclusive(drawingGesture, drawingTapGesture, rootGesture);
   }
   return zoomEnabled
     ? Gesture.Simultaneous(rootGesture, pinchZoomGesture)
@@ -2075,6 +2077,8 @@ function useLiveChartController({
     isEditable: hasEditableDrawing,
     hitTest: drawingHitTest,
     grab: drawingGrab,
+    tapTarget: drawingTapTarget,
+    emitTap: emitDrawingTap,
     layer: drawingLayer,
   } = useDrawings(engine, effectivePadding, closedHours, Boolean(children));
 
@@ -2402,6 +2406,18 @@ function useLiveChartController({
     return (canStartScrubTap && hitTestActionBadge(x, y)) || deferTapHit(x, y);
   }, [scrubBottomExclude, canvasHeight, hitTestActionBadge, deferTapHit]);
 
+  // Markers, badges and the order ticket are drawn over the drawings.
+  const isMarkerPressable = onMarkerPress !== undefined;
+  const deferDrawingTap = useCallback((x: number, y: number): boolean => {
+    "worklet";
+    return (isMarkerPressable && markerHitTest(x, y)) || refLineHitTest(x, y) || hitTestActionBadge(x, y);
+  }, [isMarkerPressable, markerHitTest, refLineHitTest, hitTestActionBadge]);
+  const drawingTapGesture = useDrawingTap(
+    Boolean(children),
+    { tapTarget: drawingTapTarget, emitTap: emitDrawingTap },
+    deferDrawingTap,
+  );
+
   // Capture only the shared value in the worklets below. Referencing
   // `crosshair.scrubActive` inside a worklet closes over the whole `crosshair`
   // object (which holds a non-serializable `gesture`), throwing
@@ -2526,6 +2542,7 @@ function useLiveChartController({
   const crosshairGesture = crosshair.gesture;
   const crosshairTapGesture = crosshair.tapGesture;
   const rootGesture = useMemo(() => composeLiveChartRootGesture({
+    drawingTapGesture,
     crosshairGesture,
     crosshairTapGesture,
     markerTapGesture,
@@ -2547,6 +2564,7 @@ function useLiveChartController({
     crosshairGesture,
     crosshairTapGesture,
     drawingGesture,
+    drawingTapGesture,
     markerTapGesture,
     markersActive,
     panelResizeGesture,

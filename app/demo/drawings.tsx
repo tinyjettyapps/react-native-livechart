@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
   FibonacciLevels,
   HorizontalLine,
@@ -34,6 +34,15 @@ const CHIPS: { tool: Tool; label: string }[] = [
   { tool: "fibonacci", label: "Fibonacci" },
 ];
 
+const COLORS = [
+  { name: "Amber", color: "#f59e0b" },
+  { name: "Blue", color: "#38bdf8" },
+  { name: "Violet", color: "#818cf8" },
+  { name: "Rose", color: "#f43f5e" },
+  { name: "Green", color: "#22c55e" },
+];
+const LEVEL_COLOR = "#f43f5e";
+
 /** Where a drawing is: a price for a level, two ends for the others. */
 type Place = { price?: number; ends?: Drawing };
 
@@ -41,6 +50,8 @@ type Place = { price?: number; ends?: Drawing };
 interface Item extends Place {
   id: number;
   tool: Tool;
+  color?: string;
+  isLocked?: boolean;
 }
 
 const isPlaced = ({ price, ends }: Item) => price !== undefined || ends !== undefined;
@@ -49,6 +60,7 @@ const CANDLE_SECONDS = 3;
 
 export default function DrawingsScreen() {
   const [items, setItems] = useState<Item[]>([]);
+  const [selectedId, setSelectedId] = useState<number>();
   const { data, value, candles, liveCandle } = useSimulatedChartData({
     candleAggregation: true,
     tradeStream: false,
@@ -57,20 +69,22 @@ export default function DrawingsScreen() {
     historySpanSeconds: 300,
   });
 
+  const selected = items.find(({ id }) => id === selectedId);
   const waiting = items.find((item) => !isPlaced(item))?.tool;
   // A second press on the same tool puts it away again.
   const pick = (tool: Tool) => {
     const drawn = items.filter(isPlaced);
     const id = Math.max(0, ...drawn.map((item) => item.id)) + 1;
     setItems(waiting === tool ? drawn : [...drawn, { id, tool }]);
+    setSelectedId(undefined);
   };
-  const store = (id: number, place: Place) =>
-    setItems((all) => all.map((item) => (item.id === id ? { ...item, ...place } : item)));
+  const change = (id: number, next: Partial<Item>) =>
+    setItems((all) => all.map((item) => (item.id === id ? { ...item, ...next } : item)));
 
   return (
     <DemoScreen
       title="Drawings"
-      description="Lines, boxes, measurements and Fibonacci levels anchored in time and price. Pick a tool, drag on the chart, then move the ends or the whole drawing."
+      description="Lines, boxes, measurements and Fibonacci levels anchored in time and price. Pick a tool, drag on the chart, then move the ends or the whole drawing. Tap one to change its color, lock it or delete it."
       docs="guides/drawings"
       chartWrapperStyle={{ height: 420 }}
       chart={
@@ -90,25 +104,34 @@ export default function DrawingsScreen() {
             priceScroll
             zoom
           >
-            {items.map(({ id, tool, price, ends }) => {
+            {items.map(({ id, tool, price, ends, color, isLocked }) => {
+              const touch = {
+                selected: id === selectedId,
+                onPress: () => setSelectedId(id),
+                onDeselect: () => setSelectedId(undefined),
+              };
+              // One without onChange is locked.
+              const store = isLocked ? undefined : (place: Place) => change(id, place);
               if (tool === "level") {
                 return (
                   <HorizontalLine
                     key={id}
+                    {...touch}
                     value={price}
-                    onChange={(next) => store(id, { price: next })}
-                    color="#f43f5e"
+                    onChange={store && ((next) => store({ price: next }))}
+                    color={color ?? LEVEL_COLOR}
                   />
                 );
               }
-              const { Component, color } = TOOLS[tool];
+              const { Component, color: toolColor } = TOOLS[tool];
               return (
                 <Component
                   key={id}
+                  {...touch}
                   from={ends?.from}
                   to={ends?.to}
-                  onChange={(next) => store(id, { ends: next })}
-                  color={color}
+                  onChange={store && ((next) => store({ ends: next }))}
+                  color={color ?? toolColor}
                 />
               );
             })}
@@ -122,12 +145,36 @@ export default function DrawingsScreen() {
         ))}
         <Chip label="Clear" active={false} disabled={items.length === 0} onPress={() => setItems([])} />
       </ControlRow>
+      {selected && (
+        <ControlRow label="Selected">
+          {selected.tool !== "measure" &&
+            COLORS.map(({ name, color }) => (
+              <Pressable
+                key={name}
+                accessibilityLabel={name}
+                hitSlop={8}
+                onPress={() => change(selected.id, { color })}
+                style={[styles.color, { backgroundColor: color }]}
+              />
+            ))}
+          <Chip
+            label="Lock"
+            active={!!selected.isLocked}
+            onPress={() => change(selected.id, { isLocked: !selected.isLocked })}
+          />
+          <Chip
+            label="Delete"
+            active={false}
+            onPress={() => setItems(items.filter(({ id }) => id !== selected.id))}
+          />
+        </ControlRow>
+      )}
       <Text style={styles.hint}>
         {waiting === "level"
           ? "Press the chart and drag to the price."
           : waiting
             ? "Drag on the chart from one end to the other."
-            : "Drag a round handle to move that end, or a line or edge to move all of it. Drags anywhere else, also inside a box, scroll the chart."}
+            : "Tap a drawing to select it. Drag a round handle to move that end, or a line or edge to move all of it. Drags anywhere else, also inside a box, scroll the chart."}
       </Text>
     </DemoScreen>
   );
@@ -135,6 +182,7 @@ export default function DrawingsScreen() {
 
 const styles = StyleSheet.create({
   chart: { flex: 1 },
+  color: { width: 28, height: 28, borderRadius: 14, alignSelf: "center" },
   hint: {
     color: colors.textMuted,
     fontSize: 12,

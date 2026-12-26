@@ -13,11 +13,11 @@ import type { SingleEngineState } from "../src/core/useLiveChartEngine";
 import type { ChartPadding } from "../src/draw/line";
 import type { useCrosshair } from "../src/hooks/useCrosshair";
 import type { useCrosshairSeries } from "../src/hooks/useCrosshairSeries";
-import type { useDrawings } from "../src/hooks/useDrawings";
+import type { useDrawings, useDrawingTap } from "../src/hooks/useDrawings";
 import type { usePanScroll } from "../src/hooks/usePanScroll";
 import type { useReferenceDrag } from "../src/hooks/useReferenceDrag";
 import type {
-  Drawing, LiveChartPoint, LiveChartProps, LiveChartSeriesProps, SeriesConfig,
+  Drawing, LiveChartPoint, LiveChartProps, LiveChartSeriesProps, Marker, SeriesConfig,
 } from "../src/types";
 import { installMapperRegistry, mapperCount, mapperRunsDuring, runMapperPass } from "./support/mapperRuns";
 
@@ -40,6 +40,7 @@ jest.mock("../src/hooks/useDrawings", () => {
       mockPadding = padding;
       return (mockHooks.drawings = actual.useDrawings(engine, padding, ...rest));
     },
+    useDrawingTap: (...args: unknown[]) => (mockHooks.tap = actual.useDrawingTap(...args)),
   };
 });
 jest.mock("../src/hooks/useCrosshair", () => {
@@ -199,6 +200,27 @@ function lift() {
   handlers().onFinalize({}, true);
   runMapperPass(1);
 }
+const tapHandlers = () =>
+  (mockHooks.tap as ReturnType<typeof useDrawingTap>)!.handlers as unknown as {
+    onTouchesDown: (event: object, manager: object) => void;
+    onEnd: (event: object, success: boolean) => void;
+  };
+/** Whether the tap waits for the finger to lift. If not, the touch is the chart's. */
+function touchDown(touch: Touch, fingers = 1) {
+  const state = manager();
+  press(touch, fingers);
+  tapHandlers().onTouchesDown({ allTouches: [touch], numberOfTouches: fingers }, state);
+  return state.fail.mock.calls.length === 0;
+}
+/** Down and up again. The pan never started, so it ends as failed, ahead of the tap. */
+async function tap(touch: Touch) {
+  await act(async () => {
+    const isTap = touchDown(touch);
+    handlers().onFinalize({}, false);
+    if (isTap) tapHandlers().onEnd(touch, true);
+    runMapperPass(1);
+  });
+}
 async function dragFinger(...path: Touch[]) {
   await act(async () => {
     hold(...path);
@@ -262,6 +284,9 @@ describe("a fixed drawing", () => {
     const counts = new Set<number>();
     mockOnGesture = (gesture) => counts.add(gesture.toGestureArray().length);
     const view = await show(chart(<TrendLine {...LINE} onChange={() => {}} />));
+    const press = () => {};
+    await view.rerender(chart(<TrendLine {...LINE} onChange={() => {}} onPress={press} selected onDeselect={press} />));
+    await view.rerender(chart(<TrendLine {...LINE} onPress={press} />));
     await view.rerender(chart(<TrendLine {...LINE} />));
     await view.rerender(chart(<MovingAverage />));
     mockOnGesture = () => {};
@@ -490,6 +515,187 @@ describe("moving a drawing", () => {
   });
 });
 
+describe("picking a drawing", () => {
+  const target = at(-40, 150);
+  /** Lines "a" and "b" that can be selected, locked and removed as in an app. */
+  function Pickable({ lines, props, ...style }: {
+    lines: Record<string, Drawing>; props?: Partial<LiveChartProps>; isLocked?: boolean; seen: jest.Mock;
+  }) {
+    const { seen, isLocked } = style;
+    const [selected, setSelected] = useState<string | null>(null);
+    const select = (id: string | null) => {
+      seen(id);
+      setSelected(id);
+    };
+    return chart(
+      Object.entries(lines).map(([id, line]) => (
+        <TrendLine
+          key={id} {...line} color={COLOR}
+          selected={selected === id} onPress={() => select(id)} onDeselect={() => select(null)}
+          onChange={isLocked ? undefined : (moved) => seen(id, moved)}
+        />
+      )),
+      props,
+    );
+  }
+  const HIGH: Drawing = { from: at(-90, 190), to: at(-50, 190) };
+  const lines = { a: LINE, b: HIGH };
+  const empty = place;
+
+  it("tells which one was tapped, shows it, and hears of a tap on nothing", async () => {
+    const seen = jest.fn();
+    const view = await show(<Pickable lines={lines} seen={seen} />);
+    const shown = drawn(view);
+    const nothing = empty(at(-80, 110));
+    // Nothing is selected: the tap is the chart's.
+    expect(touchDown(nothing)).toBe(false);
+    await tap(place(at(-40, 150)));
+    expect(seen.mock.calls).toEqual([["a"]]);
+    // Larger, filled handles.
+    expect(drawn(view)[0]).toBe(shown[0]);
+    expect(drawn(view)[1]).toBe(circles(LINE).replaceAll(",5", ",7"));
+    await tap(beside(HIGH.to, 0, 18));
+    expect(seen).toHaveBeenLastCalledWith("b");
+    await tap(nothing);
+    expect(seen.mock.calls).toEqual([["a"], ["b"], [null]]);
+    expect(drawn(view)).toEqual(shown);
+    expect(touchDown(nothing)).toBe(false);
+  });
+
+  it("moves nothing when the finger shakes, and is no tap once it drags", async () => {
+    const seen = jest.fn();
+    const view = await show(<Pickable lines={{ a: LINE }} seen={seen} />);
+    const before = drawn(view);
+    await act(async () => {
+      // Enough to move a drawing that can't be tapped.
+      expect(hold(place(LINE.to), beside(LINE.to, 5, 0))).toBe(false);
+      lift();
+    });
+    expect(drawn(view)).toEqual(before);
+    await dragFinger(place(LINE.to), place(target));
+    expect(seen.mock.calls).toEqual([["a", close({ from: LINE.from, to: target })]]);
+  });
+
+  it("can be tapped but not moved without onChange, and holds nothing up", async () => {
+    const seen = jest.fn();
+    await show(<Pickable lines={{ a: LINE }} seen={seen} isLocked props={{ timeScroll: true, scrub: true }} />);
+    const { x, y } = place(LINE.to);
+    // Scrolling and holding to read go on as if it were not there.
+    expect(press({ x, y }).fail).toHaveBeenCalled();
+    expect(drawings().hitTest(x, y)).toBe(false);
+    expect(drawings().isEditable).toBe(false);
+    await tap({ x, y });
+    expect(seen.mock.calls).toEqual([["a"]]);
+    expect(press({ x, y }).fail).toHaveBeenCalled();
+  });
+
+  it("stops the drag when it is locked under the finger, and reports nothing", async () => {
+    const onChange = jest.fn();
+    const onPress = () => {};
+    const view = await show(chart(<TrendLine {...LINE} onPress={onPress} onChange={onChange} color={COLOR} />));
+    await act(async () => { hold(place(LINE.to), place(target)); });
+    expect(drawn(view)[0]).toBe(segmentOf({ from: LINE.from, to: target }));
+    await view.rerender(chart(<TrendLine {...LINE} onPress={onPress} color={COLOR} />));
+    await act(async () => {
+      runMapperPass(1);
+      handlers().onUpdate(place(at(-30, 160)));
+      runMapperPass(1);
+    });
+    expect(drawn(view)[0]).toBe(segmentOf(LINE));
+    await act(async () => lift());
+    expect(onChange).not.toHaveBeenCalled();
+    expect(drawings().layer.drag.get()).toBeNull();
+  });
+
+  it("does not go back for a moment when the app locks it as it is dropped", async () => {
+    const Once = () => {
+      const [line, setLine] = useState<Drawing>();
+      const store = (next: Drawing) => setLine(next);
+      return chart(
+        <TrendLine {...(line ?? LINE)} onChange={line ? undefined : store} onPress={() => {}} color={COLOR} />,
+      );
+    };
+    const view = await show(<Once />);
+    await act(async () => { hold(place(LINE.to), place(target)); });
+    const shown: string[] = [];
+    const path = view.container
+      .queryAll(({ props }) => props.path !== undefined && props.color === COLOR)[0].props.path as SharedValue<{ ops: string }>;
+    path.addListener(-1, ({ ops }) => shown.push(ops));
+    await act(async () => lift());
+    await act(async () => jest.advanceTimersByTime(200));
+    path.removeListener(-1);
+    expect(new Set(shown)).toEqual(new Set([segmentOf({ from: LINE.from, to: target })]));
+    expect(drawings().layer.drag.get()).toBeNull();
+  });
+
+  it("goes on dragging when the selection changes", async () => {
+    const seen = jest.fn();
+    const line = (selected: boolean) =>
+      chart(<TrendLine {...LINE} color={COLOR} onChange={seen} onPress={() => {}} selected={selected} onDeselect={() => {}} />);
+    const view = await show(line(false));
+    await act(async () => { hold(place(LINE.to), place(target)); });
+    await view.rerender(line(true));
+    await act(async () => { runMapperPass(1); });
+    expect(drawn(view)[0]).toBe(segmentOf({ from: LINE.from, to: target }));
+    await act(async () => lift());
+    expect(seen.mock.calls).toEqual([[close({ from: LINE.from, to: target })]]);
+  });
+
+  it("forgets a tap on a drawing that is gone when the app hears of it", async () => {
+    const onPress = jest.fn();
+    const view = await show(chart(<TrendLine {...LINE} onPress={onPress} />));
+    const { emitTap, tapTarget } = drawings();
+    const { x, y } = place(LINE.to);
+    const id = tapTarget(x, y)!;
+    await view.rerender(chart(<MovingAverage />));
+    await act(async () => emitTap(id));
+    expect(onPress).not.toHaveBeenCalled();
+    expect(tapTarget(x, y)).toBeNull();
+  });
+
+  it("leaves taps alone while another drawing waits to be drawn", async () => {
+    const onPress = jest.fn();
+    await show(chart(<><TrendLine {...LINE} onPress={onPress} selected onDeselect={onPress} /><TrendLine onChange={() => {}} /></>));
+    await tap(place(LINE.to));
+    await tap(place(at(-80, 110)));
+    expect(onPress).not.toHaveBeenCalled();
+  });
+
+  it("leaves a second finger to the pinch", async () => {
+    await show(chart(<TrendLine {...LINE} onPress={() => {}} />));
+    expect(touchDown(place(LINE.to))).toBe(true);
+    expect(touchDown(place(LINE.to), 2)).toBe(false);
+  });
+
+  it.each<[string, ReactElement, (view: View) => unknown[]]>([
+    ["HorizontalLine", <HorizontalLine key="a" value={150} color={COLOR} selected />, (view) => drawn(view)],
+    ["Rectangle", <Rectangle key="a" {...LINE} color={COLOR} selected />, (view) => drawn(view)],
+    ["FibonacciLevels", <FibonacciLevels key="a" {...LINE} color={COLOR} selected />, (view) => drawn(view)],
+  ])("shows a selected %s that is locked", async (_, tool, paths) => {
+    const view = await show(chart(tool));
+    expect(paths(view).at(-1)).toMatch(/^O.*,7/);
+    await view.rerender(chart(React.cloneElement(tool, { selected: false } as object)));
+    await act(async () => { runMapperPass(1); });
+    expect(paths(view).join()).not.toContain("O");
+  });
+
+  it("picks every kind of drawing", async () => {
+    const onPress = jest.fn();
+    const spot = place(at(-20, 150));
+    for (const tool of [
+      <HorizontalLine key="a" value={150} onPress={onPress} />,
+      <Rectangle key="b" {...LINE} onPress={onPress} />,
+      <Measure key="c" {...LINE} onPress={onPress} />,
+      <FibonacciLevels key="d" {...LINE} onPress={onPress} />,
+    ]) {
+      onPress.mockClear();
+      await show(chart(tool));
+      await tap(spot);
+      expect(onPress).toHaveBeenCalledTimes(1);
+    }
+  });
+});
+
 describe("drawing a new one", () => {
   const start = at(-70, 130);
   const end = at(-10, 190);
@@ -561,6 +767,14 @@ function recordTexts() {
       },
     };
   });
+}
+/** Undo the above: markers draw more than text. */
+function ignorePictures() {
+  const canvas = new Proxy({}, { get: () => () => {} });
+  jest.spyOn(Skia, "Paint").mockImplementation(() => canvas as never);
+  (Skia.PictureRecorder as unknown as jest.Mock).mockImplementation(() => ({
+    beginRecording: () => canvas, finishRecordingAsPicture: () => ({}),
+  }));
 }
 const textsOf = (view: View) =>
   view.container
@@ -956,6 +1170,39 @@ describe("next to the chart's other gestures", () => {
     expect(waitsForDrawing(crosshair().gesture)).toBe(true);
   });
 
+  it("lets one tap do one thing", async () => {
+    ignorePictures();
+    const onPress = jest.fn();
+    const deselect = jest.fn();
+    const { x, y } = place(LINE.to);
+    const markers = makeMutable<Marker[]>([{ id: "m", ...LINE.to, kind: "trade" }]);
+    const pressable = <TrendLine {...LINE} onPress={onPress} selected onDeselect={deselect} />;
+    await show(chart(pressable, { timeScroll: true, scrubAction: true, markers }));
+    (mockGesture as ComposedGesture).prepare();
+    // The chart's own taps wait for this one, and never happen when it does.
+    const own = mockHooks.tap as GestureType;
+    const waits = (gesture: unknown) => (gesture as Pan).config.requireToFail?.includes(own);
+    expect(waits(crosshair().tapGesture)).toBe(true);
+    expect(waits(mockHooks.scroll as ReturnType<typeof usePanScroll>)).toBe(true);
+    expect((own as Pan).config.requireToFail).toContain(drawings().gesture);
+    // Markers can't be tapped here, so this one is only a picture on the line.
+    await tap({ x, y });
+    expect(onPress).toHaveBeenCalledTimes(1);
+
+    // A marker that can be tapped is on top.
+    await show(chart(pressable, { markers, onMarkerPress: () => {} }));
+    expect(touchDown({ x, y })).toBe(false);
+    expect(touchDown(place(at(-40, 150)))).toBe(true);
+    // So is a reference line's badge, but not the rest of that line.
+    const { left } = mockPadding;
+    const line = { id: "r", value: 110, badge: true, label: "Order" };
+    await show(chart(pressable, { referenceLines: [line], onReferenceLinePress: () => {} }));
+    await act(async () => runMapperPass(2));
+    const onLine = place(at(0, 110)).y;
+    expect([left + 4, 200].map((at) => touchDown({ x: at, y: onLine }))).toEqual([false, true]);
+    expect(deselect).not.toHaveBeenCalled();
+  });
+
   it("holds the scrub back on a drawing and while one waits, and nowhere else", async () => {
     const view = await show(chart(<TrendLine {...LINE} onChange={() => {}} />));
     const elsewhere = place(at(-80, 190));
@@ -1030,14 +1277,32 @@ describe("in LiveChartSeries", () => {
     root.prepare();
     const all = root.toGestureArray();
     const own = all.indexOf(drawings().gesture!);
-    // The price axis, the drawing, then panel edges, scroll, scrub and the pinch, which never waits.
+    // The price axis, the drawing, then its tap, panel edges, scroll, scrub and the pinch, which never waits.
     expect(own).toBe(2);
     const waits = all.slice(own + 1).map(({ config }) => config.requireToFail?.includes(all[own]) ?? false);
-    expect(waits).toEqual([true, true, true, false]);
+    expect(waits).toEqual([true, true, true, true, false]);
     const { deferHit } = mockHooks.axis as { deferHit: (x: number, y: number) => boolean };
     const [end, elsewhere] = [place(LINE.to), place(at(-80, 190))];
     expect(deferHit(end.x, end.y)).toBe(true);
     expect(deferHit(elsewhere.x, elsewhere.y)).toBe(false);
+  });
+
+  it("picks a drawing, unless a marker is on top", async () => {
+    ignorePictures();
+    const [onPress, onDeselect] = [jest.fn(), jest.fn()];
+    const markers = makeMutable<Marker[]>([{ id: "m", ...LINE.to, kind: "trade" }]);
+    const line = <TrendLine {...LINE} onPress={onPress} selected onDeselect={onDeselect} />;
+    await show(
+      <LiveChartSeries series={series} timeWindow={100} nowOverride={NOW} markers={markers} onMarkerPress={() => {}}>
+        {line}
+      </LiveChartSeries>,
+    );
+    await tap(place(LINE.to));
+    expect(onPress).not.toHaveBeenCalled();
+    await tap(place(at(-40, 150)));
+    expect(onPress).toHaveBeenCalledTimes(1);
+    await tap(place(at(-80, 190)));
+    expect(onDeselect).toHaveBeenCalledTimes(1);
   });
 
   it("holds the scrub back while a finger has a drawing", async () => {

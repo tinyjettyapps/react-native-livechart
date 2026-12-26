@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Three more drawings: `HorizontalLine`, a price level with its price on it, `Rectangle`,
   a box that can be dragged by all four corners, and `Measure`, a box that says how far
   the price moved, in percent too, and in how much time.
+- Drawings can be picked: `onPress` says which one was tapped, `selected` shows it, and
+  `onDeselect` says that a tap hit none. A drawing with `onPress` but no `onChange` is
+  locked: it can be tapped but not moved, and drags on it scroll the chart.
 - `onCross` on a horizontal reference line of `LiveChart` tells the app each time the live
   price moves across it, with the line's value, the price and the direction. It also works
   while the chart is paused, asleep or scrolled back, and never fires because the line

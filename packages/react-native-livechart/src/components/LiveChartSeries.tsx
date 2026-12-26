@@ -66,7 +66,7 @@ import { useChartSkiaFont } from "../hooks/useChartSkiaFont";
 import { useCrosshairSeries } from "../hooks/useCrosshairSeries";
 import { resolveScrubMarkerOptions } from "../hooks/useScrubMarkers";
 import { useCrosshairVisibleOpacity } from "../hooks/useCrosshairVisibleOpacity";
-import { useDrawings } from "../hooks/useDrawings";
+import { useDrawings, useDrawingTap } from "../hooks/useDrawings";
 import { useIndicatorPanelLayout, useIndicatorPanels } from "../hooks/useIndicatorPanels";
 import { useLoadingLook } from "../hooks/useLoadingLook";
 import { useMarkers } from "../hooks/useMarkers";
@@ -411,6 +411,7 @@ function composeSeriesRootGesture(
   crosshairGesture: ReturnType<typeof useCrosshairSeries>["gesture"],
   markerTapGesture: ReturnType<typeof useMarkers>["tapGesture"],
   drawingGesture: ReturnType<typeof useDrawings>["gesture"],
+  drawingTapGesture: ReturnType<typeof useDrawingTap>,
   panScrollGesture: ReturnType<typeof usePanScroll>,
   pinchZoomGesture: ReturnType<typeof usePinchZoom>,
   markersActive: boolean,
@@ -429,7 +430,9 @@ function composeSeriesRootGesture(
         : Gesture.Race(panScrollGesture, gesture);
   }
   if (panelResizeGesture) gesture = Gesture.Exclusive(panelResizeGesture, gesture);
-  if (drawingGesture) gesture = Gesture.Exclusive(drawingGesture, gesture);
+  if (drawingGesture && drawingTapGesture) {
+    gesture = Gesture.Exclusive(drawingGesture, drawingTapGesture, gesture);
+  }
   return zoomEnabled
     ? Gesture.Simultaneous(gesture, pinchZoomGesture)
     : gesture;
@@ -744,6 +747,8 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     gesture: drawingGesture,
     hitTest: drawingHitTest,
     grab: drawingGrab,
+    tapTarget: drawingTapTarget,
+    emitTap: emitDrawingTap,
     layer: drawingLayer,
   } = useDrawings(engine, effectivePadding, null, Boolean(children));
 
@@ -857,10 +862,22 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     onReachStart,
   });
 
+  // Markers are drawn over the drawings.
+  const isMarkerPressable = onMarkerPress !== undefined;
+  const deferDrawingTap = useCallback((x: number, y: number): boolean => {
+    "worklet";
+    return isMarkerPressable && markerHitTest(x, y);
+  }, [isMarkerPressable, markerHitTest]);
+  const drawingTapGesture = useDrawingTap(
+    Boolean(children),
+    { tapTarget: drawingTapTarget, emitTap: emitDrawingTap },
+    deferDrawingTap,
+  );
   const plotGesture = composeSeriesRootGesture(
     crosshair.gesture,
     markerTapGesture,
     drawingGesture,
+    drawingTapGesture,
     panScrollGesture,
     pinchZoomGesture,
     markersActive,

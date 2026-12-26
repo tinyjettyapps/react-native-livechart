@@ -68,6 +68,46 @@ don't render it. Leave `onChange` out to lock it.
 Drags work on `static` and sleeping charts too. When a chart's drawings are all
 fixed, touches go straight to the chart.
 
+## Select, recolor, lock and delete
+
+`onPress` tells you which drawing was tapped, `selected` shows it as picked, and
+`onDeselect` tells you that a tap hit none. The rest is your app's own state and buttons:
+
+```tsx
+const [selectedId, setSelectedId] = useState<string>();
+
+<LiveChart data={data} value={value} timeScroll zoom>
+  {drawings.map(({ id, from, to, color, locked }) => (
+    <TrendLine
+      key={id}
+      from={from}
+      to={to}
+      color={color}
+      onChange={locked ? undefined : (ends) => store(id, ends)}
+      onPress={() => setSelectedId(id)}
+      selected={id === selectedId}
+      onDeselect={() => setSelectedId(undefined)}
+    />
+  ))}
+</LiveChart>;
+```
+
+- **To recolor** a drawing, change its `color`. **To delete** it, don't render it.
+- **To lock** it, leave out `onChange` and keep `onPress`. It can still be tapped, but a drag
+  that starts on it scrolls or scrubs the chart. You can lock, delete or select a drawing while a
+  finger is moving it. Locking or deleting ends that drag, and `onChange` is not called.
+- **A tap** counts up to 22 px from a line, an edge or a handle. The closest drawing gets it.
+  Where two overlap, the one on top does, which is the later child. The inside of a box takes no taps.
+- **Selected** drawings have larger, filled handles and thicker lines. Locked ones show their
+  handles too while selected.
+- **One tap does one thing.** Markers with `onMarkerPress`, reference line badges and the scrub
+  action badge are drawn on top and come first, then the drawings, then the chart.
+  `onDeselect` is only called while the drawing is `selected`, so other taps reach the chart
+  when nothing is selected.
+- While a drawing waits to be drawn, taps on the plot do nothing.
+
+With `onPress`, a drag starts after 6 px instead of 4, because a finger moves a little during a tap.
+
 ## Horizontal lines
 
 `HorizontalLine` has a `value` instead of two ends, and shows it as the chart's
@@ -140,6 +180,9 @@ Levels split the move by price, on a logarithmic axis as well.
 | `from`, `to`  | —                                              | `{ time, value }`, with the time in unix seconds. Not on `HorizontalLine`             |
 | `value`       | —                                              | `HorizontalLine` only                                                                 |
 | `onChange`    | —                                              | Makes the drawing editable                                                            |
+| `onPress`     | —                                              | The drawing was tapped                                                                |
+| `selected`    | `false`                                        | Filled handles and thicker lines                                                      |
+| `onDeselect`  | —                                              | A tap hit no drawing while this one was `selected`                                    |
 | `extend`      | `"none"`                                       | `"right"` continues the lines to the plot's right edge, `"both"` to both edges. `TrendLine` and `FibonacciLevels` only |
 | `levels`      | `[0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]`      | `FibonacciLevels` only                                                                |
 | `color`       | the chart's line color                         | Not on `Measure`                                                                      |

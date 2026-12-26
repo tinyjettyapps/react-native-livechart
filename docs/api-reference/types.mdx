@@ -293,6 +293,9 @@ interface TrendLineProps {
   from?: LiveChartPoint;
   to?: LiveChartPoint;
   onChange?: (drawing: Drawing) => void; // makes it editable; without from/to, the next drag draws it
+  onPress?: () => void;                  // the drawing was tapped, also when it has no onChange
+  selected?: boolean;                    // default false; filled handles and thicker lines
+  onDeselect?: () => void;               // a tap hit no drawing while this one was selected
   extend?: "none" | "right" | "both";    // default "none"
   color?: string;                        // default the chart's line color
   strokeWidth?: number;                  // default 1.5; 1 for FibonacciLevels
@@ -307,6 +310,9 @@ interface FibonacciLevelsProps extends TrendLineProps {
 interface HorizontalLineProps {
   value?: number;                     // in the units of the price axis
   onChange?: (value: number) => void; // makes it draggable; without value, the next drag places it
+  onPress?: () => void;
+  selected?: boolean;
+  onDeselect?: () => void;
   color?: string;
   strokeWidth?: number;               // default 1.5
   opacity?: number;

@@ -46,11 +46,15 @@ export type DrawingShape =
   /** Between the two ends as opposite corners. */
   | { kind: "box" };
 
-/** A drawing the user can change. Without `ends` it waits to be drawn. */
-export interface EditableDrawing {
+/** A drawing that listens to touches. Without `ends` it waits to be drawn. */
+export interface TouchableDrawing {
   id: string;
   ends: Drawing | null;
   shape: DrawingShape;
+  canDrag: boolean;
+  canPress: boolean;
+  /** Is told about a tap that hits no drawing. */
+  canDeselect: boolean;
 }
 
 /** An end, or one of a box's other two corners: the time of one end, the value of the other. */
@@ -67,6 +71,8 @@ const HANDLE_ENDS: Record<HandlePart, { time: keyof Drawing; value: keyof Drawin
 export interface DrawingGrab {
   id: string;
   kind: DrawingShape["kind"];
+  /** Short travel can still become a tap. */
+  canPress: boolean;
   part: HandlePart | "line";
   /** Where both ends were when the finger came down. An end not held stays there. */
   ends: Drawing;
@@ -89,6 +95,10 @@ export const HANDLE_RADIUS = 5;
 /** Touch radius (px) of a handle, and reach (px) around a line. */
 const HANDLE_REACH = 22;
 const LINE_REACH = 14;
+/** Distance (px) at which a tap still hits a drawing. It holds up no scroll, so lines get the full reach too. */
+const TAP_REACH = 22;
+/** Of drawings this close (px) to a tap, the one on top wins. */
+const TAP_OVERLAP = 4;
 /** A new drawing shorter than this (px) was not meant as one. */
 const MIN_LENGTH_PX = 10;
 /** How far (px) past the plot a box may go, so that an edge out there is not seen. */
@@ -433,20 +443,22 @@ function isOnPlot({ x, y }: ScreenPoint, view: DrawingView, margin = 0): boolean
  * closest line. Drawings on top win ties.
  */
 export function grabDrawing(
-  drawings: EditableDrawing[],
+  drawings: TouchableDrawing[],
   finger: ScreenPoint,
   view: DrawingView,
 ): DrawingGrab | null {
   "worklet";
   const isFingerOnPlot = isOnPlot(finger, view);
   if (isFingerOnPlot) {
-    for (const { id, ends, shape } of drawings) {
-      if (ends) continue;
+    for (const { id, ends, shape, canDrag } of drawings) {
+      if (ends || !canDrag) continue;
       const point = toDrawingPoint(finger, view);
       const none = { x: 0, y: 0 };
       return {
         id,
         kind: shape.kind,
+        // It waits for a drag, so a tap does nothing.
+        canPress: false,
         part: "to",
         ends: { from: point, to: point },
         offset: { from: none, to: none },
@@ -459,15 +471,15 @@ export function grabDrawing(
   let line: DrawingGrab | null = null;
   let handleReach = HANDLE_REACH;
   let lineReach = LINE_REACH;
-  for (const { id, ends, shape } of drawings) {
-    if (!ends) continue;
+  for (const { id, ends, shape, canDrag, canPress } of drawings) {
+    if (!ends || !canDrag) continue;
     const from = toScreen(ends.from, view);
     const to = toScreen(ends.to, view);
     const offset = {
       from: { x: from.x - finger.x, y: from.y - finger.y },
       to: { x: to.x - finger.x, y: to.y - finger.y },
     };
-    const grab = { id, kind: shape.kind, ends, offset, finger, isNew: false };
+    const grab = { id, kind: shape.kind, canPress, ends, offset, finger, isNew: false };
     for (const spot of drawingHandles(ends, shape, view)) {
       const distance = Math.hypot(spot.x - finger.x, spot.y - finger.y);
       // One left right at the edge can end up just past it.
@@ -485,4 +497,47 @@ export function grabDrawing(
     }
   }
   return handle ?? line;
+}
+
+/** The drawing a tap picks, or `null`: the closest within reach. It can be one that is locked. */
+export function pressedDrawing(
+  drawings: TouchableDrawing[],
+  finger: ScreenPoint,
+  view: DrawingView,
+): string | null {
+  "worklet";
+  let pressed: string | null = null;
+  let reach = TAP_REACH;
+  for (const { id, ends, shape, canPress } of drawings) {
+    if (!ends || !canPress) continue;
+    const distances = grabLines(ends, shape, view).map((line) => distanceToLine(finger, line));
+    for (const spot of drawingHandles(ends, shape, view)) {
+      if (isOnPlot(spot, view, HANDLE_RADIUS)) {
+        distances.push(Math.hypot(spot.x - finger.x, spot.y - finger.y));
+      }
+    }
+    const distance = Math.max(TAP_OVERLAP, Math.min(...distances));
+    if (distance > reach) continue;
+    reach = distance;
+    pressed = id;
+  }
+  return pressed;
+}
+
+/** What a tap that hits no drawing is for, instead of an id. */
+export const NO_DRAWING = "none";
+
+/**
+ * Who hears of a tap: a drawing, {@link NO_DRAWING} when one is selected and none was hit,
+ * or `null` when it is the chart's. While a drawing waits for its first drag, taps do nothing.
+ */
+export function drawingTapTarget(
+  drawings: TouchableDrawing[],
+  finger: ScreenPoint,
+  view: DrawingView,
+): string | null {
+  "worklet";
+  if (drawings.some(({ ends, canDrag }) => !ends && canDrag)) return null;
+  const isAnySelected = drawings.some(({ canDeselect }) => canDeselect);
+  return pressedDrawing(drawings, finger, view) ?? (isAnySelected ? NO_DRAWING : null);
 }

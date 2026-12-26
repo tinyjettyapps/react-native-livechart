@@ -217,6 +217,20 @@ export interface TrendLineProps
    */
   onChange?: (drawing: Drawing) => void;
   /**
+   * Called when the drawing is tapped: on a line, an edge or a handle, not inside a box.
+   * Of several drawings the closest wins, and where they overlap the one on top. A drawing
+   * that has this but no `onChange` is locked: it can be tapped, and a drag that starts on
+   * it is the chart's.
+   */
+  onPress?: () => void;
+  /** Show the drawing as picked, with filled handles and thicker lines. Default `false`. */
+  selected?: boolean;
+  /**
+   * Called while `selected` when a tap hits no drawing, and nothing else that can be
+   * tapped. Clear your selection here.
+   */
+  onDeselect?: () => void;
+  /**
    * Continue the line to the plot's edge past its later end (`"right"`), or past
    * both. Default `"none"`.
    */
@@ -237,7 +251,10 @@ export interface FibonacciLevelsProps extends TrendLineProps {
 
 /** Props of `HorizontalLine`, a price level across the whole plot with its price on it. */
 export interface HorizontalLineProps
-  extends Pick<TrendLineProps, "color" | "strokeWidth" | "opacity" | "intervals"> {
+  extends Pick<
+    TrendLineProps,
+    "onPress" | "selected" | "onDeselect" | "color" | "strokeWidth" | "opacity" | "intervals"
+  > {
   /** In the price axis' units, as for {@link ReferenceLine.value}. */
   value?: number;
   /**

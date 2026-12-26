@@ -12,11 +12,12 @@ import {
   isTooShort,
   levelsBox,
   measureText,
+  pressedDrawing,
   toDrawingPoint,
   toScreen,
   visibleLine,
   type DrawingView,
-  type EditableDrawing,
+  type TouchableDrawing,
 } from "../../src/math/drawings";
 import type { Drawing } from "../../src/types";
 
@@ -28,6 +29,8 @@ const chart = {
 const view = drawingView(chart, padding, false, null)!;
 const at = (time: number, value: number) => ({ time, value });
 const p = (x: number, y: number) => ({ x, y });
+/** What an editable drawing hears of. */
+const editable = { canDrag: true, canPress: false, canDeselect: false };
 const closeTo = (point: object) =>
   Object.fromEntries(Object.entries(point).map(([key, value]) => [key, expect.closeTo(value, 6)]));
 
@@ -146,12 +149,12 @@ it("measures the distance to the line, not to its continuation", () => {
 });
 
 describe("grabDrawing", () => {
-  const trend = (id: string, from: ReturnType<typeof at>, to: ReturnType<typeof at>): EditableDrawing => ({
-    id, ends: { from, to }, shape: { kind: "trend", extend: "none" },
+  const trend = (id: string, from: ReturnType<typeof at>, to: ReturnType<typeof at>): TouchableDrawing => ({
+    id, ends: { from, to }, shape: { kind: "trend", extend: "none" }, ...editable,
   });
   // On the canvas from (40, 200) to (160, 40).
   const line = trend("a", at(1010, 110), at(1050, 190));
-  const grab = (drawings: EditableDrawing[], x: number, y: number) => {
+  const grab = (drawings: TouchableDrawing[], x: number, y: number) => {
     const held = grabDrawing(drawings, p(x, y), view);
     return held && [held.id, held.part];
   };
@@ -172,8 +175,8 @@ describe("grabDrawing", () => {
   });
 
   it("takes a drawing by any Fibonacci level", () => {
-    const fibonacci: EditableDrawing = {
-      ...line, shape: { kind: "fibonacci", extend: "right", levels: [0.5] },
+    const fibonacci: TouchableDrawing = {
+      ...line, shape: { kind: "fibonacci", extend: "right", levels: [0.5] }, ...editable,
     };
     expect(grab([fibonacci], 300, 125)).toEqual(["a", "line"]);
     expect(grab([line], 300, 125)).toBeNull();
@@ -188,8 +191,8 @@ describe("grabDrawing", () => {
   });
 
   it("takes a horizontal line anywhere along it, by its value alone", () => {
-    const horizontal: EditableDrawing = {
-      id: "a", ends: { from: at(0, 150), to: at(0, 150) }, shape: { kind: "horizontal" },
+    const horizontal: TouchableDrawing = {
+      id: "a", ends: { from: at(0, 150), to: at(0, 150) }, shape: { kind: "horizontal" }, ...editable,
     };
     expect(grab([horizontal], 12, 120 + 13)).toEqual(["a", "to"]);
     expect(grab([horizontal], 308, 120 - 13)).toEqual(["a", "to"]);
@@ -204,8 +207,8 @@ describe("grabDrawing", () => {
 
   it("takes a box by its corners and edges, never by its inside", () => {
     // On the canvas from (40, 40) to (220, 200).
-    const box: EditableDrawing = {
-      id: "a", ends: { from: at(1010, 110), to: at(1070, 190) }, shape: { kind: "box" },
+    const box: TouchableDrawing = {
+      id: "a", ends: { from: at(1010, 110), to: at(1070, 190) }, shape: { kind: "box" }, ...editable,
     };
     expect(grab([box], 42, 198)).toEqual(["a", "from"]);
     expect(grab([box], 218, 42)).toEqual(["a", "to"]);
@@ -223,8 +226,8 @@ describe("grabDrawing", () => {
   });
 
   it("gives the plot to the first drawing that waits", () => {
-    const waiting = (id: string): EditableDrawing => ({
-      id, ends: null, shape: { kind: "trend", extend: "none" },
+    const waiting = (id: string): TouchableDrawing => ({
+      id, ends: null, shape: { kind: "trend", extend: "none" }, ...editable,
     });
     expect(grab([line, waiting("b"), waiting("c")], 40, 200)).toEqual(["b", "to"]);
     expect(grab([waiting("b")], 350, 120)).toBeNull();
@@ -232,9 +235,61 @@ describe("grabDrawing", () => {
   });
 });
 
+describe("pressedDrawing", () => {
+  const drawing = (id: string, shape: TouchableDrawing["shape"], from: ReturnType<typeof at>, to: ReturnType<typeof at>) => ({
+    id, ends: { from, to }, shape, canDrag: false, canPress: true, canDeselect: false,
+  });
+  const press = (drawings: TouchableDrawing[], x: number, y: number) => pressedDrawing(drawings, p(x, y), view);
+  // At y = 120 and, 30 px lower, at y = 150.
+  const upper = drawing("upper", { kind: "horizontal" }, at(0, 150), at(0, 150));
+  const lower = drawing("lower", { kind: "horizontal" }, at(0, 135), at(0, 135));
+
+  it("reaches 22 px to either side of a line, locked or not", () => {
+    expect([99, 97].map((y) => press([upper], 60, y))).toEqual(["upper", null]);
+    expect(press([{ ...upper, canPress: false }], 60, 120)).toBeNull();
+    expect(press([{ ...upper, ends: null }], 60, 120)).toBeNull();
+  });
+
+  it("picks the closest, whatever is on top", () => {
+    for (const all of [[upper, lower], [lower, upper]]) {
+      expect(press(all, 60, 132)).toBe("upper");
+      expect(press(all, 60, 138)).toBe("lower");
+    }
+  });
+
+  it("picks the one on top where two overlap", () => {
+    // Crosses the upper line at (140, 120), at 45 degrees.
+    const across = drawing("across", { kind: "trend", extend: "none" }, at(1030, 130), at(1070, 190));
+    expect(press([upper, across], 135, 121)).toBe("across");
+    expect(press([across, upper], 135, 121)).toBe("upper");
+    // The other one is only near it here.
+    expect(press([upper, across], 115, 121)).toBe("upper");
+  });
+
+  it("picks a box by its edges, never by its inside", () => {
+    // On the canvas from (40, 40) to (220, 200).
+    const box = drawing("box", { kind: "box" }, at(1010, 110), at(1070, 190));
+    expect([[130, 55], [55, 120], [225, 205]].map(([x, y]) => press([box], x, y))).toEqual(["box", "box", "box"]);
+    expect(press([box], 130, 120)).toBeNull();
+    expect(press([upper, box], 130, 120)).toBe("upper");
+  });
+
+  it("ignores what is off the plot", () => {
+    const off = drawing("off", { kind: "trend", extend: "none" }, at(900, 150), at(990, 150));
+    expect(press([off], 12, 120)).toBeNull();
+  });
+
+  it("leaves a locked drawing's drags to what is under it", () => {
+    expect(grabDrawing([upper], p(60, 120), view)).toBeNull();
+    expect(grabDrawing([{ ...lower, canDrag: true }, upper], p(60, 137), view)).toMatchObject({ id: "lower", canPress: true });
+    // One that is drawn first ignores taps until then.
+    expect(grabDrawing([{ ...upper, ends: null, canDrag: true }], p(60, 120), view)).toMatchObject({ isNew: true, canPress: false });
+  });
+});
+
 describe("draggedEnds", () => {
   const ends: Drawing = { from: at(1010, 110), to: at(1050, 190) };
-  const line: EditableDrawing = { id: "a", ends, shape: { kind: "trend", extend: "none" } };
+  const line: TouchableDrawing = { id: "a", ends, shape: { kind: "trend", extend: "none" }, ...editable };
   const drag = (down: ReturnType<typeof p>, finger: ReturnType<typeof p>) =>
     draggedEnds({ ...grabDrawing([line], down, view)!, finger, dropped: null }, view);
 
@@ -246,7 +301,7 @@ describe("draggedEnds", () => {
   });
 
   it("moves one time and one value with a box's other corners", () => {
-    const box: EditableDrawing = { ...line, shape: { kind: "box" } };
+    const box: TouchableDrawing = { ...line, shape: { kind: "box" }, ...editable };
     const drop = (down: ReturnType<typeof p>, finger: ReturnType<typeof p>) =>
       draggedEnds({ ...grabDrawing([box], down, view)!, finger, dropped: null }, view);
     // The top left corner is (40, 40): the time of `from`, the value of `to`.
@@ -259,8 +314,8 @@ describe("draggedEnds", () => {
   });
 
   it("keeps a horizontal line on the plot when it was picked up beside itself", () => {
-    const horizontal: EditableDrawing = {
-      id: "a", ends: { from: at(0, 190), to: at(0, 190) }, shape: { kind: "horizontal" },
+    const horizontal: TouchableDrawing = {
+      id: "a", ends: { from: at(0, 190), to: at(0, 190) }, shape: { kind: "horizontal" }, ...editable,
     };
     const held = grabDrawing([horizontal], p(100, 50), view)!;
     const move = (y: number) => draggedEnds({ ...held, finger: p(250, y), dropped: null }, view).to.value;
@@ -300,7 +355,7 @@ describe("draggedEnds", () => {
 it("drops new drawings that are too short, except a line across the plot", () => {
   const short = { from: at(1010, 110), to: at(1012, 112) };
   const grab = (kind: "trend" | "horizontal" | "box", isNew: boolean) => ({
-    ...grabDrawing([{ id: "a", ends: null, shape: { kind: "box" } }], p(40, 200), view)!, kind, isNew,
+    ...grabDrawing([{ id: "a", ends: null, shape: { kind: "box" }, ...editable }], p(40, 200), view)!, kind, isNew,
   });
   expect(isTooShort(grab("trend", true), short, view)).toBe(true);
   expect(isTooShort(grab("box", true), short, view)).toBe(true);
