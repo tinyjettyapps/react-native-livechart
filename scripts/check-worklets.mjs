@@ -49,8 +49,13 @@ function calledNames(expression) {
   traverse(asFile(expression), {
     CallExpression({ node: { callee, arguments: args } }) {
       if (t.isIdentifier(callee)) names.add(callee.name);
-      if (!CALLS_ITS_ARGUMENT.test(callee.property?.name)) return;
-      for (const arg of args) if (t.isIdentifier(arg)) names.add(arg.name);
+      const callsArguments = CALLS_ITS_ARGUMENT.test(callee.property?.name);
+      const runsOnJS = /^(scheduleOnRN|runOnJS)$/.test(callee.name);
+      for (const arg of args) {
+        if (!t.isIdentifier(arg)) continue;
+        // The React Compiler names the callbacks it moves `_temp`, `_temp2`...
+        if (callsArguments || (!runsOnJS && /^_temp\d*$/.test(arg.name))) names.add(arg.name);
+      }
     },
   });
   return names;

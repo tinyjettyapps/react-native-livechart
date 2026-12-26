@@ -25,12 +25,15 @@ export function count(rows = NONE) { "worklet"; return rows.length; }
 function half(n) { return n / 2; }
 export function useHalf({ list }) { return useDerivedValue(() => half(list.get())); }
 export function usePrices({ list }) { return useDerivedValue(() => list.get().map((item) => item.price)); }
+function each(items, call) { "worklet"; for (const item of items) call(item); }
+export function useTotal({ list }) { return useDerivedValue(() => each(list.get(), (item) => item.price)); }
 `);
   expect(status).toBe(1);
   expect(stderr).toMatch(/count uses NONE as a default argument/);
   expect(stderr).toMatch(/calls half, which is not a worklet/);
   expect(stderr).toMatch(/calls _temp, which is not a worklet/);
-  expect(stderr.trim().split("\n")).toHaveLength(3);
+  expect(stderr).toMatch(/calls _temp2, which is not a worklet/);
+  expect(stderr.trim().split("\n")).toHaveLength(4);
 }, 60_000);
 
 test("accepts worklets, literal defaults, loops and calls back to JS", () => {
