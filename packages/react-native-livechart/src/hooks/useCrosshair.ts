@@ -235,7 +235,10 @@ export function useCrosshair(
    * finger (`scrub.tracking: "relative"`). Plain scrub only.
    */
   relativeTracking = false,
-): CrosshairState & { hitTestActionBadge: (x: number, y: number) => boolean } {
+): CrosshairState & {
+  latchedTime: SharedValue<number>;
+  hitTestActionBadge: (x: number, y: number) => boolean;
+} {
   // Config objects may be recreated without changing the plot geometry. Keep
   // worklet closures and gestures stable until an actual inset changes.
   const { top, right, bottom, left } = paddingInput;
@@ -1340,6 +1343,7 @@ export function useCrosshair(
     scrubX,
     scrubActive,
     scrubGestureActive,
+    latchedTime,
     scrubTime,
     scrubValue,
     scrubCandle,

@@ -62,6 +62,7 @@ export type {
   ChartScale,
   ChartSegment,
   ChartViewportControl,
+  ClosedHoursSpan,
   DegenOptions,
   DegenShakePayload,
   DotConfig,

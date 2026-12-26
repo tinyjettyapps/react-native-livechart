@@ -49,6 +49,12 @@ interface CandlePoint {
   volume?: number; // optional traded volume; drives the volume bars (candle mode)
 }
 
+// A stretch of closed trading hours. LiveChart's `closedHours`.
+interface ClosedHoursSpan {
+  from: number; // the close, unix seconds
+  to: number;   // the next open, unix seconds; must be after `from`
+}
+
 type CandleGapKind = "no-trades" | "unavailable" | "unknown";
 
 interface CandleGap {

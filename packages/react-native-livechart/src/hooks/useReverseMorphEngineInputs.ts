@@ -16,7 +16,7 @@ const STASH_MORPH_EPS = 0.01;
  * Publish `next` even when it is the object already held. An app's in-place
  * `modify()` keeps the same reference, which a plain `set` treats as no change.
  */
-function publish<T>(target: SharedValue<T>, next: T) {
+export function publish<T>(target: SharedValue<T>, next: T) {
   "worklet";
   if (target.get() === next) target.modify(undefined, true);
   else target.set(next);

@@ -42,9 +42,20 @@ import {
 
 import { useHistoryRevision } from "./useHistoryRevision";
 import type { ResolvedViewportConfig } from "./resolveConfig";
+import {
+  closedUntil,
+  nextOpen,
+  toChartTime,
+  type ClosedHours,
+} from "../math/closedHours";
 import { useGestureRangeOwnership, writeGestureRange } from "./gestureRangeOwnership";
 
+/** The longest delay `setTimeout` takes; a longer one fires at once. */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
 export interface EngineConfig {
+  /** Closed hours the clock skips. All other times arrive already in chart time. */
+  closedHours?: ClosedHours | null;
   /** External scroll/zoom values adopted in place of private gesture state. */
   viewport?: ResolvedViewportConfig | null;
   /** Original inputs before a reveal/stash bridge that may suppress same-array notifications. */
@@ -278,6 +289,7 @@ export type ChartEngineWithLiveValue = ChartEngineLayout & {
 };
 
 export interface EngineFrameRefs {
+  closedHours?: ClosedHours | null;
   pointHistory?: SharedValue<HistoryRevision<LiveChartPoint> | undefined>;
   candleHistory?: SharedValue<HistoryRevision<CandlePoint> | undefined>;
   data: SharedValue<LiveChartPoint[]>;
@@ -491,14 +503,17 @@ export function applyLiveChartEngineFrame(
   input.yRangeScale = sv.yRangeScaleSV?.value ?? 1;
   input.viewRange = sv.viewRangeSV?.value;
   input.viewRangeFollowsLive = sv.viewRangeFollowsLiveSV?.value ?? false;
-  input.nowOverride = sv.nowOverrideSV?.value;
+  const closedHours = sv.closedHours ?? null;
+  const nowOverride = sv.nowOverrideSV?.value;
+  input.nowOverride =
+    nowOverride === undefined ? undefined : toChartTime(closedHours, nowOverride);
   input.windowBuffer = sv.windowBufferSV?.value ?? 0;
   input.windowBufferSeconds = sv.windowBufferSecondsSV?.value ?? 0;
   input.targetValue = sv.value.value;
   const pointHistory = sv.pointHistory?.value;
   const candleHistory = sv.candleHistory?.value;
   input.points = pointHistory?.data ?? sv.data.value;
-  input.nowSeconds = Date.now() / 1000;
+  input.nowSeconds = toChartTime(closedHours, Date.now() / 1000);
   input.paused = sv.pausedSV.value;
   input.snap = snap;
   input.viewEnd = sv.viewEndSV?.value;
@@ -571,6 +586,7 @@ export function useLiveChartEngine(
   ChartEngineRange &
   ChartEngineReturnToLive & { wake: () => void } {
   const {
+    closedHours = null,
     viewport,
     data,
     dataChangeSource = data,
@@ -735,7 +751,9 @@ export function useLiveChartEngine(
   const canvasWidth = useSharedValue(0);
   const canvasHeight = useSharedValue(0);
   // Seed once; overwritten by the frame callback on the first tick.
-  const [initialTimestamp] = useState(() => Date.now() / 1000);
+  const [initialTimestamp] = useState(() =>
+    toChartTime(closedHours, Date.now() / 1000),
+  );
   const timestamp = useSharedValue(initialTimestamp);
 
   // Pan-scroll state. `viewEnd` null = follow live; a number freezes the right
@@ -789,6 +807,7 @@ export function useLiveChartEngine(
   const candleHistory = useHistoryRevision(candles, candlesChangeSource);
   const frameRefs = useMemo<EngineFrameRefs>(
     () => ({
+      closedHours,
       pointHistory,
       candleHistory,
       data,
@@ -846,6 +865,7 @@ export function useLiveChartEngine(
       extremaMaxTime,
     }),
     [
+      closedHours,
       pointHistory,
       candleHistory,
       adaptiveSpeedBoostSV,
@@ -1004,10 +1024,11 @@ export function useLiveChartEngine(
     // The liveEdge clock alone is not a visible animation while parked/paused.
     // Do not sleep if a stranded viewEnd actually fell back to following live.
     const parked = viewEnd.get() !== null && timestamp.get() === viewEnd.get();
-    const clockMoves = nowOverrideSV.get() === undefined && !pausedSV.get() && !parked;
+    const clockMoves = nowOverrideSV.get() === undefined && !pausedSV.get() && !parked &&
+      closedUntil(closedHours, Date.now() / 1000) === null;
     return changed || clockMoves || keepAwake?.get() === true || returnT.get() < 1;
   }, [autoSleep, isFrameLoopActive, displayValue, displayMin, displayMax, displayWindow, timestamp,
-    liveEdge, edgeValue, frameRefs, frameScratchRef, debugFrameStats, viewEnd, nowOverrideSV, pausedSV, keepAwake, returnT]);
+    liveEdge, edgeValue, frameRefs, frameScratchRef, debugFrameStats, viewEnd, nowOverrideSV, pausedSV, keepAwake, returnT, closedHours]);
 
   const prepareWake = useCallback(() => {
     "worklet";
@@ -1038,13 +1059,31 @@ export function useLiveChartEngine(
     // Gestures need a fresh live boundary BEFORE clamping their first delta.
     if (isFrameLoopActive?.get() !== false) {
       liveEdge.set(
-        (nowOverrideSV.get() ?? Date.now() / 1000) +
+        toChartTime(closedHours, nowOverrideSV.get() ?? Date.now() / 1000) +
           windowBufferSV.get() * timeWindow.get() +
           Math.max(0, windowBufferSecondsSV.get()),
       );
     }
     wakeLoop();
-  }, [autoSleep, isStatic, isFrameLoopActive, liveEdge, nowOverrideSV, windowBufferSV, windowBufferSecondsSV, timeWindow, wakeLoop]);
+  }, [autoSleep, isStatic, isFrameLoopActive, liveEdge, nowOverrideSV, windowBufferSV, windowBufferSecondsSV, timeWindow, wakeLoop, closedHours]);
+
+  // The clock stands still while trading is closed, so an idle chart has nothing
+  // to wake it at the open but this timer.
+  useEffect(() => {
+    if (!autoSleep || isStatic || closedHours === null) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => {
+      const now = Date.now() / 1000;
+      const opens = nextOpen(closedHours, now);
+      if (opens === null) return;
+      timer = setTimeout(() => {
+        scheduleOnUI(wake);
+        arm();
+      }, Math.min(Math.ceil((opens - now) * 1000), MAX_TIMEOUT_MS));
+    };
+    arm();
+    return () => clearTimeout(timer);
+  }, [autoSleep, isStatic, closedHours, wake]);
 
   const legacyActive = !isStatic && !autoSleep;
   const engineFrameCallback = useFrameCallback((frameInfo) => {

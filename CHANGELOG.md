@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its own first point or `SeriesConfig.base`, so assets with different prices can
   be compared. `ChartScale.isLog` tells custom overlays about a log axis. The
   default `"linear"` draws exactly as before.
+- `closedHours` on `LiveChart` takes nights, weekends and holidays off the time
+  axis, so trading sessions sit side by side. Pass the closed spans as
+  `{ from, to }` in unix seconds. Data, annotations, callbacks and formatters stay
+  in real time, axis labels land on round real times, and the chart holds still at
+  the close until trading resumes. `timeWindow` and the right-edge buffers count
+  open time only. Not available on `LiveChartSeries`. Charts without the prop are
+  unchanged.
 - `scrub.latch` keeps the crosshair on screen after the finger lifts, and a tap
   on the plot clears it. The latch holds the scrubbed time rather than the pixel,
   so the reading stays on its candle as the chart scrolls and hides itself while

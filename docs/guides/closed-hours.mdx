@@ -1,0 +1,83 @@
+---
+title: Closed hours
+icon: "moon"
+description: "Take nights, weekends and holidays off the time axis so trading sessions sit side by side."
+---
+
+<Note>
+  **Live example:**
+  [`app/demo/closed-hours.tsx`](https://github.com/brandtnewlabs/react-native-livechart/blob/main/app/demo/closed-hours.tsx)
+  in the example app under **Live data & engine → Closed hours**.
+</Note>
+
+A stock trades for 6.5 hours a day, so on a plain time axis most of a multi-day
+chart is empty night. Pass the closed stretches as `closedHours` and they take no
+width at all:
+
+```tsx
+const closedHours = [
+  { from: fridayClose, to: mondayOpen },
+  { from: mondayClose, to: tuesdayOpen },
+];
+
+<LiveChart
+  data={data}
+  value={value}
+  closedHours={closedHours}
+  timeWindow={2 * 6.5 * 3600} // two sessions
+/>;
+```
+
+Each span runs from a close to the next open, in unix seconds. You supply the
+spans, usually from your market calendar: there are no recurring rules, so
+holidays, half days and daylight-saving changes are yours to include. Order
+doesn't matter, overlapping spans are merged, and spans with a `to` at or before
+their `from` are ignored. Include the coming nights too if the chart stays open
+across them.
+
+An inline array is fine: the chart compares its contents, not its identity.
+
+## What stays in real time
+
+Everything you pass in and everything you get back. `data`, `candles`, `markers`,
+`referenceLines`, `segments`, gaps, thresholds, `nowOverride` and `viewport.end`
+take real unix seconds, and so do `formatTime`, `onScrub`, `onScrubAction`,
+`onVisibleRangeChange`, `onMarkerPress`, `renderTooltip` and the
+[`renderOverlay`](/guides/overlay-bridge) projections report them.
+
+Axis labels land on round real times that fall in open hours. When a session is
+too narrow for that, its label moves to the open.
+
+Durations are the exception. `timeWindow`, `viewport.window`, the zoom limits,
+`windowBuffer` and `windowBufferSeconds` count **open** seconds. The window
+reported by `onVisibleRangeChange` therefore covers more real time than
+`timeWindow` as soon as it includes a night.
+
+## While the market is closed
+
+Between a close and the next open the clock stands still. The chart holds at the
+close, and with [`autoSleep`](/guides/auto-sleep) and `pulse={false}` it stops
+requesting frames. It carries on by itself at the open.
+
+## Limits
+
+- Points strictly inside a closed span are not drawn. A closing price stamped
+  exactly at `from` is. Extended-hours trades need spans that leave those hours
+  open.
+- A candle that starts inside a closed span, the close included, is not drawn.
+  Candles that straddle a close or an open are not supported: end the last bucket
+  at the close and start the first one at the open.
+- One position on the axis stands for both a close and the next open. It reads as
+  the open.
+- Markers stamped inside a closed span sit where the two sessions meet. Bands,
+  segments and gaps that are closed throughout are not drawn.
+- `renderOverlay`'s `scale.now` and `scale.window` can't be subtracted to get the
+  left edge. Use `xToTime`.
+- `LiveChart` only. [`LiveChartSeries`](/api-reference/livechart-series) doesn't
+  take `closedHours`.
+
+New spans can arrive at any time. A chart that is scrolled back keeps the same real
+time at its right edge.
+
+The demo shows five New York sessions around a holiday weekend. Switch **Hide
+them** off to see the same sessions on a plain axis, in line or candle mode.

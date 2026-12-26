@@ -112,6 +112,11 @@ import { useCandleGapPaths } from "../hooks/useCandleGapPaths";
 import { useCandlePaths, useCandleWidthLerp, useVolumePaths } from "../hooks/useCandlePaths";
 import { useCanvasLayout } from "../hooks/useCanvasLayout";
 import { useChartColors } from "../hooks/useChartColors";
+import {
+  useClosedHours,
+  useKeepRealTimes,
+  type ChartTimeProps,
+} from "../hooks/useClosedHours";
 import { useChartOverlayContext } from "../hooks/useChartOverlayContext";
 import { useChartPaths } from "../hooks/useChartPaths";
 import { useChartReveal } from "../hooks/useChartReveal";
@@ -1494,6 +1499,11 @@ function resolveLiveChartModelDefaults({
  */
 
 function useLiveChartController({
+  // ── Closed hours ────────────────────────────────────────────────────────
+  // Every other prop with a time in it is already in chart time.
+  closedHours,
+  formatRealTime,
+
   // ── Data ────────────────────────────────────────────────────────────────
   data,
   value,
@@ -1602,7 +1612,7 @@ function useLiveChartController({
   onVisibleRangeChange,
   onReachStart,
   onDegenShake,
-}: LiveChartProps) {
+}: ChartTimeProps) {
   const fullSeriesOpacity = useSharedValue(1);
   const resolvedSeriesOpacity = seriesOpacity ?? fullSeriesOpacity;
   const emptyMarkers = useSharedValue<Marker[]>([]);
@@ -1946,6 +1956,7 @@ function useLiveChartController({
     windowBuffer,
     windowBufferSeconds,
     nowOverride,
+    closedHours,
     mode,
   });
 
@@ -2372,6 +2383,22 @@ function useLiveChartController({
     onResetView,
   });
 
+  const { returnFrom, timestamp } = engine;
+  const { latchedTime } = crosshair;
+  const appViewport = viewportCfg !== null;
+  const heldTimes = useMemo(
+    () => [
+      timestamp,
+      liveEdge,
+      returnFrom,
+      latchedTime,
+      // The app's own end is converted afresh.
+      ...(appViewport ? [] : [viewEnd]),
+    ],
+    [timestamp, liveEdge, returnFrom, latchedTime, appViewport, viewEnd],
+  );
+  useKeepRealTimes(closedHours, heldTimes);
+
   const axisAutoHideOpacity = useAxisAutoHide({
     config: axisAutoHide,
     scaleActive: axisScaleActive,
@@ -2518,6 +2545,8 @@ function useLiveChartController({
     formatValue,
     axisUnits,
     formatTime,
+    formatRealTime,
+    closedHours,
     isCandle,
     isStatic,
     isFrameLoopActive,
@@ -2721,13 +2750,15 @@ function ChartWithDegen({
  * same mapper.
  */
 function ChartWithXAxis({ model }: { model: LiveChartModel }) {
-  const { engine, effectivePadding, formatTime, skiaFont, xAxisCfg } = model;
+  const { engine, effectivePadding, formatRealTime, skiaFont, xAxisCfg } =
+    model;
   const { xAxisEntries } = useXAxis(
     engine,
     effectivePadding,
-    formatTime,
+    formatRealTime,
     skiaFont,
     xAxisCfg?.minGap,
+    model.closedHours,
   );
   return <ChartWithYAxisOrDegen model={model} xAxisEntries={xAxisEntries} />;
 }
@@ -4538,7 +4569,7 @@ function ChartView({
 // chart's live data flows through SharedValues, not props.
 export const LiveChart = memo(
   forwardRef<LiveChartHandle, LiveChartProps>(function LiveChart(props, ref) {
-    const model = useLiveChartController(props);
+    const model = useLiveChartController(useClosedHours(props));
     const { viewEnd, viewWindow } = model.engine;
     const resetView = model.resetButtonState.reset;
     useImperativeHandle(

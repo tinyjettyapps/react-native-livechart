@@ -6,6 +6,11 @@ import { MS_PER_FRAME_60FPS } from "../constants";
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import type { ChartPadding } from "../draw/line";
 import { makeLabelWidthCache, measureLabelWidth } from "../lib/measureFontTextWidth";
+import {
+  closedHoursTicks,
+  toChartTime,
+  type ClosedHours,
+} from "../math/closedHours";
 import { niceTimeInterval } from "../math/intervals";
 import { lerp } from "../math/lerp";
 
@@ -68,6 +73,8 @@ export function useXAxis(
   formatTime: (t: number) => string,
   font: SkFont,
   minGap = 60,
+  /** Tick keys and labels are real times; only their positions skip closed hours. */
+  closedHours: ClosedHours | null = null,
 ) {
   const labelAlphas = useSharedValue<
     Record<number, { alpha: number; text: string }>
@@ -133,12 +140,26 @@ export function useXAxis(
     const firstTime =
       Math.ceil((targetWinStart - interval) / interval) * interval;
     const targetKeys: number[] = [];
-    for (
-      let t = firstTime;
-      t <= now + interval && targetKeys.length < 30;
-      t += interval
-    ) {
-      targetKeys.push(Math.round(t * 100));
+    if (closedHours) {
+      const ticks = closedHoursTicks(
+        closedHours,
+        targetWinStart,
+        now,
+        interval,
+        targetPxPerSec,
+        minGap,
+      );
+      for (let i = 0; i < ticks.length; i++) {
+        targetKeys.push(Math.round(ticks[i] * 100));
+      }
+    } else {
+      for (
+        let t = firstTime;
+        t <= now + interval && targetKeys.length < 30;
+        t += interval
+      ) {
+        targetKeys.push(Math.round(t * 100));
+      }
     }
 
     // SharedValue payloads may be frozen after crossing the JS/UI boundary.
@@ -171,7 +192,8 @@ export function useXAxis(
     for (let i = 0; i < allKeys.length; i++) {
       const key = Number(allKeys[i]);
       const label = alphas[key];
-      const x = chartLeft + ((key / 100 - winStart) / windowSecs) * chartW;
+      const time = toChartTime(closedHours, key / 100);
+      const x = chartLeft + ((time - winStart) / windowSecs) * chartW;
 
       const fromLeft = x - chartLeft;
       const fromRight = chartRight - x;
@@ -216,7 +238,8 @@ export function useXAxis(
       const label = alphas[key];
       /* istanbul ignore next -- alpha band skip is timing-sensitive under RTL + Reanimated mocks */
       if (label.alpha < 0.02) continue;
-      const x = chartLeft + ((key / 100 - winStart) / windowSecs) * chartW;
+      const time = toChartTime(closedHours, key / 100);
+      const x = chartLeft + ((time - winStart) / windowSecs) * chartW;
       /* istanbul ignore next -- horizontal clip; x stays in-band for consistent time keys */
       if (x < chartLeft - 20 || x > chartRight) continue;
       raw.push({ x, label: label.text, alpha: label.alpha });

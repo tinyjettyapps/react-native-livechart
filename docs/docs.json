@@ -103,6 +103,7 @@
               "guides/playback",
               "guides/auto-sleep",
               "guides/historical-data",
+              "guides/closed-hours",
               "guides/range-stress",
               "guides/states-and-formatting",
               "guides/transitions"

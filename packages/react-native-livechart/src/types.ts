@@ -2147,6 +2147,17 @@ export interface CandlePoint {
   volume?: number;
 }
 
+/**
+ * A stretch of closed trading hours (see {@link LiveChartProps.closedHours}).
+ * Both ends are unix seconds, and `to` must be after `from`.
+ */
+export interface ClosedHoursSpan {
+  /** When trading stops: the close. */
+  from: number;
+  /** When trading resumes: the next open. */
+  to: number;
+}
+
 /** Why a chart time range contains no observed market sample. */
 export type CandleGapKind = "no-trades" | "unavailable" | "unknown";
 
@@ -3117,6 +3128,22 @@ export interface LiveChartProps extends LiveChartCoreProps {
    * @experimental
    */
   viewport?: false | ViewportConfig;
+  /**
+   * Stretches of closed trading hours, which then take no width on the time axis:
+   * one session ends where the next begins, as on a stock chart. List the closed
+   * spans themselves (nights, weekends, holidays); there are no recurring rules.
+   * Order doesn't matter, and overlapping spans are merged.
+   *
+   * Everything you pass in and get back stays in real unix seconds. `timeWindow`
+   * and the right-edge buffers count open time only, and while the clock is inside
+   * a closed span the chart holds still at the close. Points strictly inside a
+   * closed span, and candles that start in one, are not drawn. The position where
+   * two sessions meet reads as the later one's open.
+   *
+   * Candles must not straddle a close or an open. `LiveChart` only.
+   * @default undefined
+   */
+  closedHours?: ClosedHoursSpan[];
   /**
    * Drag the plot vertically to move the price window — with `timeScroll` this
    * gives free X/Y panning. The pan writes the viewport's price `range` (the

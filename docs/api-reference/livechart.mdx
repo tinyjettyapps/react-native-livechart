@@ -817,6 +817,21 @@ range written by `priceScroll` or the axis-scale gesture, gliding the right edge
   Override the engine's "now" (unix seconds) — useful for historical playback.
 </ParamField>
 
+<ParamField body="closedHours" type="ClosedHoursSpan[]">
+  Stretches of closed trading hours, `{ from, to }` in unix seconds, which take no
+  width on the time axis: sessions sit side by side, as on a stock chart. List the
+  closed spans themselves (nights, weekends, holidays); there are no recurring
+  rules. Order doesn't matter, and overlapping spans are merged. `undefined` or an
+  empty list leaves the chart as it is.
+
+  Everything you pass in and get back stays in real unix seconds. `timeWindow`,
+  `windowBuffer` and `windowBufferSeconds` count open time only. While the clock is
+  inside a closed span the chart holds still at the close. Points strictly inside a
+  closed span, and candles that start in one, are not drawn, and candles must not
+  straddle a close or an open. `LiveChart` only. See
+  [Closed hours](/guides/closed-hours).
+</ParamField>
+
 ## Theming & layout
 
 <ParamField body="canvasMode" type='"transparent" | "opaque"' default='"transparent"'>
