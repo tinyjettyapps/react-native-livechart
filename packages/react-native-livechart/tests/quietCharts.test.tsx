@@ -3,7 +3,7 @@ import React, { Activity, type ReactElement } from "react";
 import { makeMutable, type SharedValue } from "react-native-reanimated";
 import { LiveChart } from "../src/components/LiveChart";
 import { LiveChartSeries } from "../src/components/LiveChartSeries";
-import { Macd, Rsi, Volume } from "../src/components/IndicatorPanel";
+import { Atr, Macd, Rsi, Stochastic, Volume } from "../src/components/IndicatorPanel";
 import { BollingerBands, Indicator } from "../src/components/Indicator";
 import type { ChartEngineScroll, MultiEngineState, SingleEngineState } from "../src/core/useLiveChartEngine";
 import type { MultiSeriesEngineConfig } from "../src/core/useLiveChartSeriesEngine";
@@ -544,4 +544,30 @@ it("pulses by default only when a price arrives", async () => {
   expect(busy).toBeGreaterThan(50);
   expect(busy).toBeLessThan(60);
   expect(animationFrames).toHaveLength(0);
+});
+
+it("comes to rest with stochastic and ATR panels, and again after a price", async () => {
+  const all = candles(900);
+  const liveCandle = makeMutable<CandlePoint | null>(all[199]);
+  await show(
+    <LiveChart
+      data={makeMutable<LiveChartPoint[]>([])}
+      value={makeMutable(100)}
+      mode="candle"
+      candles={makeMutable<CandlePoint[]>(all.slice(0, 199))}
+      liveCandle={liveCandle}
+      candleWidth={900}
+      timeWindow={DAY}
+      pulse={false}
+    >
+      <Stochastic />
+      <Atr />
+    </LiveChart>,
+  );
+  await act(async () => { busyFrames(150); });
+  expect(busyFrames(60)).toBe(0);
+  await act(async () => { liveCandle.set({ ...all[199], close: all[199].close + 0.1 }); });
+  expect(busyFrames(3)).toBeGreaterThan(0);
+  await act(async () => { busyFrames(150); });
+  expect(busyFrames(60)).toBe(0);
 });

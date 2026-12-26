@@ -157,6 +157,31 @@ export interface MacdProps
   signalColor?: string;
 }
 
+/** Meant for candles. In line mode a price's high and low equal its value. */
+export interface StochasticProps
+  extends IndicatorPanelLayout,
+    Pick<IndicatorLineStyle, "color" | "strokeWidth"> {
+  /** Number of candles whose high and low make the range from 0 to 100. Default `14`. */
+  period?: number;
+  /**
+   * Number of values %K is averaged over. Default `1`, which leaves it as it is (the
+   * "fast" stochastic). Use `3` for the "slow" one.
+   */
+  smoothK?: number;
+  /** Number of %K values averaged for %D. Default `3`. */
+  smoothD?: number;
+  /** Color of %D. `color` is %K's. */
+  signalColor?: string;
+  /** Marked levels. Default `[20, 80]`. */
+  guides?: number[];
+}
+
+/** Meant for candles. In line mode it is the average size of a price change. */
+export interface AtrProps extends IndicatorPanelLayout, Pick<IndicatorLineStyle, "color" | "strokeWidth"> {
+  /** Number of candles averaged, with Wilder's smoothing. Default `14`. */
+  period?: number;
+}
+
 export type VolumeProps = IndicatorPanelLayout &
   Pick<IndicatorBarsProps, "upColor" | "downColor" | "opacity">;
 
@@ -3311,10 +3336,10 @@ export interface ResetButtonRenderProps {
 export interface LiveChartProps extends LiveChartCoreProps {
   /**
    * Indicators drawn over the price (`MovingAverage`, `BollingerBands`, `Vwap`, or
-   * your own with `Indicator`) or in a panel of their own (`Rsi`, `Macd`, `Volume`,
-   * `IndicatorPanel`). They read the chart's prices themselves, and the crosshair
-   * shows their values. Children are drawn on the Skia canvas, so React Native
-   * views don't work here.
+   * your own with `Indicator`) or in a panel of their own (`Rsi`, `Macd`,
+   * `Stochastic`, `Atr`, `Volume`, `IndicatorPanel`). They read the chart's prices
+   * themselves, and the crosshair shows their values. Children are drawn on the Skia
+   * canvas, so React Native views don't work here.
    */
   children?: ReactNode;
   /**

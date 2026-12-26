@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
+  Atr,
   BollingerBands,
   Indicator,
   LiveChart,
   Macd,
   MovingAverage,
   Rsi,
+  Stochastic,
   Volume,
   Vwap,
   type CandlePoint,
@@ -86,6 +88,8 @@ export default function IndicatorsScreen() {
   const [isVolumeOn, setVolumeOn] = useState(true);
   const [isRsiOn, setRsiOn] = useState(true);
   const [isMacdOn, setMacdOn] = useState(false);
+  const [isStochasticOn, setStochasticOn] = useState(false);
+  const [isAtrOn, setAtrOn] = useState(false);
   const [position, setPosition] = useState<"bottom" | "top">("bottom");
 
   const [initial] = useState(history);
@@ -110,7 +114,7 @@ export default function IndicatorsScreen() {
   return (
     <DemoScreen
       title="Indicators"
-      description="Moving averages, volume, RSI, MACD and your own formulas, added as children of the chart. Hold to read them all."
+      description="Moving averages, volume, RSI, MACD, stochastic, ATR and your own formulas, added as children of the chart. Hold to read them all."
       docs="guides/indicators"
       chartWrapperStyle={{ height: 460 }}
       chart={
@@ -136,6 +140,8 @@ export default function IndicatorsScreen() {
             {isVolumeOn && mode === "candle" && <Volume position={position} height={56} />}
             {isRsiOn && <Rsi position={position} />}
             {isMacdOn && <Macd position={position} />}
+            {isStochasticOn && <Stochastic position={position} />}
+            {isAtrOn && <Atr position={position} />}
           </LiveChart>
         </View>
       }
@@ -145,6 +151,8 @@ export default function IndicatorsScreen() {
         <ToggleChip label="Volume" value={isVolumeOn} onChange={setVolumeOn} />
         <ToggleChip label="RSI" value={isRsiOn} onChange={setRsiOn} />
         <ToggleChip label="MACD" value={isMacdOn} onChange={setMacdOn} />
+        <ToggleChip label="Stochastic" value={isStochasticOn} onChange={setStochasticOn} />
+        <ToggleChip label="ATR" value={isAtrOn} onChange={setAtrOn} />
       </ControlRow>
       <ChipRow label="Panels go" options={POSITIONS} value={position} onChange={setPosition} />
       <ControlRow label="On the price">

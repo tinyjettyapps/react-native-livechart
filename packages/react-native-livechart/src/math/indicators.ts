@@ -291,3 +291,74 @@ export function formatIndicatorValue(value: number): string {
   if (size >= 0.1 || size === 0) return value.toFixed(2);
   return Number(value.toPrecision(2)).toString();
 }
+
+/** Average of the last `period` values, once there are that many. */
+function windowAverage(values: IndicatorValue[], period: number): IndicatorValue[] {
+  "worklet";
+  return values.map((_, i) => {
+    // Added up afresh: a running sum keeps rounding errors, which show as `2.4e-15` instead of 0.
+    let sum = 0;
+    for (let j = i - period + 1; j <= i; j++) {
+      const value = values[j] ?? null;
+      if (value === null) return null;
+      sum += value;
+    }
+    return sum / period;
+  });
+}
+
+/** Highest of the last `period` values at each one, in a single pass. */
+function windowHighest(values: number[], period: number): number[] {
+  "worklet";
+  // Places of the values that can still become the highest, falling from `first` on.
+  const candidates: number[] = [];
+  let first = 0;
+  return values.map((value, i) => {
+    while (candidates.length > first && values[candidates[candidates.length - 1]] <= value) candidates.pop();
+    candidates.push(i);
+    if (candidates[first] <= i - period) first++;
+    return values[candidates[first]];
+  });
+}
+
+/**
+ * %K: where the price is between the low (0) and the high (100) of the last `period`
+ * prices, averaged over `smoothing`. 50 when they are the same, as for `relativeStrength`.
+ */
+export function stochasticK(prices: IndicatorPrice[], period: number, smoothing: number): IndicatorValue[] {
+  "worklet";
+  const highs = windowHighest(prices.map(({ high }) => high), period);
+  const lows = windowHighest(prices.map(({ low }) => -low), period);
+  const places = prices.map(({ value }, i) => {
+    if (i < period - 1) return null;
+    const lowest = -lows[i];
+    return highs[i] === lowest ? 50 : (100 * (value - lowest)) / (highs[i] - lowest);
+  });
+  return windowAverage(places, smoothing);
+}
+
+/** %D: the average of the last `period` %K values. */
+export function stochasticD(
+  prices: IndicatorPrice[],
+  kPeriod: number,
+  smoothing: number,
+  period: number,
+): IndicatorValue[] {
+  "worklet";
+  return windowAverage(stochasticK(prices, kPeriod, smoothing), period);
+}
+
+/** Average distance a price covers, gaps from the last close included, with Wilder's smoothing. */
+export function averageTrueRange(prices: IndicatorPrice[], period: number): IndicatorValue[] {
+  "worklet";
+  let average = 0;
+  return prices.map(({ high, low }, i) => {
+    // The first price has no close before it, so its range is all there is.
+    const before = i > 0 ? prices[i - 1].value : high;
+    const range = Math.max(high, before) - Math.min(low, before);
+    // A plain average of the first `period` ranges, then a running one.
+    const kept = i < period ? 1 : (period - 1) / period;
+    average = average * kept + range / period;
+    return i < period - 1 ? null : average;
+  });
+}

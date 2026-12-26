@@ -10,6 +10,7 @@ import { indicatorPanelPadding, type IndicatorPanelArea } from "../hooks/useIndi
 import { usePathBuilder } from "../hooks/usePathBuilder";
 import { measureFontTextWidth } from "../lib/measureFontTextWidth";
 import {
+  averageTrueRange,
   formatIndicatorValue,
   indicatorName,
   indicatorPointAt,
@@ -17,15 +18,19 @@ import {
   macdLine,
   macdSignal,
   relativeStrength,
+  stochasticD,
+  stochasticK,
   type IndicatorReadouts,
 } from "../math/indicators";
 import type {
+  AtrProps,
   IndicatorBarsProps,
   IndicatorPanelProps,
   IndicatorPrice,
   LiveChartPalette,
   MacdProps,
   RsiProps,
+  StochasticProps,
   VolumeProps,
 } from "../types";
 import { ColoredTexts, type ColoredText } from "./ColoredTexts";
@@ -398,6 +403,65 @@ export function Volume({ upColor, downColor, opacity = 0.6, label = "Vol", ...pa
         downColor={downColor}
         opacity={opacity}
       />
+    </IndicatorPanel>
+  );
+}
+
+const STOCHASTIC_GUIDES = [20, 80];
+const ATR_COLOR = "#26a69a";
+
+/** Stochastic oscillator in a panel: where the price is in its recent range, and that averaged. */
+export function Stochastic({
+  period = 14,
+  smoothK = 1,
+  smoothD = 3,
+  color = MACD_COLOR,
+  signalColor = SIGNAL_COLOR,
+  strokeWidth,
+  guides = STOCHASTIC_GUIDES,
+  label = `Stoch ${period} ${smoothK} ${smoothD}`,
+  ...panel
+}: StochasticProps) {
+  const line = useCallback(
+    (prices: IndicatorPrice[]) => {
+      "worklet";
+      return stochasticK(prices, period, smoothK);
+    },
+    [period, smoothK],
+  );
+  const average = useCallback(
+    (prices: IndicatorPrice[]) => {
+      "worklet";
+      return stochasticD(prices, period, smoothK, smoothD);
+    },
+    [period, smoothK, smoothD],
+  );
+  return (
+    <IndicatorPanel {...panel} label={label} guides={guides}>
+      <Indicator compute={line} label="%K" color={color} strokeWidth={strokeWidth} />
+      <Indicator compute={average} label="%D" color={signalColor} strokeWidth={strokeWidth} />
+    </IndicatorPanel>
+  );
+}
+
+/** Average true range in a panel: how far a candle usually moves, in the price's own unit. */
+export function Atr({
+  period = 14,
+  color = ATR_COLOR,
+  strokeWidth,
+  label = `ATR ${period}`,
+  ...panel
+}: AtrProps) {
+  const compute = useCallback(
+    (prices: IndicatorPrice[]) => {
+      "worklet";
+      return averageTrueRange(prices, period);
+    },
+    [period],
+  );
+  return (
+    <IndicatorPanel {...panel} label={label}>
+      <Indicator compute={compute} label={label} color={color} strokeWidth={strokeWidth} />
     </IndicatorPanel>
   );
 }

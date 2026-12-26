@@ -241,6 +241,22 @@ interface MacdProps extends IndicatorPanelLayout {
   strokeWidth?: number;
 }
 
+interface StochasticProps extends IndicatorPanelLayout {
+  period?: number;      // default 14
+  smoothK?: number;     // default 1, no smoothing
+  smoothD?: number;     // default 3
+  guides?: number[];    // default [20, 80]
+  color?: string;       // %K
+  signalColor?: string; // %D
+  strokeWidth?: number;
+}
+
+interface AtrProps extends IndicatorPanelLayout {
+  period?: number;     // default 14
+  color?: string;
+  strokeWidth?: number;
+}
+
 interface VolumeProps extends IndicatorPanelLayout {
   upColor?: string;
   downColor?: string;

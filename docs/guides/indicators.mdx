@@ -1,7 +1,7 @@
 ---
 title: Indicators
 icon: "chart-line"
-description: "Add moving averages, Bollinger Bands, VWAP, volume, RSI, MACD or your own formulas as children of the chart."
+description: "Add moving averages, Bollinger Bands, VWAP, volume, RSI, MACD, stochastic, ATR or your own formulas as children of the chart."
 ---
 
 <Note>
@@ -42,11 +42,13 @@ an indicator by default. Set `includeInRange={false}` to let it run off the plot
 
 ## In a panel
 
-| Component | Options                                                                                                                |
-| --------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `Volume`  | `upColor`, `downColor`, `opacity`. Needs candles with `volume`                                                         |
-| `Rsi`     | `period` (default `14`), `guides` (default `[30, 70]`), `color`, `strokeWidth`                                         |
-| `Macd`    | `fast` (`12`), `slow` (`26`), `signal` (`9`), `color`, `signalColor`, `upColor`, `downColor`, `strokeWidth`            |
+| Component    | Options                                                                                                                |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `Volume`     | `upColor`, `downColor`, `opacity`. Needs candles with `volume`                                                         |
+| `Rsi`        | `period` (default `14`), `guides` (default `[30, 70]`), `color`, `strokeWidth`                                         |
+| `Macd`       | `fast` (`12`), `slow` (`26`), `signal` (`9`), `color`, `signalColor`, `upColor`, `downColor`, `strokeWidth`            |
+| `Stochastic` | `period` (`14`), `smoothK` (`1`), `smoothD` (`3`), `guides` (default `[20, 80]`), `color`, `signalColor`, `strokeWidth` |
+| `Atr`        | `period` (default `14`), `color`, `strokeWidth`                                                                        |
 
 Every panel also takes:
 
@@ -69,6 +71,21 @@ only the space beyond the panels.
   `Volume` and the chart's [`volume`](/guides/candlestick) prop show the same bars. The
   prop is lighter. The component can go on top, has a label and reads out its value.
 </Note>
+
+### Stochastic and ATR
+
+`Stochastic` shows where the price is between the low (0) and the high (100) of the
+last `period` candles. That is %K, and %D (`signalColor`) is the average of its last
+`smoothD` values. `smoothK={1}` leaves %K as it is, the "fast" stochastic. Use
+`smoothK={3}` for the "slow" one. While all those candles have one and the same
+price, %K is 50, the middle.
+
+`Atr` shows how far a candle usually moves, gaps from the last close included, in the
+price's own unit. It uses Wilder's smoothing.
+
+Both are meant for candles, because they read highs and lows. A line chart has only
+one price at each point, so there %K is 0 or 100 at every new low or high and `Atr`
+is the average size of a price change.
 
 ## Reading values
 
