@@ -132,6 +132,7 @@ import { useLoadingLook } from "../hooks/useLoadingLook";
 import { useMarkers } from "../hooks/useMarkers";
 import { useDrawings } from "../hooks/useDrawings";
 import { useReferenceDrag } from "../hooks/useReferenceDrag";
+import { usePriceCross } from "../hooks/usePriceCross";
 import { useReferenceLinePress } from "../hooks/useReferenceLinePress";
 import { useModeBlend } from "../hooks/useModeBlend";
 import { resolveMomentumProp, useMomentum } from "../hooks/useMomentum";
@@ -952,6 +953,7 @@ function resolveLiveChartInteractionConfig({
   markers,
   markerCluster,
   onReferenceLinePress,
+  referenceLines,
   allRefLines,
   isStatic,
   timeScroll,
@@ -968,6 +970,7 @@ function resolveLiveChartInteractionConfig({
   markers: LiveChartProps["markers"];
   markerCluster: LiveChartProps["markerCluster"];
   onReferenceLinePress: LiveChartProps["onReferenceLinePress"];
+  referenceLines: LiveChartProps["referenceLines"];
   allRefLines: ReferenceLine[];
   isStatic: boolean;
   timeScroll: LiveChartProps["timeScroll"];
@@ -1000,6 +1003,10 @@ function resolveLiveChartInteractionConfig({
     refPressActive: onReferenceLinePress != null && allRefLines.length > 0,
     refDragEnabled:
       !isStatic && allRefLines.some((line) => line.draggable === true),
+    // Not by the lines there are: the app may add the first one later, and another
+    // number of gestures detaches the chart's others, along with their touches.
+    refPressMounted: onReferenceLinePress != null,
+    refDragMounted: referenceLines !== undefined,
     scrollGestureMode,
     scrubHoldMs:
       timeScrollEnabled && scrollGestureMode === "holdToScrub"
@@ -1019,8 +1026,8 @@ function composeLiveChartRootGesture({
   panScrollGesture,
   pinchZoomGesture,
   markersActive,
-  refPressActive,
-  refDragEnabled,
+  refPressMounted,
+  refDragMounted,
   scrubActionActive,
   scrubLatchActive,
   timeScrollEnabled,
@@ -1037,8 +1044,8 @@ function composeLiveChartRootGesture({
   panScrollGesture: ReturnType<typeof usePanScroll>;
   pinchZoomGesture: ReturnType<typeof usePinchZoom>;
   markersActive: boolean;
-  refPressActive: boolean;
-  refDragEnabled: boolean;
+  refPressMounted: boolean;
+  refDragMounted: boolean;
   scrubActionActive: boolean;
   /** `scrub.latch`: the tap that clears a held crosshair needs the Tap gesture. */
   scrubLatchActive: boolean;
@@ -1052,7 +1059,7 @@ function composeLiveChartRootGesture({
       : crosshairGesture;
   const overlayTaps = [
     markersActive ? markerTapGesture : null,
-    refPressActive ? refLineTapGesture : null,
+    refPressMounted ? refLineTapGesture : null,
   ].filter(
     (gesture): gesture is NonNullable<typeof gesture> => gesture !== null,
   );
@@ -1073,7 +1080,7 @@ function composeLiveChartRootGesture({
   if (panelResizeGesture) {
     rootGesture = Gesture.Exclusive(panelResizeGesture, rootGesture);
   }
-  if (refDragEnabled) {
+  if (refDragMounted) {
     rootGesture = Gesture.Exclusive(refDragGesture, rootGesture);
   }
   if (drawingGesture) {
@@ -2029,8 +2036,9 @@ function useLiveChartController({
   // Draggable reference lines: a per-line vertical pan that grabs a line near its
   // value and drags it along the Y-axis (with snap / bounds / callbacks). Built
   // unconditionally for stable hook order (and before `useCrosshair` so the scrub
-  // can defer to a line under the finger); the gesture self-disables when no line
-  // opts in, and it's only composed into the root when `refDragEnabled`. Its
+  // can defer to a line under the finger); the gesture fails on every touch when no
+  // line opts in, and it's composed into the root when the chart has the
+  // `referenceLines` prop, empty or not (`refDragMounted`). Its
   // `drawnValues` (the dragged line kept under the finger) is what the lines'
   // grouping, press hit-test and overlays read; the range fit reads `dragValues`.
   const {
@@ -2217,6 +2225,8 @@ function useLiveChartController({
     markerClusterCfg,
     refPressActive,
     refDragEnabled,
+    refPressMounted,
+    refDragMounted,
     scrollGestureMode,
     scrubHoldMs,
   } = useMemo(() => resolveLiveChartInteractionConfig({
@@ -2230,6 +2240,7 @@ function useLiveChartController({
     markers,
     markerCluster,
     onReferenceLinePress,
+    referenceLines,
     allRefLines,
     isStatic,
     timeScroll,
@@ -2248,6 +2259,7 @@ function useLiveChartController({
     markers,
     mode,
     onReferenceLinePress,
+    referenceLines,
     scrubCfg,
     timeScroll,
     timeScrollEnabled,
@@ -2505,8 +2517,8 @@ function useLiveChartController({
     panScrollGesture,
     pinchZoomGesture,
     markersActive,
-    refPressActive,
-    refDragEnabled,
+    refPressMounted,
+    refDragMounted,
     scrubActionActive: scrubActionCfg !== null,
     scrubLatchActive: crosshairSettings.latch,
     timeScrollEnabled,
@@ -2521,10 +2533,10 @@ function useLiveChartController({
     panelResizeGesture,
     panScrollGesture,
     pinchZoomGesture,
-    refDragEnabled,
+    refDragMounted,
     refDragGesture,
     refLineTapGesture,
-    refPressActive,
+    refPressMounted,
     scrollGestureMode,
     scrubActionCfg,
     crosshairSettings.latch,
@@ -2676,6 +2688,8 @@ function useLiveChartController({
     refLineCustomTagWidths,
     dragValues: drawnRefValues,
     dragActive,
+    // Not `drawnRefValues`: it is derived, so a dropped line would be a frame behind.
+    priceCross: { value, lineValues: dragValues },
     renderReferenceLine,
     renderOffAxisReferenceLine,
     refGroupingActive: refGroupingRadius != null,
@@ -4539,6 +4553,13 @@ function ChartCanvas({
   );
 }
 
+/** Mounted only while a line has `onCross`, so other charts have none of it. */
+function PriceCross({ model }: { model: LiveChartModel }) {
+  const { priceCross, allRefLines, dragActive } = model;
+  usePriceCross(priceCross.value, allRefLines, priceCross.lineValues, dragActive);
+  return null;
+}
+
 function ChartNativeOverlays({ model }: { model: LiveChartModel }) {
   const {
     topLabelCfg,
@@ -4599,6 +4620,7 @@ function ChartNativeOverlays({ model }: { model: LiveChartModel }) {
         />
       ) : null}
       {hasAnnotations ? <ChartCustomAnnotations model={model} /> : null}
+      {allRefLines.some((line) => line.onCross) ? <PriceCross model={model} /> : null}
       {scrubCfg && renderTooltip ? (
         <CustomTooltipOverlay
           renderTooltip={renderTooltip}

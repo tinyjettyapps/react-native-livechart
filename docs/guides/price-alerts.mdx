@@ -1,0 +1,105 @@
+---
+title: Price alerts
+icon: "bell"
+description: "Get told when the live price crosses a line, and let the user place that line."
+---
+
+<Note>
+  **Live example:**
+  [`app/demo/price-alerts.tsx`](https://github.com/brandtnewlabs/react-native-livechart/blob/main/app/demo/price-alerts.tsx)
+  in the example app under **Annotations & overlays → Price alerts**.
+</Note>
+
+<Warning>
+  `onCross` only works while your app is running and the chart is mounted. Alerts for a closed app
+  need a server that watches the price and sends a push notification.
+</Warning>
+
+Give a horizontal [reference line](/guides/reference-lines-and-bands) an `onCross`:
+
+```tsx
+<LiveChart
+  data={data}
+  value={value}
+  referenceLines={[
+    {
+      id: "target",
+      value: 98000,
+      label: "Target",
+      badge: true,
+      onCross: ({ value, price, direction }) => {
+        // direction: "up" or "down"; value: the line; price: where the price is now
+        showToast(`BTC ${direction === "up" ? "rose above" : "fell below"} ${value}`);
+      },
+    },
+  ]}
+/>
+```
+
+It runs on the JS thread, once each time the price moves across the line. The line stays, and fires
+again when the price comes back. For an alert that goes off once, remove the line in the callback.
+
+## Let the user place it
+
+Keep the alerts in your app's state, and make the lines `draggable`:
+
+```tsx
+const [alerts, setAlerts] = useState<{ id: string; value: number }[]>([]);
+
+<LiveChart
+  data={data}
+  value={value}
+  referenceLines={alerts.map(({ id, value }) => ({
+    id,
+    value,
+    badge: true,
+    valueBadge: true,
+    draggable: true,
+    onCommit: (next) =>
+      setAlerts((all) => all.map((alert) => (alert.id === id ? { id, value: next } : alert))),
+    onCross: (event) => notify(id, event),
+  }))}
+/>;
+```
+
+Pass the empty array while there are no alerts, rather than leaving `referenceLines` out. The chart
+then has its drag gesture from the start, and adding the first alert doesn't interrupt a touch.
+
+The chart doesn't store alerts and shows no notification. Both are up to your app.
+
+## What counts as a crossing
+
+The chart compares every number written to its `value` with the line. That is your own number, not
+the smoothed one the chart draws.
+
+- **Across** means from below the line to above it, or the reverse. It counts when the price
+  jumps over the line in one update, and when it takes several.
+- **Touching** the line isn't enough. With a line at 100, a price going 99, 100, 101 fires `"up"`
+  once, at 101. A price going 99, 100, 99 doesn't fire.
+- **Only the price** makes a line fire. Adding a line, dragging it across the price or giving it
+  another `value` doesn't. The next price is compared with the line where it is then. A line
+  placed exactly at the price waits until the price has left it.
+- **A line being dragged** doesn't fire. After the drop it starts over from the price at that moment.
+- **Not a number**: `NaN` and infinite prices are skipped. The next real price is compared with the
+  last one.
+
+It works the same while the chart is `paused`, `static`, asleep or scrolled back, and for a line
+that is out of view: `paused` stops the picture, not the market. If you also want no alerts while
+paused, leave `onCross` out.
+
+If `value` starts as a placeholder such as `0`, the first real price jumps over every line below it.
+Add `onCross` once you have a price. The same goes for showing another market in the same chart:
+give it its own `value`, or drop the lines first.
+
+Give each line an `id` when the list can change, so a crossing always reaches the right callback.
+
+## Cost
+
+All lines share one listener on `value`. It runs when a price is written, draws nothing and doesn't
+keep the chart awake. Lines without `onCross` add nothing.
+
+## Limits
+
+- Horizontal lines only (`value`). Bands and `series` lines don't fire.
+- `LiveChart` only. In [`LiveChartSeries`](/guides/multi-series) several prices share the axis, so
+  there is no single price to compare. Watch the price you mean in your app instead.

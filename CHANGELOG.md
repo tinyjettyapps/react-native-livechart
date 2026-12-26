@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Three more drawings: `HorizontalLine`, a price level with its price on it, `Rectangle`,
   a box that can be dragged by all four corners, and `Measure`, a box that says how far
   the price moved, in percent too, and in how much time.
+- `onCross` on a horizontal reference line of `LiveChart` tells the app each time the live
+  price moves across it, with the line's value, the price and the direction. It also works
+  while the chart is paused, asleep or scrolled back, and never fires because the line
+  moved. The app has to be running.
 - `LiveChartSeries` accepts `autoSleep`, `static` and `isFrameLoopActive`, as `LiveChart`
   does. A paused, parked, still or off-screen chart can now stop drawing entirely.
 
@@ -50,6 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Adding the first draggable line, or the first line on a chart with
+  `onReferenceLinePress`, replaced all of the chart's gestures, and a finger on the chart
+  was lost. A chart with `referenceLines`, even empty, now has them from the start.
 - A chart that became `static` while scrolled back stayed in the past.
 - The live badge kept the whole chart redrawing for seconds after its color had
   visibly finished changing. This also held `static` and `autoSleep` charts awake.

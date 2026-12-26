@@ -124,6 +124,7 @@ export type {
   MovingAverageProps,
   MultiSeriesDotConfig,
   PerSeriesTooltipConfig,
+  PriceCrossEvent,
   PriceScrollConfig,
   PriceScaleConfig,
   PriceScaleMode,

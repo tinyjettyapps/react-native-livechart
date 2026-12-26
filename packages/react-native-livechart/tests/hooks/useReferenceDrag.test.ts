@@ -711,6 +711,21 @@ describe("useReferenceDrag", () => {
 });
 
 describe("stacked tag dragging", () => {
+  it("leaves every touch to the others on a static chart", async () => {
+    const { result } = await renderHook(() => {
+      const lines: ReferenceLine[] = [{ id: "a", value: 50, draggable: true }];
+      const stack = useSharedValue<import("../../src/math/referenceTagStack").ReferenceTagStack>({
+        offsets: [0], valueOffsets: [],
+        tags: [{ index: 0, lineId: "a", key: "a", kind: "custom", x: 10, y: yOf(50) - 10, w: 80, h: 20, lineY: yOf(50), offsetY: 0 }],
+      });
+      return useReferenceDrag(engine(), DEFAULT_PADDING, lines, useSharedValue([50]), useSharedValue<boolean[]>([false]), false, stack);
+    });
+    const fail = jest.fn();
+    const handlers = result.current.gesture.handlers as unknown as DragHandlers;
+    handlers.onTouchesDown({ changedTouches: [{ x: 40, y: yOf(50) }] }, { fail });
+    expect(fail).toHaveBeenCalledTimes(1);
+  });
+
   it("selects the displaced tag over another price line and compensates the initial offset", async () => {
     const commit = jest.fn();
     const { result } = await renderHook(() => {

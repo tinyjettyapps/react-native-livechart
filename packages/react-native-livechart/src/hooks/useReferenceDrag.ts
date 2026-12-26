@@ -96,7 +96,9 @@ function dragValueAtY(
  * one), then **owns** that touch — any drag past
  * {@link DRAG_ACTIVATE_PX} (in either axis) drags the line. A touch off every line
  * fails fast so the chart's other gestures (scrub / scroll) run everywhere else
- * (compose this ahead of them via `Gesture.Exclusive`). Crucially it no longer
+ * (compose this ahead of them via `Gesture.Exclusive`). Without draggable lines it
+ * fails on every touch. Don't turn it off with `enabled` instead: on web a gesture that
+ * starts disabled still begins, and everything composed behind it waits forever. Crucially it no longer
  * falls through to scrub on a horizontal start, so a drag begun on a line always
  * wins the race rather than dropping a scrub crosshair (#163).
  *
@@ -363,6 +365,10 @@ export function useReferenceDrag(
       manager: { fail: () => void },
     ) => {
       "worklet";
+      if (!anyDraggable) {
+        manager.fail();
+        return;
+      }
       const t = e.changedTouches[0];
       if (!t) return;
       const tag = stackedTagAt(tagStack?.get().tags ?? [], t.x, t.y);
@@ -525,7 +531,6 @@ export function useReferenceDrag(
     };
 
     const gesture = Gesture.Pan()
-      .enabled(anyDraggable)
       .maxPointers(1)
       .manualActivation(true)
       .onTouchesDown(onTouchesDown)

@@ -158,6 +158,11 @@ const SECTIONS: DemoSection[] = [
         blurb: "referenceLines: lines, value/time bands, off-axis badge.",
       },
       {
+        href: "/demo/price-alerts" as Href,
+        title: "Price alerts",
+        blurb: "Draggable alert lines that tell the app when the price crosses them (onCross).",
+      },
+      {
         href: "/demo/working-orders",
         title: "Working orders",
         blurb:
