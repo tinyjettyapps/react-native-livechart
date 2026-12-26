@@ -116,6 +116,28 @@ describe("useXAxis label cache", () => {
     expect(Object.values(mockCache.value).some((label) => label.alpha === 0)).toBe(true);
   });
 
+  // As after a pinch in on a live chart: a label is on its way in from the right edge,
+  // so what it fades to keeps moving. Its fade used to trail that until it was 50 px in.
+  it("finishes a fade while the chart moves on", async () => {
+    const engine = makeEngine(40);
+    engine.timestamp.value += 3;
+    const frames = await mountAxis(engine);
+    const halfPixel = (0.5 * 40) / (400 - DEFAULT_PADDING.left - DEFAULT_PADDING.right);
+    let runsWithoutStep = 0;
+    for (let frame = 0; frame < 160; frame++) {
+      const hasStepped = frame % 3 === 0;
+      if (hasStepped) engine.timestamp.value += halfPixel;
+      // A frame runs the axis when the clock stepped, or when the last run wrote its own cache.
+      const isAwake = mockCache.writes > 0;
+      mockCache.writes = 0;
+      if (hasStepped || isAwake) frames(1);
+      if (frame > 60 && !hasStepped && mockCache.writes > 0) runsWithoutStep++;
+    }
+    const alphas = Object.values(mockCache.value).map((label) => label.alpha);
+    expect(alphas.some((alpha) => alpha > 0.3 && alpha < 1)).toBe(true);
+    expect(runsWithoutStep).toBe(0);
+  });
+
   it("still deletes labels that leave the target set", async () => {
     const engine = makeEngine(60);
     const frames = await mountAxis(engine);

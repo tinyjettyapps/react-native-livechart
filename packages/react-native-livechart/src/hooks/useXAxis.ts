@@ -2,7 +2,6 @@ import { useEffect, useRef } from "react";
 import { useDerivedValue, useSharedValue } from "react-native-reanimated";
 
 import type { SkFont } from "@shopify/react-native-skia";
-import { MS_PER_FRAME_60FPS } from "../constants";
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import type { ChartPadding } from "../draw/line";
 import { hasSameItems } from "../lib/hasSameItems";
@@ -13,7 +12,6 @@ import {
   type ClosedHours,
 } from "../math/closedHours";
 import { niceTimeInterval } from "../math/intervals";
-import { lerp } from "../math/lerp";
 
 export interface XAxisEntry {
   x: number;
@@ -21,6 +19,7 @@ export interface XAxisEntry {
   alpha: number;
 }
 
+/** Share of what is left that a label fades per run. */
 const FADE = 0.08;
 
 /**
@@ -208,10 +207,12 @@ export function useXAxis(
 
       const isTarget = xAxisKeyIsTarget(key, targetKeys);
       const target = isTarget ? edgeAlpha : 0;
-      let next = gapChanged
-        ? target
-        : lerp(label.alpha, target, FADE, MS_PER_FRAME_60FPS);
-      if (Math.abs(next - target) < 0.02) next = target;
+      const left = target - label.alpha;
+      // Near an edge the target moves as the chart follows live. A step that only shrinks
+      // with what is left trails it for seconds, redrawing every frame, so it has a minimum.
+      const step = Math.max(Math.abs(left) * FADE, 0.02);
+      const next =
+        gapChanged || Math.abs(left) <= step ? target : label.alpha + Math.sign(left) * step;
 
       // Only a key that left the target set is deleted once it has faded out. A
       // target key can sit at alpha 0 (the set spans one interval past each edge,

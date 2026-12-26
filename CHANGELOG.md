@@ -92,6 +92,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Jest and browsers don't show.
 - A scrub tooltip too wide for either side of the crosshair stays inside the plot instead
   of running off its left edge.
+- After the visible time changed, a time label near the right edge could keep fading, and the
+  chart redrawing every frame, for several seconds.
 - A chart scrolled back and then let go a hair before the live edge stayed in the past, with
   no live dot, line or badge. Letting go near the live edge now goes back to following it: within
   40 px after a drag toward it, or 16 px after a drag away or a pinch.
