@@ -203,6 +203,8 @@ interface IndicatorPanelLayout {
   height?: number;                          // px; default 72
   label?: string;
   formatValue?: (value: number) => string;  // a worklet
+  resizable?: boolean;                      // drag its edge; default false
+  onResize?: (height: number) => void;      // the new height, on release
 }
 
 interface IndicatorPanelProps extends IndicatorPanelLayout {

@@ -84,6 +84,8 @@ export function useCrosshairSeries(
   readouts?: SharedValue<IndicatorReadouts>,
   /** Set while a finger holds a drawing. That touch must not scrub. */
   drawingGrab?: Pick<SharedValue<object | null>, "get">,
+  /** Set while a finger is on a panel's edge, which it may be about to drag. */
+  panelGrabbed?: SharedValue<string | null>,
 ): CrosshairState {
   const pointerX = useSharedValue(-1);
   const scrubActive = useSharedValue(false);
@@ -347,7 +349,7 @@ export function useCrosshairSeries(
     .onStart(
       /* istanbul ignore next */ (e) => {
         "worklet";
-        if (axisScaleActive?.get() || drawingGrab?.get()) return;
+        if (axisScaleActive?.get() || drawingGrab?.get() || panelGrabbed?.get()) return;
         if (
           !shouldStartDelayedPan(
             panGestureDelay,
@@ -375,7 +377,7 @@ export function useCrosshairSeries(
     .onUpdate(
       /* istanbul ignore next */ (e) => {
         "worklet";
-        if (axisScaleActive?.get() || drawingGrab?.get()) return;
+        if (axisScaleActive?.get() || drawingGrab?.get() || panelGrabbed?.get()) return;
         if (!enabled) return;
         updatePlainScrub(
           e.x,

@@ -7,6 +7,14 @@ export interface IndicatorPanelEntry {
   height: number;
   label: string;
   formatValue: (value: number) => string;
+  resizable: boolean;
+  onResize: (height: number) => void;
+}
+
+interface MountedPanel extends IndicatorPanelEntry {
+  id: string;
+  /** The `height` its props had. The panel's own can have been dragged since. */
+  givenHeight: number;
 }
 
 /** A panel's box. `top` is known for panels above the plot, `bottom` for those below. */
@@ -23,22 +31,28 @@ export type SetIndicatorPanel = (id: string, panel: IndicatorPanelEntry | null) 
  * but the space they need is part of the chart's layout, so each one reports here.
  */
 export function useIndicatorPanels() {
-  const [panels, setPanels] = useState<(IndicatorPanelEntry & { id: string })[]>([]);
+  const [panels, setPanels] = useState<MountedPanel[]>([]);
   const setPanel = useCallback<SetIndicatorPanel>((id, panel) => {
     setPanels((all) => {
       if (!panel) return all.filter((other) => other.id !== id);
-      const entry = { ...panel, id };
-      return all.some((other) => other.id === id)
+      const last = all.find((other) => other.id === id);
+      // A dragged height stays until the app passes another one.
+      const height = last?.givenHeight === panel.height ? last.height : panel.height;
+      const entry = { ...panel, id, height, givenHeight: panel.height };
+      return last
         ? all.map((other) => (other.id === id ? entry : other))
         : [...all, entry];
     });
+  }, []);
+  const resizePanel = useCallback((id: string, height: number) => {
+    setPanels((all) => all.map((panel) => (panel.id === id ? { ...panel, height } : panel)));
   }, []);
   const insets = useMemo(() => {
     const total = { top: 0, bottom: 0 };
     for (const { position, height } of panels) total[position] += height;
     return total;
   }, [panels]);
-  return { panels, setPanel, insets };
+  return { panels, setPanel, resizePanel, insets };
 }
 
 /** Where each panel goes, given the padding that already includes them all. */
@@ -82,6 +96,15 @@ export function useIndicatorPanelLayout(
     [panelAreas, padding, insets, belowPlot],
   );
   return { panelAreas, belowPlot, crosshairPadding };
+}
+
+/** Y of the side that faces the price plot. */
+export function indicatorPanelEdge(
+  { position, height, offset }: Pick<IndicatorPanelArea, "position" | "height" | "offset">,
+  canvasHeight: number,
+): number {
+  "worklet";
+  return position === "top" ? offset + height : canvasHeight - offset - height;
 }
 
 /** Padding that leaves exactly the panel's box, `inset` px smaller at the top. */

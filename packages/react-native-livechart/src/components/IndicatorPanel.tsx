@@ -6,7 +6,9 @@ import { buildCandleBodyPath } from "../draw/candleBodyPath";
 import { gutterCenteredTextLeftX, type ChartPadding } from "../draw/line";
 import type { VolumeBar } from "../draw/volume";
 import type { TooltipLayout } from "../hooks/crosshairShared";
-import { indicatorPanelPadding, type IndicatorPanelArea } from "../hooks/useIndicatorPanels";
+import { indicatorPanelEdge, indicatorPanelPadding, type IndicatorPanelArea } from "../hooks/useIndicatorPanels";
+import { useLatestCallback } from "../hooks/useLatestCallback";
+import type { PanelDrag } from "../hooks/usePanelResize";
 import { usePathBuilder } from "../hooks/usePathBuilder";
 import { measureFontTextWidth } from "../lib/measureFontTextWidth";
 import {
@@ -48,6 +50,8 @@ const DEFAULT_HEIGHT = 72;
 /** Space (px) between a panel's edges and its values. */
 const INNER_GAP = 4;
 const LEGEND_GAP = 8;
+/** Length (px) of the mark on an edge that can be dragged. */
+const GRAB_MARK = 28;
 const RSI_GUIDES = [30, 70];
 const RSI_COLOR = "#7e57c2";
 const MACD_COLOR = "#2962ff";
@@ -64,14 +68,17 @@ export function IndicatorPanel({
   height = DEFAULT_HEIGHT,
   label = "",
   formatValue = formatIndicatorValue,
+  resizable = false,
+  onResize,
   children,
   ...scale
 }: IndicatorPanelProps) {
   const { panels, setPanel } = useIndicatorChart();
   const id = useId();
+  const handleResize = useLatestCallback((next: number) => onResize?.(next));
   useLayoutEffect(() => {
-    setPanel(id, { position, height, label, formatValue });
-  }, [setPanel, id, position, height, label, formatValue]);
+    setPanel(id, { position, height, label, formatValue, resizable, onResize: handleResize });
+  }, [setPanel, id, position, height, label, formatValue, resizable, handleResize]);
   useEffect(() => () => setPanel(id, null), [setPanel, id]);
   const area = panels.find((panel) => panel.id === id);
   // The chart gives it a place on its next render.
@@ -262,6 +269,57 @@ function OutsideTooltip({
     <Group clip={box} invertClip>
       {children}
     </Group>
+  );
+}
+
+/** Marks the edges that can be dragged, and draws the one that is where the finger has it. */
+export function PanelDividers({
+  areas,
+  drag,
+  engine,
+  padding,
+  palette,
+}: {
+  areas: IndicatorPanelArea[];
+  drag: SharedValue<PanelDrag | null>;
+  engine: ChartEngineLayout;
+  padding: ChartPadding;
+  palette: LiveChartPalette;
+}) {
+  const { canvasWidth, canvasHeight } = engine;
+  const { left, right } = padding;
+  const markBuilder = usePathBuilder();
+  const marks = useDerivedValue(() => {
+    const line = markBuilder.get();
+    const dragged = drag.get();
+    const middle = (left + canvasWidth.get() - right) / 2;
+    for (const { id, position, height, offset, resizable } of areas) {
+      if (!resizable) continue;
+      const now = dragged?.id === id ? dragged.height : height;
+      const y = indicatorPanelEdge({ position, height: now, offset }, canvasHeight.get());
+      line.moveTo(middle - GRAB_MARK / 2, y);
+      line.lineTo(middle + GRAB_MARK / 2, y);
+    }
+    return line.detach();
+  }, [markBuilder, drag, areas, left, right, canvasWidth, canvasHeight]);
+  const dividerBuilder = usePathBuilder();
+  const divider = useDerivedValue(() => {
+    const line = dividerBuilder.get();
+    const dragged = drag.get();
+    const area = areas.find(({ id }) => id === dragged?.id);
+    if (area && dragged) {
+      const { position, offset } = area;
+      const y = indicatorPanelEdge({ position, height: dragged.height, offset }, canvasHeight.get());
+      line.moveTo(left, y);
+      line.lineTo(canvasWidth.get() - right, y);
+    }
+    return line.detach();
+  }, [dividerBuilder, drag, areas, left, right, canvasWidth, canvasHeight]);
+  return (
+    <>
+      <Path path={divider} style="stroke" strokeWidth={2} color={palette.line} />
+      <Path path={marks} style="stroke" strokeWidth={4} strokeCap="round" color={palette.gridLabel} />
+    </>
   );
 }
 

@@ -222,8 +222,9 @@ import { DegenParticlesOverlay } from "./DegenParticlesOverlay";
 import { DotOverlay } from "./DotOverlay";
 import { DrawingLayer } from "./Drawing";
 import { ChartPrices, IndicatorLayer, type IndicatorRanges } from "./Indicator";
-import { IndicatorLegends, IndicatorTooltipRows } from "./IndicatorPanel";
+import { IndicatorLegends, IndicatorTooltipRows, PanelDividers } from "./IndicatorPanel";
 import { useIndicatorPanelLayout, useIndicatorPanels } from "../hooks/useIndicatorPanels";
+import { usePanelResize } from "../hooks/usePanelResize";
 import type { IndicatorReadouts } from "../math/indicators";
 import { LeftEdgeFade } from "./LeftEdgeFade";
 import { LoadingOverlay } from "./LoadingOverlay";
@@ -1014,6 +1015,7 @@ function composeLiveChartRootGesture({
   refLineTapGesture,
   refDragGesture,
   drawingGesture,
+  panelResizeGesture,
   panScrollGesture,
   pinchZoomGesture,
   markersActive,
@@ -1031,6 +1033,7 @@ function composeLiveChartRootGesture({
   refLineTapGesture: ReturnType<typeof useReferenceLinePress>["tapGesture"];
   refDragGesture: ReturnType<typeof useReferenceDrag>["gesture"];
   drawingGesture: ReturnType<typeof useDrawings>["gesture"];
+  panelResizeGesture: ReturnType<typeof usePanelResize>["gesture"];
   panScrollGesture: ReturnType<typeof usePanScroll>;
   pinchZoomGesture: ReturnType<typeof usePinchZoom>;
   markersActive: boolean;
@@ -1066,6 +1069,9 @@ function composeLiveChartRootGesture({
       scrollGestureMode === "axisDrag"
         ? Gesture.Exclusive(panScrollGesture, rootGesture)
         : Gesture.Race(panScrollGesture, rootGesture);
+  }
+  if (panelResizeGesture) {
+    rootGesture = Gesture.Exclusive(panelResizeGesture, rootGesture);
   }
   if (refDragEnabled) {
     rootGesture = Gesture.Exclusive(refDragGesture, rootGesture);
@@ -1773,7 +1779,7 @@ function useLiveChartController({
   const pinnedReferences = usePinnedReferenceBounds(allRefLines, topLabelCfg, bottomLabelCfg);
   const indicatorRanges = useSharedValue<IndicatorRanges>({});
   const indicatorReadouts = useSharedValue<IndicatorReadouts>({});
-  const { panels, setPanel, insets: panelInsets } = useIndicatorPanels();
+  const { panels, setPanel, resizePanel, insets: panelInsets } = useIndicatorPanels();
   const { dragValues, dragActive, refLineCustomTagWidths, liveRefValues, refTagSizes, refTagStack, refLiveBadgeRect, activeTagStack, stackObstacle } =
     useLiveReferenceState(allRefLines, draggableRefIdx, thresholdRangeValueSV, refStackEnabled, refStackReserveBadge);
 
@@ -2040,7 +2046,6 @@ function useLiveChartController({
     !isStatic,
     activeTagStack,
   );
-
   // Trend lines and Fibonacci levels among the children. Works on static charts too:
   // a drag draws by itself, without the frame loop.
   const {
@@ -2050,6 +2055,24 @@ function useLiveChartController({
     grab: drawingGrab,
     layer: drawingLayer,
   } = useDrawings(engine, effectivePadding, closedHours, Boolean(children));
+
+  const deferPanelEdge = useCallback((x: number, y: number): boolean => {
+    "worklet";
+    return refDragHitTest(x, y) || drawingHitTest(x, y);
+  }, [refDragHitTest, drawingHitTest]);
+  const {
+    gesture: panelResizeGesture,
+    grabbed: panelGrabbed,
+    drag: panelDrag,
+  } = usePanelResize({
+    hasChildren: Boolean(children),
+    areas: panelAreas,
+    padding: effectivePadding,
+    canvasWidth,
+    canvasHeight,
+    resizePanel,
+    deferHit: deferPanelEdge,
+  });
 
   const { refGroupResult, groupHidden } = useReferenceLineGrouping({
     radius: refGroupingRadius,
@@ -2337,6 +2360,7 @@ function useLiveChartController({
     crosshairSettings.latch,
     crosshairSettings.relativeTracking,
     drawingGrab,
+    panelGrabbed,
   );
 
   // The locked badge may overlap both the Y-axis gutter and the time ruler.
@@ -2477,6 +2501,7 @@ function useLiveChartController({
     refLineTapGesture,
     refDragGesture,
     drawingGesture,
+    panelResizeGesture,
     panScrollGesture,
     pinchZoomGesture,
     markersActive,
@@ -2493,6 +2518,7 @@ function useLiveChartController({
     drawingGesture,
     markerTapGesture,
     markersActive,
+    panelResizeGesture,
     panScrollGesture,
     pinchZoomGesture,
     refDragEnabled,
@@ -2602,6 +2628,7 @@ function useLiveChartController({
     indicatorRanges,
     indicatorReadouts,
     panelAreas,
+    panelDrag,
     crosshairPadding,
     belowPlot,
     setPanel,
@@ -4486,6 +4513,15 @@ function ChartCanvas({
                   : null
               }
             />
+            {model.panelDrag ? (
+              <PanelDividers
+                areas={model.panelAreas}
+                drag={model.panelDrag}
+                engine={engine}
+                padding={effectivePadding}
+                palette={palette}
+              />
+            ) : null}
           </Group>
         </Group>
       ) : null}

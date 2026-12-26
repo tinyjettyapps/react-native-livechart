@@ -35,10 +35,11 @@ it("adds and removes each indicator while prices keep moving", async () => {
   await fireEvent.press(screen.getByText("ATR"));
   await fireEvent.press(screen.getByText("Above"));
   await fireEvent.press(screen.getByText("Line"));
-  const panels = (Children.toArray(props().children) as ReactElement<{ position?: string }>[]).slice(-4);
+  const panels = (Children.toArray(props().children) as ReactElement<{ position?: string; resizable?: boolean }>[]).slice(-4);
   expect(panels.map(({ type, props: { position } }) => [type, position])).toEqual([
     ["Rsi", "top"], ["Macd", "top"], ["Stochastic", "top"], ["Atr", "top"],
   ]);
+  expect(panels.every(({ props: { resizable } }) => resizable)).toBe(true);
 
   const before = props().liveCandle.get();
   await act(() => jest.advanceTimersByTime(250));

@@ -249,6 +249,8 @@ export function useCrosshair(
   relativeTracking = false,
   /** Set while a finger holds a drawing. That touch must not scrub or move the order ticket. */
   drawingGrab?: Pick<SharedValue<object | null>, "get">,
+  /** Set while a finger is on a panel's edge, which it may be about to drag. */
+  panelGrabbed?: SharedValue<string | null>,
 ): CrosshairState & {
   latchedTime: SharedValue<number>;
   lockTime: SharedValue<number>;
@@ -1001,7 +1003,7 @@ export function useCrosshair(
       .onStart(
         /* istanbul ignore next */ (e) => {
           "worklet";
-          if (axisScaleActive?.get() || drawingGrab?.get()) return;
+          if (axisScaleActive?.get() || drawingGrab?.get() || panelGrabbed?.get()) return;
           if (
             !shouldStartDelayedPan(
               longPressMs,
@@ -1075,7 +1077,7 @@ export function useCrosshair(
       .onUpdate(
         /* istanbul ignore next */ (e) => {
           "worklet";
-          if (axisScaleActive?.get() || drawingGrab?.get()) return;
+          if (axisScaleActive?.get() || drawingGrab?.get() || panelGrabbed?.get()) return;
           if (!enabled) return;
           if (hasScrubAction && lockActive.get()) {
             lockX.set(
@@ -1352,6 +1354,7 @@ export function useCrosshair(
     longPressMs,
     padding,
     panActivated,
+    panelGrabbed,
     relativeTracking,
     scrollActiveSV,
     scrubGestureActive,

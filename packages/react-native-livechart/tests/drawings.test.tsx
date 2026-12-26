@@ -642,10 +642,10 @@ describe("in LiveChartSeries", () => {
     root.prepare();
     const all = root.toGestureArray();
     const own = all.indexOf(drawings().gesture!);
-    // The price axis, the drawing, then scroll, scrub and the pinch, which never waits.
+    // The price axis, the drawing, then panel edges, scroll, scrub and the pinch, which never waits.
     expect(own).toBe(2);
     const waits = all.slice(own + 1).map(({ config }) => config.requireToFail?.includes(all[own]) ?? false);
-    expect(waits).toEqual([true, true, false]);
+    expect(waits).toEqual([true, true, true, false]);
     const { deferHit } = mockHooks.axis as { deferHit: (x: number, y: number) => boolean };
     const [end, elsewhere] = [place(LINE.to), place(at(-80, 190))];
     expect(deferHit(end.x, end.y)).toBe(true);

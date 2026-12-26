@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Indicator panels above or below the price: `Volume`, `Rsi`, `Macd`,
   `Stochastic` and `Atr`, or your own with `IndicatorPanel`, `Indicator` and
   `IndicatorBars`. `position` and `height` place them.
+- `resizable` on a panel lets people drag the edge between it and the price. The chart
+  keeps the new height, and `onResize` gets it once the finger lifts.
 - Scrubbing reads indicators too. The vertical line runs through the panels, which
   show their values at it, and the tooltip lists the indicators on the price.
   `onScrub` and `renderTooltip` get them as `indicators`.

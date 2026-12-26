@@ -56,6 +56,7 @@ Every panel also takes:
   above the price.
 - `height` in px, `72` by default.
 - `label`, shown in its top left corner, and `formatValue` for its values.
+- `resizable` and `onResize`, to let people [drag its edge](#resizing-a-panel).
 
 ```tsx
 <Volume position="top" height={48} />
@@ -71,6 +72,29 @@ only the space beyond the panels.
   `Volume` and the chart's [`volume`](/guides/candlestick) prop show the same bars. The
   prop is lighter. The component can go on top, has a label and reads out its value.
 </Note>
+
+### Resizing a panel
+
+With `resizable`, people can drag the edge between a panel and the price. A short mark
+in the middle of the edge shows that it moves:
+
+```tsx
+const [height, setHeight] = useState(72);
+
+<Rsi resizable height={height} onResize={setHeight} />;
+```
+
+A line follows the finger, and the panel takes its new size once the finger lifts. The
+price plot gives or takes the space, so other panels keep their height. A panel is
+never dragged below 32 px, and the price plot keeps at least 80 px.
+
+The chart remembers the new height by itself. `onResize` is there to store it: it is
+called with whole px each time an edge is let go. Pass the stored height as `height`,
+because a panel starts from that again when it is removed and added back. Any new
+`height` replaces a dragged one.
+
+A touch within 10 px of the edge drags it instead of scrubbing or scrolling. Taps there
+still reach the chart, and a draggable reference line that close to the edge goes first.
 
 ### Stochastic and ATR
 
@@ -211,4 +235,3 @@ the series, such as `ETH MA 20`.
 
 - Children are drawn on the Skia canvas. React Native views belong in
   [`renderOverlay`](/guides/overlay-bridge).
-- Panel heights are fixed. They can't be dragged.

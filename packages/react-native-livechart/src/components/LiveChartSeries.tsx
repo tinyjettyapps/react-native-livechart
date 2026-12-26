@@ -126,7 +126,7 @@ import { CrosshairLine } from "./CrosshairLine";
 import { DegenParticlesOverlay } from "./DegenParticlesOverlay";
 import { DrawingLayer } from "./Drawing";
 import { IndicatorLayer, SeriesPrices, type IndicatorRanges } from "./Indicator";
-import { IndicatorLegends, IndicatorTooltipRows } from "./IndicatorPanel";
+import { IndicatorLegends, IndicatorTooltipRows, PanelDividers } from "./IndicatorPanel";
 import { LeftEdgeFade } from "./LeftEdgeFade";
 import { MarkerOverlay } from "./MarkerOverlay";
 import { LoadingOverlay } from "./LoadingOverlay";
@@ -142,6 +142,7 @@ import { useSeriesPresentation } from "../hooks/useSeriesPresentation";
 import { XAxisGridLines, XAxisOverlay } from "./XAxisOverlay";
 import { YAxisOverlay } from "./YAxisOverlay";
 import { useRebasedSeries } from "../hooks/useRebasedSeries";
+import { usePanelResize } from "../hooks/usePanelResize";
 import type { IndicatorReadouts } from "../math/indicators";
 import { formatIndexed, formatPercent, isRebased } from "../math/priceScale";
 
@@ -403,6 +404,7 @@ function composeSeriesRootGesture(
   timeScrollEnabled: boolean,
   zoomEnabled: boolean,
   scrollGestureMode: "holdToScrub" | "axisDrag",
+  panelResizeGesture: ReturnType<typeof usePanelResize>["gesture"],
 ) {
   let gesture = markersActive
     ? Gesture.Race(crosshairGesture, markerTapGesture)
@@ -413,6 +415,7 @@ function composeSeriesRootGesture(
         ? Gesture.Exclusive(panScrollGesture, gesture)
         : Gesture.Race(panScrollGesture, gesture);
   }
+  if (panelResizeGesture) gesture = Gesture.Exclusive(panelResizeGesture, gesture);
   if (drawingGesture) gesture = Gesture.Exclusive(drawingGesture, gesture);
   return zoomEnabled
     ? Gesture.Simultaneous(gesture, pinchZoomGesture)
@@ -568,7 +571,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
   const { children } = props;
   const indicatorRanges = useSharedValue<IndicatorRanges>({});
   const indicatorReadouts = useSharedValue<IndicatorReadouts>({});
-  const { panels, setPanel, insets: panelInsets } = useIndicatorPanels();
+  const { panels, setPanel, resizePanel, insets: panelInsets } = useIndicatorPanels();
   const { strokeWidth, padding: effectivePadding } = resolveChartLayout({
     palette,
     lineWidthOverride: lineProp?.width,
@@ -723,6 +726,19 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     layer: drawingLayer,
   } = useDrawings(engine, effectivePadding, null, Boolean(children));
 
+  const {
+    gesture: panelResizeGesture,
+    grabbed: panelGrabbed,
+    drag: panelDrag,
+  } = usePanelResize({
+    hasChildren: Boolean(children),
+    areas: panelAreas,
+    padding: effectivePadding,
+    canvasWidth: engine.canvasWidth,
+    canvasHeight: engine.canvasHeight,
+    resizePanel,
+    deferHit: drawingHitTest,
+  });
   const crosshair = useCrosshairSeries(
     engine,
     effectivePadding,
@@ -750,6 +766,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
       : 0,
     children ? indicatorReadouts : undefined,
     drawingGrab,
+    panelGrabbed,
   );
 
   // Capture only the shared value in the worklets below. Referencing
@@ -827,6 +844,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     timeScrollEnabled,
     zoomEnabled,
     scrollGestureMode,
+    panelResizeGesture,
   );
 
   const clearCrosshair = useCallback(() => {
@@ -920,6 +938,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     presentationTime,
     drawingLayer,
     panelAreas,
+    panelDrag,
     setPanel,
     // engine + reveal
     engine,
@@ -1583,6 +1602,15 @@ function SeriesCanvas({ model }: { model: LiveChartSeriesModel }) {
               palette={palette}
               font={model.skiaFont}
             />
+            {model.panelDrag ? (
+              <PanelDividers
+                areas={panelAreas}
+                drag={model.panelDrag}
+                engine={engine}
+                padding={effectivePadding}
+                palette={palette}
+              />
+            ) : null}
           </Group>
         </Group>
       ) : null}

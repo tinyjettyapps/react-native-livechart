@@ -114,7 +114,7 @@ export default function IndicatorsScreen() {
   return (
     <DemoScreen
       title="Indicators"
-      description="Moving averages, volume, RSI, MACD, stochastic, ATR and your own formulas, added as children of the chart. Hold to read them all."
+      description="Moving averages, volume, RSI, MACD, stochastic, ATR and your own formulas, added as children of the chart. Hold to read them all, or drag a panel's edge to resize it."
       docs="guides/indicators"
       chartWrapperStyle={{ height: 460 }}
       chart={
@@ -137,11 +137,11 @@ export default function IndicatorsScreen() {
             {isAverageOn && <MovingAverage period={9} type="exponential" color={COLORS.average} />}
             {isVwapOn && <Vwap color={COLORS.vwap} strokeWidth={2} />}
             {isHighestOn && <Indicator compute={highest} label="High 10" color={COLORS.highest} intervals={[4, 4]} />}
-            {isVolumeOn && mode === "candle" && <Volume position={position} height={56} />}
-            {isRsiOn && <Rsi position={position} />}
-            {isMacdOn && <Macd position={position} />}
-            {isStochasticOn && <Stochastic position={position} />}
-            {isAtrOn && <Atr position={position} />}
+            {isVolumeOn && mode === "candle" && <Volume position={position} height={56} resizable />}
+            {isRsiOn && <Rsi position={position} resizable />}
+            {isMacdOn && <Macd position={position} resizable />}
+            {isStochasticOn && <Stochastic position={position} resizable />}
+            {isAtrOn && <Atr position={position} resizable />}
           </LiveChart>
         </View>
       }

@@ -112,6 +112,14 @@ export interface IndicatorPanelLayout extends Pick<IndicatorLineStyle, "seriesId
    * two decimals, shortened from a thousand up (`1.24K`).
    */
   formatValue?: (value: number) => string;
+  /**
+   * Lets people drag the edge between the panel and the price plot. The panel takes
+   * its new height when they let go, and keeps it until it unmounts or `height`
+   * changes. It stays at least 32 px high and leaves the price plot 80 px. Default `false`.
+   */
+  resizable?: boolean;
+  /** Called with the new height, in whole px, each time a dragged edge is let go. */
+  onResize?: (height: number) => void;
 }
 
 export interface IndicatorPanelProps extends IndicatorPanelLayout {
