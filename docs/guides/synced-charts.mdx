@@ -100,7 +100,10 @@ function LinkedCharts({ assets }) {
   const window = useSharedValue<number | null>(null);
   const yRangeScale = useSharedValue(1);
   const scrubTime = useSharedValue<number | null>(null);
-  const viewport = useMemo(() => ({ end, window }), [end, window]);
+  const viewport = useMemo(
+    () => ({ end, window, windowSmoothing: false }),
+    [end, window],
+  );
 
   return assets.map(({ id, data, value }) => (
     <LiveChart
@@ -109,6 +112,7 @@ function LinkedCharts({ assets }) {
       value={value}
       timeWindow={300}
       timeScroll
+      returnToLive={false}
       zoom
       yAxis={{ scaleGesture: true }}
       insets={{ right: 90 }}
@@ -124,7 +128,10 @@ function LinkedCharts({ assets }) {
   factor, so it means the same to every chart. Leave `priceScroll` off for the same reason.
 - Pass one `insets.right`. Automatic gutters differ with the length of the prices, and then
   one time is not at one place on every chart.
-- A reset button on any chart resets all of them.
+- `windowSmoothing: false` keeps the other charts level with the fingers during a pinch. Each
+  chart smooths its own width, so without it they trail.
+- A reset button on any chart resets all of them. `returnToLive={false}` makes them return
+  together: only the chart with the button would glide back, and the others would jump.
 - [`scrub.sharedTime`](/guides/scrubbing#one-crosshair-on-several-charts-sharedtime) works
   on its own too.
 

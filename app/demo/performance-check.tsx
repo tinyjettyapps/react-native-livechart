@@ -83,6 +83,7 @@ function CheckChart({
         paused={paused}
         autoSleep
         timeScroll
+        returnToLive={false}
         zoom
         yAxis={{ scaleGesture: true }}
         viewport={link.viewport}

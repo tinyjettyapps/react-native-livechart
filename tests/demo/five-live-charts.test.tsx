@@ -135,6 +135,8 @@ it("links the charts until told not to", async () => {
     expect(values).not.toContain(undefined);
     values.forEach((value, i) => expect(value).toBe(shared()[0][i]));
   }
+  // Easing and gliding back are each chart's own, and would leave the others behind.
+  expect(charts().every((c) => c.viewport.windowSmoothing === false && !c.returnToLive)).toBe(true);
   // One time axis and one reset button serve all of them.
   expect(charts().map((c) => c.xAxis)).toEqual([false, false, false, false, true]);
   expect(charts().filter((c) => c.resetButton)).toHaveLength(1);

@@ -15,7 +15,12 @@ export function useChartLink(): ChartLink {
   const yRangeScale = useSharedValue(1);
   const scrubTime = useSharedValue<number | null>(null);
   return useMemo(
-    () => ({ viewport: { end, window }, yRangeScale, scrubTime }),
+    () => ({
+      // Smoothing is each chart's own too, and would leave the others behind a pinch.
+      viewport: { end, window, windowSmoothing: false },
+      yRangeScale,
+      scrubTime,
+    }),
     [end, window, yRangeScale, scrubTime],
   );
 }

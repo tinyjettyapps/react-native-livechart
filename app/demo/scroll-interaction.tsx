@@ -40,6 +40,7 @@ export default function ScrollInteractionScreen() {
   const [gateOnScroll, setGateOnScroll] = useState(false);
   const [feedPaused, setFeedPaused] = useState(false);
   const [showFrameStats, setShowFrameStats] = useState(false);
+  const [zoomable, setZoomable] = useState(false);
   const [timeWindow, setTimeWindow] = useState<number>(30);
   const [scrolling, setScrolling] = useState(false);
   const [frameRates, setFrameRates] = useState({ published: 0, skipped: 0 });
@@ -147,6 +148,11 @@ export default function ScrollInteractionScreen() {
             value={showFrameStats}
             onChange={setShowFrameStats}
           />
+          <ToggleChip
+            label="Pinch & price axis"
+            value={zoomable}
+            onChange={setZoomable}
+          />
         </ControlRow>
         <ChipRow
           label="LiveChart window"
@@ -178,7 +184,9 @@ export default function ScrollInteractionScreen() {
           <Text style={styles.instructionsText}>
             Vertical or mostly vertical: the offset changes and scrub count
             stays still. Horizontal: the offset stays still and that
-            chart&apos;s scrub count increases.
+            chart&apos;s scrub count increases. With Pinch &amp; price axis on,
+            the same page must stay still while you pinch the LiveChart or drag
+            its prices up and down.
           </Text>
         </View>
 
@@ -191,6 +199,11 @@ export default function ScrollInteractionScreen() {
           accessibilityLabel="Single-series scroll test chart"
         >
           <LiveChart
+            // A chart's set of gestures is fixed once it has mounted.
+            key={String(zoomable)}
+            zoom={zoomable}
+            yAxis={{ scaleGesture: zoomable }}
+            resetButton={zoomable}
             data={data}
             value={value}
             accentColor={ACCENT}

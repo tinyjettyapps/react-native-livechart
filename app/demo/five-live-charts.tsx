@@ -97,6 +97,8 @@ function FeedChart({
           paused={paused}
           autoSleep
           timeScroll
+          // Only the chart whose button is tapped would glide back; the others would jump.
+          returnToLive={!link}
           zoom
           xAxis={hasTimeAxis}
           // Three prices fit a plot this low; the usual round ones would be one or none.
