@@ -1344,7 +1344,8 @@ export interface PerSeriesTooltipConfig {
    * Format the time pill from the bucket's start/end unix seconds. The end is
    * clamped to the chart's current-time anchor, so the live bucket never claims
    * to end in the future. Defaults to two labels joined by an en dash, formatted
-   * with `scrub.formatTime` or else the chart's `formatTime`.
+   * with `scrub.formatTime` or else the chart's `formatTime`. Shows only the
+   * start where both don't fit in the plot.
    *
    * Runs on the UI thread and must be worklet-safe.
    */

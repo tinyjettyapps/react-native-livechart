@@ -246,12 +246,17 @@ export function computePerSeriesTooltipLayout(
       config.bucketSeconds ?? estimateSeriesBucketSeconds(series);
     const from = activeTime;
     const to = Math.max(from, Math.min(from + bucketSeconds, maxTime));
-    const timeText = config.formatTimeRange
+    let timeText = config.formatTimeRange
       ? config.formatTimeRange(from, to)
       : bucketSeconds > 0
         ? `${formatTime(from)} – ${formatTime(to)}`
         : formatTime(from);
-    const textW = measureFontTextWidth(font, timeText);
+    let textW = measureFontTextWidth(font, timeText);
+    // Two full dates can be wider than the plot, which would cut the text off.
+    if (!config.formatTimeRange && textW + config.timePillPaddingX * 2 > maxPillW) {
+      timeText = formatTime(from);
+      textW = measureFontTextWidth(font, timeText);
+    }
     const rowWidths = rows.map(({ text }) => measureFontTextWidth(font, text));
     const timeW = Math.min(
       Math.max(textW, ...rowWidths) + config.timePillPaddingX * 2,

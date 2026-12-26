@@ -242,8 +242,8 @@ function fullDate(time: number) {
   [`renderTooltip`](#custom-tooltip-rendertooltip), the free crosshair's time pill, the
   `scrubAction` time badge, and the time pill of a multi-series tooltip.
 - `freeCrosshair.formatTime` and `seriesTooltip.formatTimeRange` win where you set them. A
-  multi-series tooltip shows a from–to range, so give it a `formatTimeRange` if two full dates
-  are too long for your chart.
+  multi-series tooltip shows a from–to range, or only its start where two full dates don't fit;
+  give it a `formatTimeRange` to say it shorter.
 - It gets unix seconds, also on a chart with `closedHours`. It runs on the UI thread, so it
   must be a worklet: use `Date` getters, not `toLocaleString` or `Intl`.
 

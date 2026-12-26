@@ -144,6 +144,8 @@ describe("scrub.formatTime", () => {
   it.each<[string, LiveChartSeriesProps["scrub"]]>([
     ["full 2020 – full 2030", { seriesTooltip: true, formatTime: full }],
     ["axis 2020 – axis 2030", { seriesTooltip: true }],
+    // Both ends are wider than the 400 px plot.
+    ["Friday 17 December 2026 at 2020", { seriesTooltip: true, formatTime: formatter("Friday 17 December 2026 at") }],
     ["2020 to 2030", { seriesTooltip: { formatTimeRange: (a, b) => `${Math.round(a)} to ${Math.round(b)}` }, formatTime: full }],
   ])("shows %s in the multi-series tooltip", async (text, scrubConfig) => {
     const all: SeriesConfig[] = [{ id: "a", color: "#fff", value: 2030, data: points }];
