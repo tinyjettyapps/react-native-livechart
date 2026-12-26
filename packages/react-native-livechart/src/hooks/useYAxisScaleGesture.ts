@@ -19,6 +19,13 @@ import type { ChartPadding } from "../draw/line";
 import type { ChartScale } from "../types";
 import { scaleRange } from "../math/priceScale";
 
+/**
+ * How far (px) a finger on the price axis moves before the axis takes the touch.
+ * Below a parent ScrollView's own threshold, yet enough for a second finger to land
+ * and make it a pinch.
+ */
+const CLAIM_DISTANCE = 4;
+
 /** Preserve private scale state across gesture/axis toggles on a mounted chart. */
 export function useYAxisScaleValue(external?: SharedValue<number>) {
   const internal = useSharedValue(1);
@@ -125,7 +132,7 @@ type Options = {
   rangeGestureOwned?: SharedValue<boolean>;
 };
 
-/** Owns gutter touches at touch-down; fails immediately everywhere else. */
+/** Owns gutter drags; fails immediately everywhere else. */
 export function useYAxisScaleGesture({
   engine,
   padding,
@@ -145,7 +152,9 @@ export function useYAxisScaleGesture({
   // Gesture-owned bounds at touch-down; null scales `scale` instead.
   const startRange = useSharedValue<Pick<ChartScale, "min" | "max"> | null>(null);
   const startY = useSharedValue(0);
+  const startX = useSharedValue(0);
   const armed = useSharedValue(false);
+  const claimed = useSharedValue(false);
   const { canvasWidth, canvasHeight, isLog, wake } = engine;
   const { left, right, top, bottom } = padding;
   const side = axis?.side ?? "right";
@@ -187,19 +196,20 @@ export function useYAxisScaleGesture({
         }
         // A Manual recognizer owns the entire down→up lifecycle. A Pan with
         // manualActivation can overwrite activation while beginning its native
-        // recognition, so it cannot reliably claim a gutter touch on down.
-        // Claim before a parent ScrollView or chart scrub can activate.
-        // Exclusive below gives this pair priority over the entire plot graph.
+        // recognition, so it cannot reliably claim a gutter touch.
+        // Exclusive below keeps the entire plot graph waiting while this pair is
+        // undecided, and hands it the touch when a second finger lands.
         // Native touch moves can arrive before the ACTIVE/onStart event. Seed
         // the drag here so the first move cannot reuse a previous drag's scale.
         cancelAnimation(scale);
         startScale.set(scale.get());
         startRange.set(range && rangeGestureOwned?.get() ? range.get() : null);
+        startX.set(touch.x);
         startY.set(touch.y);
         armed.set(true);
+        claimed.set(false);
         active?.set(true);
         manager.begin();
-        manager.activate();
       })
       .onStart(() => {
         "worklet";
@@ -207,10 +217,17 @@ export function useYAxisScaleGesture({
         active?.set(true);
         onStart?.();
       })
-      .onTouchesMove((event) => {
+      .onTouchesMove((event, manager) => {
         "worklet";
         const touch = event.allTouches[0];
         if (!armed.get() || !touch) return;
+        if (!claimed.get()) {
+          const dx = touch.x - startX.get();
+          const dy = touch.y - startY.get();
+          if (Math.hypot(dx, dy) < CLAIM_DISTANCE) return;
+          claimed.set(true);
+          manager.activate();
+        }
         const fromScale = startScale.get();
         const nextScale = draggedYAxisScale(
           fromScale,
@@ -239,6 +256,8 @@ export function useYAxisScaleGesture({
         "worklet";
         if (armed.get()) {
           armed.set(false);
+          // A tap here belongs to the axis too, not to the plot behind it.
+          if (!claimed.get()) manager.activate();
           manager.end();
         }
       })
@@ -303,8 +322,10 @@ export function useYAxisScaleGesture({
     rangeGestureOwned,
     startRange,
     startScale,
+    startX,
     startY,
     armed,
+    claimed,
     wake,
     onStart,
     active,

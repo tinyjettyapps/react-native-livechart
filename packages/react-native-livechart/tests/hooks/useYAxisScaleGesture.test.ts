@@ -258,11 +258,14 @@ type Handlers = {
     event: { allTouches: { x: number; y: number }[]; numberOfTouches: number },
     manager: { fail: () => void; activate: () => void },
   ) => void;
-  onTouchesUp: (event: object, manager: { end: () => void }) => void;
+  onTouchesUp: (event: object, manager: { activate: () => void; end: () => void }) => void;
   onTouchesCancelled: (event: object, manager: { fail: () => void }) => void;
   onStart: () => void;
   onFinalize: () => void;
-  onTouchesMove: (event: { allTouches: { x: number; y: number }[] }) => void;
+  onTouchesMove: (
+    event: { allTouches: { x: number; y: number }[] },
+    manager: { activate: () => void },
+  ) => void;
   onEnd: (event: object, success: boolean) => void;
 };
 const manager = () => ({
@@ -281,25 +284,25 @@ describe("axis gesture ownership", () => {
     const h = pan.handlers as unknown as Handlers;
     const state = { ...manager(), end: jest.fn() };
     h.onTouchesDown(down(370), state);
-    h.onTouchesMove(down(370, 180));
+    h.onTouchesMove(down(370, 180), state);
     expect(scale.get()).toBeCloseTo(2 * Math.exp(0.5));
     h.onStart();
-    h.onTouchesMove(down(370, 260));
+    h.onTouchesMove(down(370, 260), manager());
     expect(scale.get()).toBeCloseTo(2 * Math.E);
     h.onTouchesUp({}, state);
-    h.onTouchesMove(down(370, 300));
+    h.onTouchesMove(down(370, 300), manager());
     expect(scale.get()).toBeCloseTo(2 * Math.E);
     h.onFinalize();
 
     // A reset or external control between drags must become the new baseline.
     scale.set(1);
     h.onTouchesDown(down(370), state);
-    h.onTouchesMove(down(370, 180));
+    h.onTouchesMove(down(370, 180), manager());
     h.onStart();
-    h.onTouchesMove(down(370, 260));
+    h.onTouchesMove(down(370, 260), manager());
     expect(scale.get()).toBeCloseTo(Math.E);
     h.onTouchesCancelled({}, state);
-    h.onTouchesMove(down(370, 300));
+    h.onTouchesMove(down(370, 300), manager());
     expect(scale.get()).toBeCloseTo(Math.E);
   });
 
@@ -312,9 +315,11 @@ describe("axis gesture ownership", () => {
     h.onTouchesDown(down(200), state);
     h.onTouchesUp({}, state);
     expect(state.end).not.toHaveBeenCalled();
-    h.onTouchesMove(down(370, 260));
+    h.onTouchesMove(down(370, 260), manager());
     expect(scale.get()).toBe(2);
     h.onTouchesDown(down(370), state);
+    h.onTouchesMove(down(370, 104), state);
+    const dragged = scale.get();
     expect(state.begin.mock.invocationCallOrder[0]).toBeLessThan(
       state.activate.mock.invocationCallOrder[0],
     );
@@ -322,8 +327,8 @@ describe("axis gesture ownership", () => {
     h.onTouchesUp({}, state);
     expect(state.end).toHaveBeenCalledTimes(1);
     h.onFinalize();
-    h.onTouchesMove(down(370, 260));
-    expect(scale.get()).toBe(2);
+    h.onTouchesMove(down(370, 260), manager());
+    expect(scale.get()).toBe(dragged);
     h.onTouchesDown(down(370), state);
     h.onTouchesCancelled({}, state);
     h.onFinalize();
@@ -356,11 +361,38 @@ describe("axis gesture ownership", () => {
     }
     const state = manager();
     (pan.handlers as unknown as Handlers).onTouchesDown(down(370), state);
+    (pan.handlers as unknown as Handlers).onTouchesMove(down(370, 104), state);
+    (pan.handlers as unknown as Handlers).onTouchesMove(down(370, 108), state);
     expect(state.activate).toHaveBeenCalledTimes(1);
     engine.canvasWidth.set(500);
     const resized = manager();
     (pan.handlers as unknown as Handlers).onTouchesDown(down(370), resized);
     expect(resized.fail).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a touch open for a pinch until the finger moves", async () => {
+    const { pan, scale } = await setup();
+    const h = pan.handlers as unknown as Handlers;
+    const state = { ...manager(), end: jest.fn() };
+    h.onTouchesDown(down(370), state);
+    h.onTouchesMove(down(372, 103), state);
+    expect(state.activate).not.toHaveBeenCalled();
+    h.onTouchesDown(down(370, 103, 2), state);
+    expect(state.fail).toHaveBeenCalledTimes(1);
+    h.onTouchesMove(down(370, 160), state);
+    expect(state.activate).not.toHaveBeenCalled();
+    expect(scale.get()).toBe(2);
+  });
+
+  it("still keeps a tap on the axis away from the plot", async () => {
+    const { pan } = await setup();
+    const h = pan.handlers as unknown as Handlers;
+    const state = { ...manager(), end: jest.fn() };
+    h.onTouchesDown(down(370), state);
+    h.onTouchesUp({}, state);
+    expect(state.activate.mock.invocationCallOrder[0]).toBeLessThan(
+      state.end.mock.invocationCallOrder[0],
+    );
   });
 
   it("yields both recognizers to interactive overlay hits", async () => {
@@ -379,7 +411,7 @@ describe("axis gesture ownership", () => {
     h.onStart();
     expect(active.get()).toBe(true);
     expect(cancelAnimation).toHaveBeenCalledWith(scale);
-    h.onTouchesMove(down(370, 260));
+    h.onTouchesMove(down(370, 260), manager());
     expect(scale.get()).toBeCloseTo(2 * Math.E);
     (reset.handlers as unknown as Handlers).onEnd({}, false);
     expect(scale.get()).toBeCloseTo(2 * Math.E);
@@ -387,7 +419,7 @@ describe("axis gesture ownership", () => {
     expect(scale.get()).toBe(1);
     h.onTouchesDown(down(370), manager());
     h.onStart();
-    h.onTouchesMove(down(370, -60));
+    h.onTouchesMove(down(370, -60), manager());
     expect(scale.get()).toBeCloseTo(1 / Math.E);
     expect(engine.wake).toHaveBeenCalledTimes(3);
     expect(onStart).toHaveBeenCalledTimes(3);
@@ -487,7 +519,7 @@ describe("gesture-owned price range", () => {
     const state = { ...manager(), end: jest.fn() };
     pan.onTouchesDown(down(370), state);
     pan.onStart();
-    pan.onTouchesMove(down(370, 260));
+    pan.onTouchesMove(down(370, 260), manager());
     expect(scale.get()).toBeCloseTo(2 * Math.E);
     const next = range.get()!;
     expect(next.min).toBeCloseTo(50 - 50 * Math.E);
@@ -498,7 +530,7 @@ describe("gesture-owned price range", () => {
     pan.onTouchesUp({}, state);
     pan.onFinalize();
     pan.onTouchesDown(down(370), state);
-    pan.onTouchesMove(down(370, 1000));
+    pan.onTouchesMove(down(370, 1000), manager());
     expect(scale.get()).toBe(10);
     const clamped = range.get()!;
     expect(clamped.max - clamped.min).toBeCloseTo(
@@ -510,7 +542,7 @@ describe("gesture-owned price range", () => {
     const { pan, scale, range } = await setupWithRange(false);
     const state = { ...manager(), end: jest.fn() };
     pan.onTouchesDown(down(370), state);
-    pan.onTouchesMove(down(370, 260));
+    pan.onTouchesMove(down(370, 260), manager());
     expect(scale.get()).toBeCloseTo(2 * Math.E);
     expect(range.get()).toEqual({ min: 0, max: 100 });
   });
