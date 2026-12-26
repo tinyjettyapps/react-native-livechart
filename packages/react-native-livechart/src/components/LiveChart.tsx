@@ -130,6 +130,7 @@ import { useLiveDot } from "../hooks/useLiveDot";
 import { useLineGapPaths } from "../hooks/useLineGapPaths";
 import { useLoadingLook } from "../hooks/useLoadingLook";
 import { useMarkers } from "../hooks/useMarkers";
+import { useDrawings } from "../hooks/useDrawings";
 import { useReferenceDrag } from "../hooks/useReferenceDrag";
 import { useReferenceLinePress } from "../hooks/useReferenceLinePress";
 import { useModeBlend } from "../hooks/useModeBlend";
@@ -219,6 +220,7 @@ import { CrosshairOverlay } from "./CrosshairOverlay";
 import { FreeCrosshairOverlay } from "./FreeCrosshairOverlay";
 import { DegenParticlesOverlay } from "./DegenParticlesOverlay";
 import { DotOverlay } from "./DotOverlay";
+import { DrawingLayer } from "./Drawing";
 import { ChartPrices, IndicatorLayer, type IndicatorRanges } from "./Indicator";
 import { IndicatorLegends, IndicatorTooltipRows } from "./IndicatorPanel";
 import { useIndicatorPanelLayout, useIndicatorPanels } from "../hooks/useIndicatorPanels";
@@ -1011,6 +1013,7 @@ function composeLiveChartRootGesture({
   markerTapGesture,
   refLineTapGesture,
   refDragGesture,
+  drawingGesture,
   panScrollGesture,
   pinchZoomGesture,
   markersActive,
@@ -1027,6 +1030,7 @@ function composeLiveChartRootGesture({
   markerTapGesture: ReturnType<typeof useMarkers>["tapGesture"];
   refLineTapGesture: ReturnType<typeof useReferenceLinePress>["tapGesture"];
   refDragGesture: ReturnType<typeof useReferenceDrag>["gesture"];
+  drawingGesture: ReturnType<typeof useDrawings>["gesture"];
   panScrollGesture: ReturnType<typeof usePanScroll>;
   pinchZoomGesture: ReturnType<typeof usePinchZoom>;
   markersActive: boolean;
@@ -1065,6 +1069,9 @@ function composeLiveChartRootGesture({
   }
   if (refDragEnabled) {
     rootGesture = Gesture.Exclusive(refDragGesture, rootGesture);
+  }
+  if (drawingGesture) {
+    rootGesture = Gesture.Exclusive(drawingGesture, rootGesture);
   }
   return zoomEnabled
     ? Gesture.Simultaneous(rootGesture, pinchZoomGesture)
@@ -1187,6 +1194,7 @@ function resolveCrosshairControllerSettings({
   markersActive,
   refPressActive,
   refDragEnabled,
+  drawingsActive,
   deferTapHit,
   timeScrollEnabled,
   scrollGestureMode,
@@ -1198,6 +1206,7 @@ function resolveCrosshairControllerSettings({
   markersActive: boolean;
   refPressActive: boolean;
   refDragEnabled: boolean;
+  drawingsActive: boolean;
   deferTapHit: (x: number, y: number) => boolean;
   timeScrollEnabled: boolean;
   scrollGestureMode: "holdToScrub" | "axisDrag";
@@ -1207,7 +1216,7 @@ function resolveCrosshairControllerSettings({
   return {
     enabled: scrubCfg !== null || scrubActionCfg !== null,
     deferTapHit:
-      markersActive || refPressActive || refDragEnabled
+      markersActive || refPressActive || refDragEnabled || drawingsActive
         ? deferTapHit
         : undefined,
     tooltipPlacement: scrubCfg?.tooltipPlacement ?? "side",
@@ -2032,6 +2041,15 @@ function useLiveChartController({
     activeTagStack,
   );
 
+  // Trend lines and Fibonacci levels among the children. Works on static charts too:
+  // a drag draws by itself, without the frame loop.
+  const {
+    gesture: drawingGesture,
+    hitTest: drawingHitTest,
+    grab: drawingGrab,
+    layer: drawingLayer,
+  } = useDrawings(engine, effectivePadding, closedHours);
+
   const { refGroupResult, groupHidden } = useReferenceLineGrouping({
     radius: refGroupingRadius,
     engine,
@@ -2247,14 +2265,14 @@ function useLiveChartController({
     );
 
   // Combined "defer" hit-test: the scrub-action place-tap and the live scrub both
-  // yield to a marker, a pressable badge, or a draggable line under the finger — so
+  // yield to a marker, a pressable badge, a draggable line or a drawing under the finger — so
   // a press there is routed to that overlay / drag instead of dropping a reticle or
   // crosshair. (Each hit-test returns false when its feature is off.)
   /* istanbul ignore next -- worklet runs on the UI thread, not in Jest */
   const deferTapHit = useCallback((x: number, y: number): boolean => {
     "worklet";
-    return markerHitTest(x, y) || refLineHitTest(x, y) || refDragHitTest(x, y);
-  }, [markerHitTest, refLineHitTest, refDragHitTest]);
+    return markerHitTest(x, y) || refLineHitTest(x, y) || refDragHitTest(x, y) || drawingHitTest(x, y);
+  }, [markerHitTest, refLineHitTest, refDragHitTest, drawingHitTest]);
 
   // Cross-gesture arbitration for the one-finger touch. `Gesture.Race` below is
   // NOT arbitration — RNGH's Race adds no relation between its children, so both
@@ -2271,6 +2289,7 @@ function useLiveChartController({
     markersActive,
     refPressActive,
     refDragEnabled,
+    drawingsActive: drawingGesture !== null,
     deferTapHit,
     timeScrollEnabled,
     scrollGestureMode,
@@ -2316,6 +2335,7 @@ function useLiveChartController({
     shouldOmitTipBeyondData,
     crosshairSettings.latch,
     crosshairSettings.relativeTracking,
+    drawingGrab,
   );
 
   // The locked badge may overlap both the Y-axis gutter and the time ruler.
@@ -2455,6 +2475,7 @@ function useLiveChartController({
     markerTapGesture,
     refLineTapGesture,
     refDragGesture,
+    drawingGesture,
     panScrollGesture,
     pinchZoomGesture,
     markersActive,
@@ -2468,6 +2489,7 @@ function useLiveChartController({
   }), [
     crosshairGesture,
     crosshairTapGesture,
+    drawingGesture,
     markerTapGesture,
     markersActive,
     panScrollGesture,
@@ -2575,6 +2597,7 @@ function useLiveChartController({
     formatRealTime,
     closedHours,
     children,
+    drawingLayer,
     indicatorRanges,
     indicatorReadouts,
     panelAreas,
@@ -3481,6 +3504,8 @@ function ChartMainPlotLayer({
     liveEngine,
     candleWidth,
     closedHours,
+    drawingLayer,
+    formatValue,
     indicatorRanges,
     indicatorReadouts,
     panelAreas,
@@ -3532,7 +3557,14 @@ function ChartMainPlotLayer({
                 candleWidth={isCandle ? candleWidth : null}
                 closedHours={closedHours}
               >
-                {children}
+                <DrawingLayer
+                  layer={drawingLayer}
+                  palette={palette}
+                  font={skiaFont}
+                  formatValue={formatValue}
+                >
+                  {children}
+                </DrawingLayer>
               </ChartPrices>
             </IndicatorLayer>
           </Group>

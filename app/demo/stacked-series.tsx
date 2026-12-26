@@ -4,8 +4,10 @@ import {
   LiveChartSeries,
   MovingAverage,
   Rsi,
+  TrendLine,
   Volume,
   type CandlePoint,
+  type Drawing,
   type LiveChartPoint,
   type SeriesConfig,
 } from "react-native-livechart";
@@ -126,6 +128,17 @@ export default function StackedSeriesScreen() {
   const [isTrendOn, setTrendOn] = useState(false);
   const [isVolumeOn, setVolumeOn] = useState(false);
   const [isRsiOn, setRsiOn] = useState(false);
+  const [isLineOn, setLineOn] = useState(false);
+  const [line, setLine] = useState<Drawing>();
+  const showLine = (isOn: boolean) => {
+    setLineOn(isOn);
+    setLine(undefined);
+  };
+  // The averages are on a price axis and the rest on percentages, so a line can't move along.
+  const changeView = (next: ViewName) => {
+    setView(next);
+    showLine(false);
+  };
   const shown = SHOWN[view];
   const panels = (isVolumeOn ? 1 : 0) + (isRsiOn ? shown.length : 0);
   const [initial] = useState(history);
@@ -171,17 +184,23 @@ export default function StackedSeriesScreen() {
             ))}
             {isVolumeOn && <Volume seriesId="BTC" height={PANEL_HEIGHT} />}
             {isRsiOn && shown.map((id) => <Rsi key={id} seriesId={id} color={COLORS[id]} height={PANEL_HEIGHT} />)}
+            {isLineOn && <TrendLine from={line?.from} to={line?.to} onChange={setLine} color="#f43f5e" />}
           </LiveChartSeries>
         </View>
       }
     >
-      <ChipRow label="Over BTC candles" options={VIEWS} value={view} onChange={setView} />
+      <ChipRow label="Over BTC candles" options={VIEWS} value={view} onChange={changeView} />
       <ControlRow label="Indicators">
         <ToggleChip label="EMA 20" value={isTrendOn} onChange={setTrendOn} />
         <ToggleChip label="BTC volume" value={isVolumeOn} onChange={setVolumeOn} />
         <ToggleChip label="RSI" value={isRsiOn} onChange={setRsiOn} />
       </ControlRow>
-      <Text style={styles.hint}>{HINTS[view]}</Text>
+      <ControlRow label="Drawing">
+        <ToggleChip label="Trend line" value={isLineOn} onChange={showLine} />
+      </ControlRow>
+      <Text style={styles.hint}>
+        {isLineOn && !line ? "Drag on the chart to draw a trend line." : HINTS[view]}
+      </Text>
     </DemoScreen>
   );
 }

@@ -66,6 +66,7 @@ import { useChartSkiaFont } from "../hooks/useChartSkiaFont";
 import { useCrosshairSeries } from "../hooks/useCrosshairSeries";
 import { resolveScrubMarkerOptions } from "../hooks/useScrubMarkers";
 import { useCrosshairVisibleOpacity } from "../hooks/useCrosshairVisibleOpacity";
+import { useDrawings } from "../hooks/useDrawings";
 import { useIndicatorPanelLayout, useIndicatorPanels } from "../hooks/useIndicatorPanels";
 import { useLoadingLook } from "../hooks/useLoadingLook";
 import { useMarkers } from "../hooks/useMarkers";
@@ -123,6 +124,7 @@ import {
 } from "./CustomReferenceLineOverlay";
 import { CrosshairLine } from "./CrosshairLine";
 import { DegenParticlesOverlay } from "./DegenParticlesOverlay";
+import { DrawingLayer } from "./Drawing";
 import { IndicatorLayer, SeriesPrices, type IndicatorRanges } from "./Indicator";
 import { IndicatorLegends, IndicatorTooltipRows } from "./IndicatorPanel";
 import { LeftEdgeFade } from "./LeftEdgeFade";
@@ -394,6 +396,7 @@ function resolveSeriesSnapshotLayout(
 function composeSeriesRootGesture(
   crosshairGesture: ReturnType<typeof useCrosshairSeries>["gesture"],
   markerTapGesture: ReturnType<typeof useMarkers>["tapGesture"],
+  drawingGesture: ReturnType<typeof useDrawings>["gesture"],
   panScrollGesture: ReturnType<typeof usePanScroll>,
   pinchZoomGesture: ReturnType<typeof usePinchZoom>,
   markersActive: boolean,
@@ -410,6 +413,7 @@ function composeSeriesRootGesture(
         ? Gesture.Exclusive(panScrollGesture, gesture)
         : Gesture.Race(panScrollGesture, gesture);
   }
+  if (drawingGesture) gesture = Gesture.Exclusive(drawingGesture, gesture);
   return zoomEnabled
     ? Gesture.Simultaneous(gesture, pinchZoomGesture)
     : gesture;
@@ -711,6 +715,14 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     () => engine.tipTime?.get() ?? engine.currentTime.get(),
   );
 
+  // Every value on this axis is in its units, a drawing's too.
+  const {
+    gesture: drawingGesture,
+    hitTest: drawingHitTest,
+    grab: drawingGrab,
+    layer: drawingLayer,
+  } = useDrawings(engine, effectivePadding, null);
+
   const crosshair = useCrosshairSeries(
     engine,
     effectivePadding,
@@ -737,6 +749,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
       ? Math.max(effectivePadding.bottom - belowPlot, AXIS_GRAB_MIN_PX)
       : 0,
     children ? indicatorReadouts : undefined,
+    drawingGrab,
   );
 
   // Capture only the shared value in the worklets below. Referencing
@@ -807,6 +820,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
   const plotGesture = composeSeriesRootGesture(
     crosshair.gesture,
     markerTapGesture,
+    drawingGesture,
     panScrollGesture,
     pinchZoomGesture,
     markersActive,
@@ -819,6 +833,10 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     "worklet";
     crosshairScrubActive.set(false);
   }, [crosshairScrubActive]);
+  const deferAxisHit = useCallback((x: number, y: number): boolean => {
+    "worklet";
+    return markerHitTest(x, y) || drawingHitTest(x, y);
+  }, [markerHitTest, drawingHitTest]);
   const rootGesture = useYAxisScaleGesture({
     engine,
     padding: effectivePadding,
@@ -827,7 +845,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     font: skiaFont,
     scale: effectiveYRangeScale,
     gesture: plotGesture,
-    deferHit: markerHitTest,
+    deferHit: deferAxisHit,
     onStart: clearCrosshair,
     active: axisScaleActive,
   });
@@ -900,6 +918,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     indicatorReadouts,
     seriesOnAxis: series,
     presentationTime,
+    drawingLayer,
     panelAreas,
     setPanel,
     // engine + reveal
@@ -1229,7 +1248,16 @@ function SeriesIndicatorLayer({ model }: { model: LiveChartSeriesModel }) {
           axisSide={yAxisCfg ? (yAxisCfg.side ?? "right") : null}
         >
           {/* One set of prices for all indicators of the first series. */}
-          <SeriesPrices seriesId={undefined}>{model.children}</SeriesPrices>
+          <SeriesPrices seriesId={undefined}>
+            <DrawingLayer
+              layer={model.drawingLayer}
+              palette={model.palette}
+              font={model.skiaFont}
+              formatValue={model.formatValue}
+            >
+              {model.children}
+            </DrawingLayer>
+          </SeriesPrices>
         </IndicatorLayer>
       </Group>
     </Group>

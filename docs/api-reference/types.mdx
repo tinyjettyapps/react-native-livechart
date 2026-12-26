@@ -270,6 +270,33 @@ interface ScrubIndicator {
 }
 ```
 
+## Drawings
+
+```ts
+// Both ends of a drawing, as `onChange` reports them.
+interface Drawing {
+  from: LiveChartPoint; // { time, value }; may be off screen or in the future
+  to: LiveChartPoint;
+}
+
+interface TrendLineProps {
+  from?: LiveChartPoint;
+  to?: LiveChartPoint;
+  onChange?: (drawing: Drawing) => void; // makes it editable; without from/to, the next drag draws it
+  extend?: "none" | "right" | "both";    // default "none"
+  color?: string;                        // default the chart's line color
+  strokeWidth?: number;                  // default 1.5; 1 for FibonacciLevels
+  opacity?: number;                      // default 1
+  intervals?: [number, number];          // dash pattern; solid when omitted
+}
+
+interface FibonacciLevelsProps extends TrendLineProps {
+  levels?: number[]; // 0 at `to`, 1 at `from`; default [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]
+}
+```
+
+See [Drawings](/guides/drawings).
+
 ## Momentum
 
 ```ts

@@ -250,8 +250,10 @@ not expand the automatic Y range. See [Hiding off-screen pills](/guides/referenc
 <ParamField body="children" type="ReactNode">
   Indicators drawn over the price (`MovingAverage`, `BollingerBands`, `Vwap`,
   `Indicator`) or in a panel of their own (`Volume`, `Rsi`, `Macd`,
-  `IndicatorPanel`). Each reads the first series, or the one its `seriesId` names. A
-  hidden series' indicators draw nothing, and their panels stay.
+  `Stochastic`, `Atr`, `IndicatorPanel`). Each reads the first series, or the one its `seriesId` names. A
+  hidden series' indicators draw nothing, and their panels stay. `TrendLine` and
+  `FibonacciLevels` work too, in the units of the price axis. See
+  [Drawings](/guides/drawings).
   Children are drawn on the Skia canvas, so React Native views don't work here. See
   [Indicators](/guides/indicators#in-livechartseries).
 </ParamField>

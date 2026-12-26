@@ -247,6 +247,8 @@ export function useCrosshair(
    * finger (`scrub.tracking: "relative"`). Plain scrub only.
    */
   relativeTracking = false,
+  /** Set while a finger holds a drawing. That touch must not scrub or move the order ticket. */
+  drawingGrab?: Pick<SharedValue<object | null>, "get">,
 ): CrosshairState & {
   latchedTime: SharedValue<number>;
   lockTime: SharedValue<number>;
@@ -999,7 +1001,7 @@ export function useCrosshair(
       .onStart(
         /* istanbul ignore next */ (e) => {
           "worklet";
-          if (axisScaleActive?.get()) return;
+          if (axisScaleActive?.get() || drawingGrab?.get()) return;
           if (
             !shouldStartDelayedPan(
               longPressMs,
@@ -1073,7 +1075,7 @@ export function useCrosshair(
       .onUpdate(
         /* istanbul ignore next */ (e) => {
           "worklet";
-          if (axisScaleActive?.get()) return;
+          if (axisScaleActive?.get() || drawingGrab?.get()) return;
           if (!enabled) return;
           if (hasScrubAction && lockActive.get()) {
             lockX.set(
@@ -1318,6 +1320,7 @@ export function useCrosshair(
     downAtMs,
     downX,
     downY,
+    drawingGrab,
     enabled,
     fingerDown,
     gestureStarted,

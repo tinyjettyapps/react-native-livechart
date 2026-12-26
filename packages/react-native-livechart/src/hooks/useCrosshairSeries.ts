@@ -82,6 +82,8 @@ export function useCrosshairSeries(
   scrubBottomExclude = 0,
   /** Values of the chart's indicators. Omitted when it has none. */
   readouts?: SharedValue<IndicatorReadouts>,
+  /** Set while a finger holds a drawing. That touch must not scrub. */
+  drawingGrab?: Pick<SharedValue<object | null>, "get">,
 ): CrosshairState {
   const pointerX = useSharedValue(-1);
   const scrubActive = useSharedValue(false);
@@ -345,7 +347,7 @@ export function useCrosshairSeries(
     .onStart(
       /* istanbul ignore next */ (e) => {
         "worklet";
-        if (axisScaleActive?.get()) return;
+        if (axisScaleActive?.get() || drawingGrab?.get()) return;
         if (
           !shouldStartDelayedPan(
             panGestureDelay,
@@ -373,7 +375,7 @@ export function useCrosshairSeries(
     .onUpdate(
       /* istanbul ignore next */ (e) => {
         "worklet";
-        if (axisScaleActive?.get()) return;
+        if (axisScaleActive?.get() || drawingGrab?.get()) return;
         if (!enabled) return;
         updatePlainScrub(
           e.x,

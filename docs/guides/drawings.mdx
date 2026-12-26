@@ -1,0 +1,110 @@
+---
+title: Drawings
+icon: "pencil"
+description: "Trend lines and Fibonacci levels anchored in time and price, fixed or drawn by the user."
+---
+
+<Note>
+  **Live example:**
+  [`app/demo/drawings.tsx`](https://github.com/brandtnewlabs/react-native-livechart/blob/main/app/demo/drawings.tsx)
+  in the example app under **Annotations & overlays → Drawings**.
+</Note>
+
+Put a drawing inside `LiveChart` or `LiveChartSeries`, like an [indicator](/guides/indicators). Both kinds
+go between two points in time and price:
+
+```tsx
+import { FibonacciLevels, LiveChart, TrendLine } from "react-native-livechart";
+
+<LiveChart data={data} value={value}>
+  <TrendLine
+    from={{ time: 1700000000, value: 97200 }}
+    to={{ time: 1700003600, value: 98100 }}
+    extend="right"
+    color="#f59e0b"
+  />
+</LiveChart>;
+```
+
+The ends stay at their time and price while the chart scrolls, zooms and rescales.
+They can be off screen, or in the future to the right of the live edge. A drawing is
+cut off at the edges of the price plot, and the price range doesn't make room for it.
+
+## Let the user draw
+
+Add `onChange`, and keep what it gives you in state:
+
+```tsx
+const [trend, setTrend] = useState<Drawing>();
+
+<LiveChart data={data} value={value} timeScroll zoom>
+  <TrendLine from={trend?.from} to={trend?.to} onChange={setTrend} />
+</LiveChart>;
+```
+
+- **Without `from` and `to`** the drawing waits. The next one-finger drag on the
+  plot draws it, from where the finger comes down to where it lifts. That drag doesn't
+  scroll or scrub. A tap, or a drag too short to be a line, does nothing and it keeps
+  waiting. When several wait, the first one gets the drag.
+- **With both** it has a round handle at each end. Dragging a handle moves that end,
+  dragging the line moves the whole drawing. Every other touch scrolls, zooms and
+  scrubs as before.
+
+The drawing follows the finger without rendering your component. `onChange` is called
+once, when the finger lifts, with both ends: `{ from, to }`. If you don't store them,
+the drawing goes back to where it was. That is how to reject a change, and you can
+also store something else, such as prices rounded to a tick.
+
+To start a new drawing, mount one without ends. To stop waiting, or to delete a drawing,
+don't render it. Leave `onChange` out to lock it.
+
+Drags work on `static` and sleeping charts too. A chart whose drawings are all fixed has
+no drawing gesture at all.
+
+## Fibonacci levels
+
+`FibonacciLevels` marks how much of the move from `from` to `to` is taken back:
+
+```tsx
+<FibonacciLevels from={low} to={high} levels={[0, 0.382, 0.5, 0.618, 1]} extend="right" />
+```
+
+Level `0` is at `to` and `1` at `from`, so draw it in the direction of the move. Each
+level is a horizontal line labelled `61.8% (97543.80)`, with the price formatted by the
+chart's `formatValue`. The default levels are `0`, `0.236`, `0.382`, `0.5`, `0.618`,
+`0.786` and `1`. Levels above `1` or below `0` work too. A dashed line joins the two
+ends. Users can drag it, or any of the levels, to move the whole drawing.
+
+Levels split the move by price, on a logarithmic axis as well.
+
+## Options
+
+| Prop          | Default                                        |                                                                                       |
+| ------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `from`, `to`  | —                                              | `{ time, value }`, with the time in unix seconds                                      |
+| `onChange`    | —                                              | Makes the drawing editable                                                            |
+| `extend`      | `"none"`                                       | `"right"` continues the lines to the plot's right edge, `"both"` to both edges        |
+| `levels`      | `[0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]`      | `FibonacciLevels` only                                                                |
+| `color`       | the chart's line color                         |                                                                                       |
+| `strokeWidth` | `1.5` for `TrendLine`, `1` for `FibonacciLevels` | In px                                                                               |
+| `opacity`     | `1`                                            | Of the whole drawing                                                                  |
+| `intervals`   | solid                                          | Dash pattern, `[dash, gap]`                                                           |
+
+## Price scales and closed hours
+
+`value` is in the units of the price axis, the same as a
+[reference line](/guides/reference-lines-and-bands). On `LiveChart` that is always the
+price, even when [`priceScale`](/guides/price-scale) labels the axis in percent. On
+`LiveChartSeries` a percentage or indexed scale has no single price, so a drawing's values
+are percent or index points there. Drop drawings when you change the scale.
+
+A trend line is straight on the screen, also on a logarithmic axis.
+
+`time` is always real time. With [`closedHours`](/guides/closed-hours), an end inside
+closed hours is drawn at the next open.
+
+## Limits
+
+- Drawings are not saved for you. Keep the ends with the rest of your app's data.
+- In a scroll view, a drag that starts on a handle, an editable line or the plot of a
+  waiting drawing moves the drawing instead of the page.

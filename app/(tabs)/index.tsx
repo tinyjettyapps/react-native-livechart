@@ -143,6 +143,11 @@ const SECTIONS: DemoSection[] = [
         blurb: "Moving averages, Bollinger Bands, VWAP and your own formulas over a live price.",
       },
       {
+        href: "/demo/drawings" as Href,
+        title: "Drawings",
+        blurb: "Trend lines and Fibonacci levels: draw them with a finger, then drag an end or all of it.",
+      },
+      {
         href: "/demo/markers-and-trades",
         title: "Markers & trades",
         blurb: "markers[] glyphs, tap hover, tradeStream overlay.",

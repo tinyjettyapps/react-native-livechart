@@ -20,6 +20,10 @@ export type { LiveChartTransitionProps } from "./components/LiveChartTransition"
 export { BollingerBands, Indicator, MovingAverage, Vwap } from "./components/Indicator";
 export { Atr, IndicatorBars, IndicatorPanel, Macd, Rsi, Stochastic, Volume } from "./components/IndicatorPanel";
 
+// ── Drawings (children of either chart) ──────────────────────────────────────
+
+export { FibonacciLevels, TrendLine } from "./components/Drawing";
+
 // ── Utilities ────────────────────────────────────────────────────────────────
 
 export { formatTime, formatValue } from "./lib/format";
@@ -74,7 +78,9 @@ export type {
   DotConfig,
   DotGlowConfig,
   DotRingConfig,
+  Drawing,
   EmptyStateMetrics,
+  FibonacciLevelsProps,
   FontConfig,
   FreeCrosshairConfig,
   FontWeight,
@@ -151,6 +157,7 @@ export type {
   TooltipRenderProps,
   TradeEvent,
   TransitionConfig,
+  TrendLineProps,
   ValueLineConfig,
   ViewportConfig,
   VisibleRange,

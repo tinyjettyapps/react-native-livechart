@@ -4,6 +4,7 @@ import { makeMutable, type SharedValue } from "react-native-reanimated";
 import { LiveChart } from "../src/components/LiveChart";
 import { LiveChartSeries } from "../src/components/LiveChartSeries";
 import { Atr, Macd, Rsi, Stochastic, Volume } from "../src/components/IndicatorPanel";
+import { FibonacciLevels, TrendLine } from "../src/components/Drawing";
 import { BollingerBands, Indicator } from "../src/components/Indicator";
 import type { ChartEngineScroll, MultiEngineState, SingleEngineState } from "../src/core/useLiveChartEngine";
 import type { MultiSeriesEngineConfig } from "../src/core/useLiveChartSeriesEngine";
@@ -155,6 +156,17 @@ describe("without new prices", () => {
         <Macd />
       </LiveChart>
     )],
+    ["a line with drawings", () => {
+      const data = history(600);
+      const [from, to] = [data[80], data[150]];
+      return (
+        <LiveChart data={makeMutable(data)} value={makeMutable(data[199].value)} timeWindow={DAY} pulse={false}>
+          <TrendLine from={from} to={to} onChange={() => {}} extend="both" />
+          <FibonacciLevels from={from} to={to} />
+          <TrendLine onChange={() => {}} />
+        </LiveChart>
+      );
+    }],
   ])("rests while %s would move less than half a pixel", async (_, chart) => {
     await show(chart());
     await act(async () => { busyFrames(150); });
@@ -202,6 +214,21 @@ describe("without new prices", () => {
     // One ring of half a second in two.
     expect(busyFrames(120)).toBeLessThan(40);
   });
+});
+
+it("leaves drawings out of the price range, and lets a chart with them sleep", async () => {
+  const data = history(1);
+  const far = { from: { ...data[150], value: 500 }, to: { ...data[190], value: 900 } };
+  await show(
+    <LiveChart data={makeMutable(data)} value={makeMutable(100)} timeWindow={60} pulse={false} paused autoSleep>
+      <TrendLine {...far} onChange={() => {}} />
+      <FibonacciLevels {...far} />
+    </LiveChart>,
+  );
+  await act(async () => { busyFrames(150); });
+  expect(busyFrames(60)).toBe(0);
+  expect(animationFrames).toHaveLength(0);
+  expect(mockEngine.displayMax.get()).toBeLessThan(110);
 });
 
 it("draws a series again when its history is edited in place", async () => {

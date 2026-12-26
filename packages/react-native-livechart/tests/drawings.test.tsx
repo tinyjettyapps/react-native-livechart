@@ -1,0 +1,642 @@
+import { Skia } from "@shopify/react-native-skia";
+import { act, render } from "@testing-library/react-native";
+import React, { useState, type ReactElement, type ReactNode } from "react";
+import type { ComposedGesture, GestureType } from "react-native-gesture-handler";
+import { makeMutable, type SharedValue } from "react-native-reanimated";
+
+import { FibonacciLevels, TrendLine } from "../src/components/Drawing";
+import { MovingAverage } from "../src/components/Indicator";
+import { Rsi } from "../src/components/IndicatorPanel";
+import { LiveChart } from "../src/components/LiveChart";
+import { LiveChartSeries } from "../src/components/LiveChartSeries";
+import type { SingleEngineState } from "../src/core/useLiveChartEngine";
+import type { ChartPadding } from "../src/draw/line";
+import type { useCrosshair } from "../src/hooks/useCrosshair";
+import type { useCrosshairSeries } from "../src/hooks/useCrosshairSeries";
+import type { useDrawings } from "../src/hooks/useDrawings";
+import type { usePanScroll } from "../src/hooks/usePanScroll";
+import type { useReferenceDrag } from "../src/hooks/useReferenceDrag";
+import type {
+  Drawing, LiveChartPoint, LiveChartProps, LiveChartSeriesProps, SeriesConfig,
+} from "../src/types";
+import { installMapperRegistry, mapperCount, mapperRunsDuring, runMapperPass } from "./support/mapperRuns";
+
+let mockEngine: SingleEngineState;
+jest.mock("../src/core/useLiveChartEngine", () => {
+  const actual = jest.requireActual("../src/core/useLiveChartEngine");
+  return {
+    ...actual,
+    useLiveChartEngine: (...args: unknown[]) => (mockEngine = actual.useLiveChartEngine(...args)),
+  };
+});
+/** What each hook last returned to the chart, by its name. */
+const mockHooks: Record<string, unknown> = {};
+let mockPadding: ChartPadding;
+jest.mock("../src/hooks/useDrawings", () => {
+  const actual = jest.requireActual("../src/hooks/useDrawings");
+  return {
+    ...actual,
+    useDrawings: (engine: unknown, padding: ChartPadding, closed: unknown) => {
+      mockPadding = padding;
+      return (mockHooks.drawings = actual.useDrawings(engine, padding, closed));
+    },
+  };
+});
+jest.mock("../src/hooks/useCrosshair", () => {
+  const actual = jest.requireActual("../src/hooks/useCrosshair");
+  return { ...actual, useCrosshair: (...args: unknown[]) => (mockHooks.crosshair = actual.useCrosshair(...args)) };
+});
+jest.mock("../src/core/useLiveChartSeriesEngine", () => {
+  const actual = jest.requireActual("../src/core/useLiveChartSeriesEngine");
+  return {
+    ...actual,
+    useLiveChartSeriesEngine: (...args: unknown[]) => (mockEngine = actual.useLiveChartSeriesEngine(...args)),
+  };
+});
+jest.mock("../src/hooks/useCrosshairSeries", () => {
+  const actual = jest.requireActual("../src/hooks/useCrosshairSeries");
+  return {
+    ...actual,
+    useCrosshairSeries: (...args: unknown[]) => (mockHooks.crosshair = actual.useCrosshairSeries(...args)),
+  };
+});
+jest.mock("../src/hooks/useYAxisScaleGesture", () => {
+  const actual = jest.requireActual("../src/hooks/useYAxisScaleGesture");
+  return {
+    ...actual,
+    useYAxisScaleGesture: (input: object) => {
+      mockHooks.axis = input;
+      return actual.useYAxisScaleGesture(input);
+    },
+  };
+});
+jest.mock("../src/hooks/usePanScroll", () => {
+  const actual = jest.requireActual("../src/hooks/usePanScroll");
+  return { ...actual, usePanScroll: (...args: unknown[]) => (mockHooks.scroll = actual.usePanScroll(...args)) };
+});
+jest.mock("../src/hooks/useReferenceDrag", () => {
+  const actual = jest.requireActual("../src/hooks/useReferenceDrag");
+  return { ...actual, useReferenceDrag: (...args: unknown[]) => (mockHooks.lines = actual.useReferenceDrag(...args)) };
+});
+let mockGesture: GestureType | ComposedGesture;
+jest.mock("react-native-gesture-handler", () => ({
+  ...jest.requireActual("react-native-gesture-handler"),
+  GestureDetector: ({ gesture, children }: { gesture: GestureType; children: ReactNode }) => {
+    mockGesture = gesture;
+    return children;
+  },
+}));
+installMapperRegistry();
+
+// Paths that remember what was put in them, as text: "M10,20 L30,40".
+(Skia.PathBuilder.Make as jest.Mock).mockImplementation(() => {
+  let ops: string[] = [];
+  const add = (name: string) => (...args: unknown[]) => {
+    ops.push(name + args.map((n) => (typeof n === "number" ? Math.round(n * 100) / 100 : "?")).join(","));
+  };
+  const noop = () => {};
+  return new Proxy(
+    {
+      moveTo: add("M"), lineTo: add("L"), addCircle: add("O"),
+      detach: () => {
+        const path = { ops: ops.join(" ") };
+        ops = [];
+        return path;
+      },
+    } as Record<string, unknown>,
+    { get: (target, name) => target[name as string] ?? noop },
+  );
+});
+
+const COLOR = "#abcdef";
+const NOW = 1_700_000_000;
+const at = (time: number, value: number): LiveChartPoint => ({ time: NOW + time, value });
+const close = (drawing: Drawing) => ({
+  from: { time: expect.closeTo(drawing.from.time, 4), value: expect.closeTo(drawing.from.value, 4) },
+  to: { time: expect.closeTo(drawing.to.time, 4), value: expect.closeTo(drawing.to.value, 4) },
+});
+const LINE: Drawing = { from: at(-60, 120), to: at(-20, 180) };
+
+type Touch = { x: number; y: number };
+interface PanHandlers {
+  onTouchesDown: (event: object, manager: object) => void;
+  onTouchesMove: (event: object, manager: object) => void;
+  onStart: (event: Touch) => void;
+  onUpdate: (event: Touch) => void;
+  onFinalize: (event: object, success: boolean) => void;
+}
+const drawings = () => mockHooks.drawings as ReturnType<typeof useDrawings>;
+const handlers = () => drawings().gesture!.handlers as unknown as PanHandlers;
+
+/** The chart's 100 s window ends at NOW and its prices run from 100 to 200. */
+const data = makeMutable([at(-90, 110), at(-10, 150)]);
+const value = makeMutable(150);
+const chart = (children: ReactNode, props: Partial<LiveChartProps> = {}) => (
+  <LiveChart data={data} value={value} timeWindow={100} nowOverride={NOW} {...props}>
+    {children}
+  </LiveChart>
+);
+async function layOut(isLog = false) {
+  await act(async () => {
+    mockEngine.canvasWidth.set(400);
+    mockEngine.canvasHeight.set(300);
+    mockEngine.timestamp.set(NOW);
+    mockEngine.displayWindow.set(100);
+    mockEngine.displayMin.set(100);
+    mockEngine.displayMax.set(200);
+    runMapperPass(2);
+  });
+  expect(mockEngine.isLog ?? false).toBe(isLog);
+}
+async function show(element: ReactElement, isLog?: boolean) {
+  const view = await render(element);
+  await layOut(isLog);
+  return view;
+}
+type View = Awaited<ReturnType<typeof show>>;
+
+/** Where a point is on the canvas, worked out apart from the library. */
+function place({ time, value: price }: LiveChartPoint, isLog = false): Touch {
+  const { left, right, top, bottom } = mockPadding;
+  const down = isLog ? Math.log(200 / price) / Math.log(2) : (200 - price) / 100;
+  return { x: left + ((time - NOW + 100) / 100) * (400 - left - right), y: top + down * (300 - top - bottom) };
+}
+const beside = (point: LiveChartPoint, dx: number, dy: number) => {
+  const { x, y } = place(point);
+  return { x: x + dx, y: y + dy };
+};
+const plain = ({ x, y }: Touch) => `${Math.round(x * 100) / 100},${Math.round(y * 100) / 100}`;
+const segment = (from: Touch, to: Touch) => `M${plain(from)} L${plain(to)}`;
+const segmentOf = ({ from, to }: Drawing) => segment(place(from), place(to));
+const circles = ({ from, to }: Drawing) => `O${plain(place(from))},5 O${plain(place(to))},5`;
+/** The drawing's paths, bottom first. */
+const drawn = (view: View) =>
+  view.container
+    .queryAll(({ props }) => props.path !== undefined && props.color === COLOR)
+    .map(({ props }) => (props.path as { get: () => { ops: string } }).get().ops);
+
+const manager = () => ({ activate: jest.fn(), fail: jest.fn() });
+function press(touch: Touch, fingers = 1) {
+  const state = manager();
+  handlers().onTouchesDown({ changedTouches: [touch], allTouches: [touch], numberOfTouches: fingers }, state);
+  return state;
+}
+/** Down, past the activation distance, along `path`, still held. */
+function hold(...path: Touch[]) {
+  const [down, ...moves] = path;
+  expect(press(down).fail).not.toHaveBeenCalled();
+  const state = manager();
+  handlers().onTouchesMove({ allTouches: [moves[0]], numberOfTouches: 1 }, state);
+  if (state.activate.mock.calls.length === 0) return false;
+  handlers().onStart(down);
+  for (const touch of moves) handlers().onUpdate(touch);
+  runMapperPass(1);
+  return true;
+}
+function lift() {
+  handlers().onFinalize({}, true);
+  runMapperPass(1);
+}
+async function dragFinger(...path: Touch[]) {
+  await act(async () => {
+    hold(...path);
+    lift();
+  });
+}
+
+// `scheduleOnRN` is a microtask here.
+beforeEach(() => jest.useFakeTimers({ doNotFake: ["queueMicrotask"] }));
+afterEach(async () => {
+  await act(async () => jest.runOnlyPendingTimers());
+  jest.useRealTimers();
+});
+
+describe("a fixed drawing", () => {
+  it("follows scroll, zoom and range changes, and is cut off at the plot's edges", async () => {
+    const view = await show(chart(<TrendLine {...LINE} color={COLOR} />));
+    expect(drawn(view)).toEqual([segmentOf(LINE)]);
+    const y = [place(LINE.from).y, place(LINE.to).y];
+    await act(async () => mockEngine.timestamp.set(NOW + 10));
+    const shift = 10;
+    const moved = (point: LiveChartPoint) => ({ ...point, time: point.time - shift });
+    expect(drawn(view)).toEqual([segmentOf({ from: moved(LINE.from), to: moved(LINE.to) })]);
+    await act(async () => mockEngine.timestamp.set(NOW - 40));
+    // The live edge is at -40 s: halfway along the line.
+    const middle = { x: 400 - mockPadding.right, y: (y[0] + y[1]) / 2 };
+    expect(drawn(view)[0]).toContain(`L${plain(middle)}`);
+    await act(async () => mockEngine.timestamp.set(NOW + 1000));
+    expect(drawn(view)).toEqual([""]);
+    await act(async () => {
+      mockEngine.timestamp.set(NOW);
+      mockEngine.displayMax.set(150);
+    });
+    expect(drawn(view)[0]).toContain(`,${mockPadding.top}`);
+  });
+
+  it("starts in the future, extends to the edges and dashes", async () => {
+    const future = { from: at(-20, 150), to: at(80, 150) };
+    const { left, right } = await show(chart(<TrendLine {...future} color={COLOR} extend="both" />)).then((view) => {
+      expect(drawn(view)).toEqual([
+        segment({ x: mockPadding.left, y: place(future.from).y }, { x: 400 - mockPadding.right, y: place(future.from).y }),
+      ]);
+      return mockPadding;
+    });
+    expect(left + right).toBeLessThan(400);
+    const view = await show(chart(<TrendLine {...future} color={COLOR} intervals={[4, 2]} />));
+    expect(view.container.queryAll(({ props }) => String(props.intervals) === "4,2")).toHaveLength(1);
+  });
+
+  it("mounts no gesture and defers no touch", async () => {
+    await show(chart(<TrendLine {...LINE} />));
+    expect(drawings().gesture).toBeNull();
+    const { x, y } = place(LINE.to);
+    expect(drawings().hitTest(x, y)).toBe(false);
+    const fixed = (mockGesture as ComposedGesture).toGestureArray().length;
+    await show(chart(<MovingAverage />));
+    expect((mockGesture as ComposedGesture).toGestureArray()).toHaveLength(fixed);
+    await show(chart(<TrendLine {...LINE} onChange={() => {}} />));
+    expect((mockGesture as ComposedGesture).toGestureArray()).toHaveLength(fixed + 1);
+  });
+
+  it("costs charts without drawings nothing", async () => {
+    const price = <MovingAverage />;
+    const run = () => mapperRunsDuring(() => mockEngine.timestamp.set(NOW + 1));
+    const plain = await show(chart(price));
+    const before = [mapperCount(), run()];
+    await plain.unmount();
+    await show(chart(<>{price}<TrendLine {...LINE} /></>));
+    // Placing the line, its path, and the clip that only follows the chart's size.
+    expect([mapperCount() - before[0], run() - before[1]]).toEqual([3, 2]);
+    await show(chart(null));
+    expect(drawings().gesture).toBeNull();
+  });
+
+  it("must be inside a chart", async () => {
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    await expect(render(<TrendLine {...LINE} />)).rejects.toThrow("inside a LiveChart");
+    error.mockRestore();
+  });
+});
+
+describe("Fibonacci levels", () => {
+  it("draws a labelled line per level between the two times", async () => {
+    const view = await show(
+      chart(<FibonacciLevels {...LINE} color={COLOR} levels={[0, 0.618]} />, { formatValue: (v) => v.toFixed(1) }),
+    );
+    // 0 at the end of the move, and 0.618 of the way back to its start.
+    const line = (price: number) => segment(place({ ...LINE.from, value: price }), place({ ...LINE.to, value: price }));
+    expect(drawn(view)).toEqual([`${line(180)} ${line(180 - 60 * 0.618)}`, segmentOf(LINE)]);
+    const canvas = { drawText: jest.fn() };
+    (Skia.PictureRecorder as unknown as jest.Mock).mockImplementation(() => ({
+      beginRecording: () => canvas,
+      finishRecordingAsPicture: () => ({}),
+    }));
+    await show(
+      chart(<FibonacciLevels {...LINE} levels={[0, 0.618]} />, { formatValue: (v) => v.toFixed(1), yAxis: false }),
+    );
+    const texts = canvas.drawText.mock.calls.map(([text]) => text);
+    expect(texts).toEqual(expect.arrayContaining(["0% (180.0)", "61.8% (142.9)"]));
+  });
+
+  it("moves as a whole by one of its levels", async () => {
+    const onChange = jest.fn();
+    await show(chart(<FibonacciLevels {...LINE} onChange={onChange} extend="right" />));
+    // On the 50% line, right of the drawing's own end.
+    const grab = place(at(-5, 150));
+    await dragFinger(grab, { x: grab.x, y: place(at(0, 160)).y });
+    expect(onChange.mock.calls).toEqual([[close({ from: at(-60, 130), to: at(-20, 190) })]]);
+  });
+});
+
+/** An app that stores what it is given. */
+function Editable({ initial, seen, props }: {
+  initial?: Drawing; seen?: jest.Mock; props?: Partial<LiveChartProps>;
+}) {
+  const [trend, setTrend] = useState(initial);
+  const change = (drawing: Drawing) => {
+    seen?.(drawing);
+    setTrend(drawing);
+  };
+  return chart(<TrendLine from={trend?.from} to={trend?.to} onChange={change} color={COLOR} />, props);
+}
+
+describe("moving a drawing", () => {
+  const target = at(-40, 150);
+
+  it("draws under the finger, then reports once and keeps the result", async () => {
+    const seen = jest.fn();
+    const view = await show(<Editable initial={LINE} seen={seen} />);
+    const moved = { from: LINE.from, to: target };
+    await act(async () => { hold(place(LINE.to), place(at(-30, 160)), place(target)); });
+    // Without a render: the app has not heard of it yet.
+    expect(seen).not.toHaveBeenCalled();
+    expect(drawn(view)).toEqual([segmentOf(moved), circles(moved)]);
+    // Every path published from here on: the old line must not flash up in between.
+    const shown: string[] = [];
+    const [path] = view.container
+      .queryAll(({ props }) => props.path !== undefined && props.color === COLOR)
+      .map(({ props }) => props.path as SharedValue<{ ops: string }>);
+    path.addListener(-1, ({ ops }) => shown.push(ops));
+    await act(async () => lift());
+    path.removeListener(-1);
+    expect(shown.length).toBeGreaterThan(0);
+    expect(new Set(shown)).toEqual(new Set([segmentOf(moved)]));
+    expect(seen.mock.calls).toEqual([[close(moved)]]);
+    expect(drawn(view)).toEqual([segmentOf(moved), circles(moved)]);
+    // Settled on the app's own ends, long before the wait for an answer is over.
+    expect(drawings().layer.drag.get()).toBeNull();
+    await act(async () => jest.advanceTimersByTime(1000));
+    expect(drawn(view)[0]).toBe(segmentOf(moved));
+  });
+
+  it("moves all of it by its line", async () => {
+    const seen = jest.fn();
+    await show(<Editable initial={LINE} seen={seen} />);
+    await dragFinger(place(at(-40, 150)), place(at(-50, 140)));
+    expect(seen.mock.calls).toEqual([[close({ from: at(-70, 110), to: at(-30, 170) })]]);
+  });
+
+  it("returns to its props when the app keeps the old ends", async () => {
+    const view = await show(chart(<TrendLine {...LINE} onChange={() => {}} color={COLOR} />));
+    await dragFinger(place(LINE.to), place(target));
+    // Held where it was dropped until the app had time to answer.
+    expect(drawn(view)[0]).toBe(segmentOf({ from: LINE.from, to: target }));
+    await act(async () => jest.advanceTimersByTime(200));
+    expect(drawn(view)[0]).toBe(segmentOf(LINE));
+  });
+
+  it("stays under a resting finger while the chart scrolls on", async () => {
+    const seen = jest.fn();
+    await show(<Editable initial={LINE} seen={seen} />);
+    await act(async () => {
+      hold(place(LINE.to), place(target));
+      mockEngine.timestamp.set(NOW + 10);
+      lift();
+    });
+    expect(seen.mock.calls).toEqual([[close({ from: LINE.from, to: at(-30, 150) })]]);
+  });
+
+  it("stops at the edges of the price plot, above panels and beside the axis", async () => {
+    const seen = jest.fn();
+    await show(chart(<><TrendLine {...LINE} onChange={seen} /><Rsi height={80} /></>));
+    // The plot ends above the panel, whose padding `place` knows about.
+    expect(mockPadding.bottom).toBeGreaterThan(80);
+    await dragFinger(place(LINE.to), { x: 395, y: 299 });
+    expect(seen.mock.calls).toEqual([[close({ from: LINE.from, to: at(0, 100) })]]);
+  });
+
+  it("gives back the value under the finger on a log axis", async () => {
+    const seen = jest.fn();
+    await show(<Editable initial={LINE} seen={seen} props={{ priceScale: "logarithmic" }} />, true);
+    await dragFinger(place(LINE.to, true), place(target, true));
+    expect(seen.mock.calls).toEqual([[close({ from: LINE.from, to: target })]]);
+  });
+
+  it("keeps to real times when closed hours are taken off the axis", async () => {
+    const seen = jest.fn();
+    const closedHours = [{ from: NOW - 5000, to: NOW - 45 }];
+    const from = { time: NOW - 5010, value: 120 };
+    await show(<Editable initial={{ from, to: LINE.to }} seen={seen} props={{ closedHours }} />);
+    const chartNow = NOW - 4955;
+    await act(async () => mockEngine.timestamp.set(chartNow));
+    // Its first end is 55 s of trading before now.
+    await dragFinger(place(at(-55, 120)), place(at(-65, 140)));
+    expect(seen.mock.calls).toEqual([
+      [close({ from: { time: NOW - 5020, value: 140 }, to: LINE.to })],
+    ]);
+  });
+
+  it("does nothing on a tap, and leaves other touches to the chart", async () => {
+    const seen = jest.fn();
+    const view = await show(<Editable initial={LINE} seen={seen} />);
+    await act(async () => {
+      expect(hold(place(LINE.to), beside(LINE.to, 2, 2))).toBe(false);
+      expect(drawings().hitTest(0, 0)).toBe(true);
+      lift();
+    });
+    expect(drawings().hitTest(0, 0)).toBe(false);
+    expect(seen).not.toHaveBeenCalled();
+    expect(drawn(view)[0]).toBe(segmentOf(LINE));
+    const elsewhere = place(at(-80, 190));
+    expect(press(elsewhere).fail).toHaveBeenCalled();
+    expect(drawings().hitTest(elsewhere.x, elsewhere.y)).toBe(false);
+  });
+
+  it("lets go when the drawing is removed under the finger", async () => {
+    const onChange = jest.fn();
+    const other = { from: at(-90, 190), to: at(-80, 190) };
+    const rest = <TrendLine key="other" {...other} onChange={() => {}} />;
+    const view = await show(chart([<TrendLine key="held" {...LINE} onChange={onChange} />, rest]));
+    await act(async () => { hold(place(LINE.to), place(target)); });
+    await view.rerender(chart([rest]));
+    expect(drawings().grab.get()).toBeNull();
+    expect(drawings().layer.drag.get()).toBeNull();
+    await act(async () => lift());
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, Partial<LiveChartProps>]>([
+    ["static", { static: true }],
+    ["sleeping", { paused: true, autoSleep: true }],
+  ])("works on a %s chart", async (_, props) => {
+    const seen = jest.fn();
+    // Within the prices, which a static chart fits by itself.
+    const inside = { from: at(-60, 120), to: at(-20, 140) };
+    const view = await render(<Editable initial={inside} seen={seen} props={props} />);
+    const sized = view.container.queryAll(({ props: { onLayout } }) => onLayout !== undefined);
+    await act(async () => {
+      for (const { props: node } of sized) {
+        node.onLayout({ nativeEvent: { layout: { width: 400, height: 300 } } });
+      }
+      runMapperPass(2);
+    });
+    if (!props.static) await layOut();
+    const before = drawn(view)[0];
+    expect(before).toMatch(/^M.* L/);
+    const [x, y] = before.split("L")[1].split(",").map(Number);
+    const time = mockEngine.timestamp.get();
+    await act(async () => { hold({ x, y }, { x: x - 30, y: y + 20 }); });
+    expect(drawn(view)[0]).toBe(`${before.split("L")[0]}L${plain({ x: x - 30, y: y + 20 })}`);
+    await act(async () => lift());
+    expect(seen).toHaveBeenCalledTimes(1);
+    expect(mockEngine.timestamp.get()).toBe(time);
+  });
+});
+
+describe("drawing a new one", () => {
+  const start = at(-70, 130);
+  const end = at(-10, 190);
+
+  it("sets both ends with one drag, shown live", async () => {
+    const seen = jest.fn();
+    const view = await show(<Editable seen={seen} />);
+    expect(drawn(view)).toEqual(["", ""]);
+    await act(async () => { hold(place(start), place(at(-40, 150)), place(end)); });
+    expect(drawn(view)[0]).toBe(segmentOf({ from: start, to: end }));
+    expect(seen).not.toHaveBeenCalled();
+    await act(async () => lift());
+    expect(seen.mock.calls).toEqual([[close({ from: start, to: end })]]);
+    // Drawn: the next drag elsewhere is the chart's again.
+    expect(press(place(at(-80, 190))).fail).toHaveBeenCalled();
+  });
+
+  it("ignores a drag too short to be a line, and keeps waiting", async () => {
+    const seen = jest.fn();
+    const view = await show(<Editable seen={seen} />);
+    await dragFinger(place(start), beside(start, 40, 0), beside(start, 6, 0));
+    expect(seen).not.toHaveBeenCalled();
+    expect(drawn(view)).toEqual(["", ""]);
+    await dragFinger(place(start), place(end));
+    expect(seen).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives the drag to the first that waits, over drawings already there", async () => {
+    const [placed, first, second] = [jest.fn(), jest.fn(), jest.fn()];
+    await show(
+      chart(
+        <>
+          <TrendLine {...LINE} onChange={placed} />
+          <FibonacciLevels onChange={first} />
+          <TrendLine onChange={second} />
+        </>,
+      ),
+    );
+    await dragFinger(place(LINE.to), place(start));
+    expect([placed, first, second].map(({ mock }) => mock.calls.length)).toEqual([0, 1, 0]);
+  });
+
+  it("makes way for a pinch", async () => {
+    const seen = jest.fn();
+    await show(<Editable seen={seen} />);
+    expect(press(place(start)).fail).not.toHaveBeenCalled();
+    expect(press(place(end), 2).fail).toHaveBeenCalled();
+    expect(drawings().grab.get()).toBeNull();
+  });
+});
+
+describe("next to the chart's other gestures", () => {
+  type Pan = GestureType & { config: { requireToFail?: GestureType[] } };
+  const crosshair = () => mockHooks.crosshair as ReturnType<typeof useCrosshair>;
+  const startScrub = (touch: Touch) => {
+    const scrub = crosshair().gesture.handlers as unknown as PanHandlers;
+    scrub.onTouchesDown({ changedTouches: [touch], allTouches: [touch], numberOfTouches: 1 }, manager());
+    scrub.onStart(touch);
+    const isScrubbing = crosshair().scrubGestureActive!.get();
+    scrub.onUpdate({ x: touch.x + 5, y: touch.y });
+    scrub.onFinalize({}, true);
+    return isScrubbing;
+  };
+
+  it("goes ahead of scroll, reference lines and scrub", async () => {
+    await show(
+      chart(<TrendLine onChange={() => {}} />, {
+        timeScroll: true, scrub: true, referenceLines: [{ id: "a", value: 150, draggable: true }],
+      }),
+    );
+    (mockGesture as ComposedGesture).prepare();
+    const { gesture } = drawings();
+    const waitsForDrawing = (pan: unknown) => (pan as Pan).config.requireToFail?.includes(gesture!);
+    expect(waitsForDrawing(mockHooks.scroll as ReturnType<typeof usePanScroll>)).toBe(true);
+    expect(waitsForDrawing((mockHooks.lines as ReturnType<typeof useReferenceDrag>).gesture)).toBe(true);
+    expect(waitsForDrawing(crosshair().gesture)).toBe(true);
+  });
+
+  it("holds the scrub back on a drawing and while one waits, and nowhere else", async () => {
+    const view = await show(chart(<TrendLine {...LINE} onChange={() => {}} />));
+    const elsewhere = place(at(-80, 190));
+    await act(async () => {
+      // Before the drawing's own pan has seen the touch.
+      expect(startScrub(place(LINE.to))).toBe(false);
+      expect(startScrub(elsewhere)).toBe(true);
+      hold(place(LINE.to), elsewhere);
+      expect(startScrub(elsewhere)).toBe(false);
+      lift();
+    });
+    await view.rerender(chart(<TrendLine onChange={() => {}} />));
+    await act(async () => expect(startScrub(elsewhere)).toBe(false));
+    await view.rerender(chart(<TrendLine {...LINE} />));
+    await act(async () => expect(startScrub(place(LINE.to))).toBe(true));
+  });
+
+  it("does not drag a placed order ticket along", async () => {
+    await show(chart(<TrendLine {...LINE} onChange={() => {}} />, { scrubAction: true }));
+    const { lockActive, lockX } = crosshair() as Required<ReturnType<typeof useCrosshair>>;
+    const scrub = crosshair().gesture.handlers as unknown as PanHandlers;
+    await act(async () => {
+      lockX.set(50);
+      lockActive.set(true);
+      hold(place(LINE.to), place(at(-40, 150)));
+      scrub.onStart(place(LINE.to));
+      scrub.onUpdate(place(at(-40, 150)));
+      expect(lockX.get()).toBe(50);
+      lift();
+      scrub.onUpdate({ x: 80, y: 100 });
+      expect(lockX.get()).toBe(80);
+    });
+  });
+});
+
+describe("in LiveChartSeries", () => {
+  const series = makeMutable<SeriesConfig[]>([
+    { id: "a", color: "red", data: [at(-90, 110), at(-10, 150)], value: 150 },
+    { id: "b", color: "blue", data: [at(-90, 180), at(-10, 120)], value: 120 },
+  ]);
+  function Series({ initial, seen, ...props }: {
+    initial?: Drawing; seen?: (drawing: Drawing) => void;
+  } & Partial<LiveChartSeriesProps>) {
+    const [line, setLine] = useState(initial);
+    const change = (next: Drawing) => {
+      seen?.(next);
+      setLine(next);
+    };
+    return (
+      <LiveChartSeries series={series} timeWindow={100} nowOverride={NOW} {...props}>
+        <TrendLine from={line?.from} to={line?.to} onChange={change} color={COLOR} />
+      </LiveChartSeries>
+    );
+  }
+  const crosshair = () => mockHooks.crosshair as ReturnType<typeof useCrosshairSeries>;
+
+  it("draws a new line, then moves one end", async () => {
+    const seen = jest.fn();
+    const view = await show(<Series seen={seen} />);
+    expect(drawn(view)[0]).toBe("");
+    await dragFinger(place(LINE.from), place(at(-40, 150)), place(LINE.to));
+    expect(drawn(view)).toEqual([segmentOf(LINE), circles(LINE)]);
+    const moved = { from: LINE.from, to: at(-40, 130) };
+    await dragFinger(place(LINE.to), place(moved.to));
+    expect(drawn(view)).toEqual([segmentOf(moved), circles(moved)]);
+    expect(seen.mock.calls).toEqual([[close(LINE)], [close(moved)]]);
+  });
+
+  it("goes ahead of scroll and scrub, on a drawing only", async () => {
+    await show(<Series initial={LINE} timeScroll zoom scrub yAxis={{ scaleGesture: true }} />);
+    const root = mockGesture as ComposedGesture;
+    root.prepare();
+    const all = root.toGestureArray();
+    const own = all.indexOf(drawings().gesture!);
+    // The price axis, the drawing, then scroll, scrub and the pinch, which never waits.
+    expect(own).toBe(2);
+    const waits = all.slice(own + 1).map(({ config }) => config.requireToFail?.includes(all[own]) ?? false);
+    expect(waits).toEqual([true, true, false]);
+    const { deferHit } = mockHooks.axis as { deferHit: (x: number, y: number) => boolean };
+    const [end, elsewhere] = [place(LINE.to), place(at(-80, 190))];
+    expect(deferHit(end.x, end.y)).toBe(true);
+    expect(deferHit(elsewhere.x, elsewhere.y)).toBe(false);
+  });
+
+  it("holds the scrub back while a finger has a drawing", async () => {
+    await show(<Series initial={LINE} scrub={{ panGestureDelay: 0 }} />);
+    const scrub = crosshair().gesture.handlers as unknown as PanHandlers;
+    const start = place(at(-80, 190));
+    await act(async () => {
+      hold(place(LINE.to), place(at(-40, 150)));
+      scrub.onStart(start);
+      scrub.onUpdate(start);
+      expect(crosshair().scrubActive.get()).toBe(false);
+      lift();
+      scrub.onStart(start);
+      expect(crosshair().scrubActive.get()).toBe(true);
+    });
+  });
+});
