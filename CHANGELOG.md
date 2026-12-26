@@ -40,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   price moves across it, with the line's value, the price and the direction. It also works
   while the chart is paused, asleep or scrolled back, and never fires because the line
   moved. The app has to be running.
+- `onCross` works in `LiveChartSeries` too. It fires for every series that crosses the line
+  and names it in `seriesId`. On a percentage or indexed axis the line is compared with each
+  series' own percentage.
 - `priceScale={{ mode: "percentage", base: "visible" }}` on `LiveChartSeries` measures
   each series from its price at the left edge of the screen, so all lines start at 0%
   (or 100 with `"indexedTo100"`) wherever the chart is scrolled or zoomed to. The mode

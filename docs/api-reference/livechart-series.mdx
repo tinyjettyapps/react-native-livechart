@@ -221,8 +221,12 @@ Horizontal `referenceLines` support `valueBadge: true` or
 `valueBadge: { position: "axis" }` for a second, formatted-price pill. The same
 [style and placement rules](/guides/reference-lines-and-bands#separate-price-pills-valuebadge)
 apply; this does not add single-series dragging, grouping, or press callbacks to
-`LiveChartSeries`. `onCross` isn't available either: several series share the axis, so there is
-no single price that crosses a line.
+`LiveChartSeries`.
+
+`onCross` on a horizontal line fires for every series whose price moves across it, and
+`event.seriesId` says which. On a percentage or indexed axis the line and `event.price` are in
+those units, for each series from its own reference price. A series hidden with `visible: false`
+still fires. See [Price alerts](/guides/price-alerts#several-coins).
 
 `ReferenceLine.offAxis` defaults to `"pin"`. Set it to `"hide"` to hide a Form-A line,
 its built-in pills, and both kinds of custom tag outside the visible range. Hidden tags have

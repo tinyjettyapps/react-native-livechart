@@ -465,15 +465,16 @@ interface ReferenceLine {
   onCommit?: (value: number) => void;  // on release — pair with a controlled `value`
   onDragIn?: (value: number) => void;  // value entered the visible range / bounds
   onDragOut?: (value: number) => void; // value left the visible range / hit a bound
-  // Form A on LiveChart: the live price moved across the line. Once per crossing, also while
+  // Form A: the live price moved across the line, or that of any series in LiveChartSeries. Once per crossing, also while
   // paused, asleep or off screen; never because the line moved. See /guides/price-alerts:
   onCross?: (event: PriceCrossEvent) => void;
 }
 
 interface PriceCrossEvent {
   value: number;               // where the line was
-  price: number;               // the price that ended up on the other side
+  price: number;               // the price that ended up on the other side, in units of the axis
   direction: "up" | "down";    // went above, or below
+  seriesId?: string;           // whose price it is; always there in LiveChartSeries
 }
 
 interface ReferenceLineBadgeConfig {

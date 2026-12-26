@@ -9,13 +9,18 @@ export interface RebasedSeries extends SeriesConfig {
   units: PriceScaleMode;
 }
 
+/** The price a series is measured from, unless that is the one at the left edge. */
+export function ownBasePrice({ base, candles, data, value }: SeriesConfig): number {
+  "worklet";
+  return base ?? (candles ? candles[0]?.open : data[0]?.value) ?? value;
+}
+
 /** Each series measured from its own reference price. */
 export function rebaseSeries(series: SeriesConfig[], mode: PriceScaleMode): RebasedSeries[] {
   "worklet";
   return series.map((item) => {
     const { candles, liveCandle } = item;
-    const first = candles ? candles[0]?.open : item.data[0]?.value;
-    const base = item.base ?? first ?? item.value;
+    const base = ownBasePrice(item);
     return {
       ...item,
       candles: candles?.map((candle) => rebaseCandle(candle, base, mode)),

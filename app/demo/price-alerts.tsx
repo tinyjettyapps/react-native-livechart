@@ -1,12 +1,18 @@
 import { useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { LiveChart, type PriceCrossEvent, type ReferenceLine } from "react-native-livechart";
+import {
+  LiveChart,
+  LiveChartSeries,
+  type PriceCrossEvent,
+  type ReferenceLine,
+} from "react-native-livechart";
 
-import { Chip, ControlRow } from "../../demo-lib/ChipRow";
+import { Chip, ControlRow, ToggleChip } from "../../demo-lib/ChipRow";
 import { DemoScreen } from "../../demo-lib/DemoScreen";
 import { APP_FONT_FAMILY } from "../../demo-lib/fonts";
 import { ACCENT } from "../../demo-lib/shared";
 import { APP_THEME, colors } from "../../demo-lib/theme";
+import { useCoinSeries } from "../../demo-lib/useCoinSeries";
 import { useSimulatedChartData } from "../../sim/useSimulatedChartData";
 
 const UP = "#34d399";
@@ -15,6 +21,13 @@ const TICK = 0.01;
 /** How far from the price a new alert starts, as a fraction of it. */
 const DISTANCE = 0.002;
 const MAX_LOG = 8;
+const FEED = { tradeStream: false, historyRange: "1m", historySpanSeconds: 120 } as const;
+/** Close in price, so that one line can be crossed by all. */
+const COINS = [
+  { symbol: "AAA", price: 100, accent: "#f7931a" },
+  { symbol: "BBB", price: 100.2, accent: "#627eea" },
+  { symbol: "CCC", price: 99.8, accent: "#22c55e" },
+] as const;
 
 interface Alert {
   id: number;
@@ -24,18 +37,17 @@ interface Alert {
 export default function PriceAlertsScreen() {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [log, setLog] = useState<(PriceCrossEvent & { id: number })[]>([]);
+  const [hasCoins, setHasCoins] = useState(false);
   const nextId = useRef(1);
-  const { data, value } = useSimulatedChartData({
-    tradeStream: false,
-    historyRange: "1m",
-    historySpanSeconds: 120,
-  });
+  const { data, value } = useSimulatedChartData(FEED);
+  const series = useCoinSeries(COINS, FEED);
 
   // One above the price, the next one below it.
   const add = () => {
     const id = nextId.current++;
     const side = alerts.length % 2 === 0 ? 1 : -1;
-    const at = Math.round((value.get() * (1 + side * DISTANCE)) / TICK) * TICK;
+    const price = hasCoins ? series.get()[0].value : value.get();
+    const at = Math.round((price * (1 + side * DISTANCE)) / TICK) * TICK;
     setAlerts((all) => [...all, { id, value: at }]);
   };
   const move = (id: number, at: number) =>
@@ -64,26 +76,39 @@ export default function PriceAlertsScreen() {
   return (
     <DemoScreen
       title="Price alerts"
-      description="Add a line near the price and drag it where you want it. Each time the price crosses it, the app is told."
+      description="Add a line near the price and drag it where you want it. Each time the price crosses it, the app is told. With several coins, it is told which one."
       docs="guides/price-alerts"
       chartWrapperStyle={{ height: 360 }}
       chart={
         <View style={styles.chart}>
-          <LiveChart
-            data={data}
-            value={value}
-            timeWindow={60}
-            timeScroll
-            zoom
-            resetButton
-            theme={APP_THEME}
-            accentColor={ACCENT}
-            referenceLines={referenceLines}
-          />
+          {hasCoins ? (
+            <LiveChartSeries
+              series={series}
+              timeWindow={60}
+              timeScroll
+              zoom
+              theme={APP_THEME}
+              dot={{ valueLabel: true }}
+              referenceLines={referenceLines}
+            />
+          ) : (
+            <LiveChart
+              data={data}
+              value={value}
+              timeWindow={60}
+              timeScroll
+              zoom
+              resetButton
+              theme={APP_THEME}
+              accentColor={ACCENT}
+              referenceLines={referenceLines}
+            />
+          )}
         </View>
       }
     >
       <ControlRow label="Alerts">
+        <ToggleChip label="Several coins" value={hasCoins} onChange={setHasCoins} />
         <Chip label="Add alert" active={false} onPress={add} />
         {alerts.map((alert) => (
           <Chip
@@ -101,9 +126,9 @@ export default function PriceAlertsScreen() {
           </Text>
         ) : (
           <View>
-            {log.map(({ id, direction, value: at, price }) => (
+            {log.map(({ id, direction, value: at, price, seriesId }) => (
               <Text key={id} style={[styles.text, { color: direction === "up" ? UP : DOWN }]}>
-                {`${direction === "up" ? "Rose above" : "Fell below"} ${at.toFixed(2)}, now ${price.toFixed(2)}`}
+                {`${seriesId ? `${seriesId}: ` : ""}${direction === "up" ? "Rose above" : "Fell below"} ${at.toFixed(2)}, now ${price.toFixed(2)}`}
               </Text>
             ))}
           </View>

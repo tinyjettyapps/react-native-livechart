@@ -165,12 +165,19 @@ export function toAxisUnits(
   return mode === "indexedTo100" ? change + 100 : change;
 }
 
+/** The price a value on a percentage or indexed axis stands for. Undoes {@link toAxisUnits}. */
+export function fromAxisUnits(value: number, base: number, mode: PriceScaleMode): number {
+  "worklet";
+  if (!isRebased(mode) || !isUsableBase(base)) return value;
+  const change = mode === "indexedTo100" ? value - 100 : value;
+  return base + (change / 100) * Math.abs(base);
+}
+
 /** A value in axis units, after its reference price moved from `from` to `to`. */
 export function moveBase(value: number, from: number, to: number, mode: PriceScaleMode): number {
   "worklet";
   if (from === to || !isUsableBase(from) || !isUsableBase(to)) return value;
-  const change = mode === "indexedTo100" ? value - 100 : value;
-  return toAxisUnits(from + (change / 100) * Math.abs(from), to, mode);
+  return toAxisUnits(fromAxisUnits(value, from, mode), to, mode);
 }
 
 /** Enough decimals to tell neighbouring grid labels apart; two without a grid. */

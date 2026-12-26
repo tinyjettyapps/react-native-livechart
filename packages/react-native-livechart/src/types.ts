@@ -558,9 +558,11 @@ export interface ReferenceLine {
    * another `value` is compared from where the price is then, and a line being
    * dragged doesn't fire. Numbers that aren't finite are ignored.
    *
-   * Works only while the chart is mounted and the app is running. Form A on
-   * `LiveChart` only: `LiveChartSeries` has no single price to compare. Give lines
-   * an `id` when the list can change.
+   * On `LiveChartSeries` it fires for every series that crosses the line, and
+   * {@link PriceCrossEvent.seriesId} names it.
+   *
+   * Works only while the chart is mounted and the app is running. Form A only. Give
+   * lines an `id` when the list can change.
    */
   onCross?: (event: PriceCrossEvent) => void;
 }
@@ -569,10 +571,15 @@ export interface ReferenceLine {
 export interface PriceCrossEvent {
   /** Where the line was when the price crossed it. */
   value: number;
-  /** The price that ended up on the other side. */
+  /**
+   * The price that ended up on the other side. In `LiveChartSeries` it is in the
+   * units of the axis, like the line: a percentage with `priceScale="percentage"`.
+   */
   price: number;
   /** `"up"` when the price went above the line, `"down"` when it went below. */
   direction: "up" | "down";
+  /** The series whose price it is. Only in `LiveChartSeries`, and always there. */
+  seriesId?: string;
 }
 
 /**
@@ -3807,10 +3814,10 @@ export interface LiveChartProps extends LiveChartCoreProps {
 /** Props for the multi-series `LiveChartSeries` component. */
 export interface LiveChartSeriesProps extends LiveChartCoreProps {
   /**
-   * Reference lines / bands drawn into the chart. Without `onCross`: several series
-   * share the axis, so there is no single price that crosses a line.
+   * Reference lines / bands drawn into the chart. `onCross` fires for each series that
+   * crosses the line, also for one that is hidden, and names it in `seriesId`.
    */
-  referenceLines?: Omit<ReferenceLine, "onCross">[];
+  referenceLines?: ReferenceLine[];
   /**
    * The same indicators as in `LiveChart`, over the price or in a panel of their own.
    * Each reads the first series, or the one its `seriesId` names. A hidden series'

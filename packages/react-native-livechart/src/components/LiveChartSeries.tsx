@@ -143,6 +143,7 @@ import { useSeriesPresentation } from "../hooks/useSeriesPresentation";
 import { XAxisGridLines, XAxisOverlay } from "./XAxisOverlay";
 import { YAxisOverlay } from "./YAxisOverlay";
 import { useRebasedSeries } from "../hooks/useRebasedSeries";
+import { useSeriesPriceCross } from "../hooks/usePriceCross";
 import { usePanelResize } from "../hooks/usePanelResize";
 import type { IndicatorReadouts } from "../math/indicators";
 import { formatIndexed, formatPercent, isRebased } from "../math/priceScale";
@@ -983,6 +984,7 @@ function useLiveChartSeriesController(props: LiveChartSeriesProps) {
     indicatorReadouts,
     seriesOnAxis: visibleBase ? engine.series : series,
     visibleBase,
+    priceScale,
     isRebasedScale: isRebased(priceScale),
     presentationTime,
     drawingLayer,
@@ -1670,6 +1672,13 @@ function SeriesCanvas({ model }: { model: LiveChartSeriesModel }) {
   );
 }
 
+/** Mounted only while a line has `onCross`, so other charts have none of it. */
+function SeriesPriceCross({ model }: { model: LiveChartSeriesModel }) {
+  const { series, allRefLines, priceScale, visibleBase, engine } = model;
+  useSeriesPriceCross(series, allRefLines, priceScale, visibleBase && engine);
+  return null;
+}
+
 function SeriesNativeOverlays({ model }: { model: LiveChartSeriesModel }) {
   const {
     markersActive,
@@ -1821,6 +1830,7 @@ export const LiveChartSeries = forwardRef<
           />
 
           <SeriesNativeOverlays model={model} />
+          {model.allRefLines.some((line) => line.onCross) ? <SeriesPriceCross model={model} /> : null}
         </View>
       </GestureDetector>
       <SeriesLegend model={model} position="bottom" />

@@ -67,10 +67,46 @@ then has its drag gesture from the start, and adding the first alert doesn't int
 
 The chart doesn't store alerts and shows no notification. Both are up to your app.
 
+## Several coins
+
+In [`LiveChartSeries`](/guides/multi-series) every coin is compared with the line, and the event
+names the one that crossed:
+
+```tsx
+<LiveChartSeries
+  series={series}
+  priceScale="percentage"
+  referenceLines={[
+    {
+      value: 5,
+      onCross: ({ seriesId, direction }) => {
+        if (direction === "up") showToast(`${seriesId} is up 5%`);
+      },
+    },
+  ]}
+/>
+```
+
+For an alert on one coin, check `seriesId` in the callback. Two coins that cross in the same update
+fire twice.
+
+- **Units**: the line is in the units of the axis, and so are `value` and `price` in the event. With
+  `priceScale="percentage"` a line at 5 means 5% above each coin's own
+  [reference price](/guides/price-scale#comparing-assets).
+- **A reference price that changes** counts as a line that moved: it doesn't fire. With
+  `base: "visible"` that happens whenever the chart scrolls or time passes, so a coin that is suddenly
+  up 5% because the chart was scrolled says nothing until its price moves across. A chart that may not
+  draw measures from the left edge it showed last. For alerts that shouldn't depend on what is on
+  screen, use the default reference or your own `base`.
+- **A hidden coin** (`visible: false`, or toggled in the legend) still fires: hiding changes the
+  picture, not the market. To silence it, check in the callback or take it out of `series`.
+- **A coin that is added** is compared from its first price on, also when it was there before. The
+  order of `series` doesn't matter. Each `id` stands for one coin.
+
 ## What counts as a crossing
 
-The chart compares every number written to its `value` with the line. That is your own number, not
-the smoothed one the chart draws.
+The chart compares every number written to its `value` (in `LiveChartSeries`: to the `value` of a
+series) with the line. That is your own number, not the smoothed one the chart draws.
 
 - **Across** means from below the line to above it, or the reverse. It counts when the price
   jumps over the line in one update, and when it takes several.
@@ -95,11 +131,10 @@ Give each line an `id` when the list can change, so a crossing always reaches th
 
 ## Cost
 
-All lines share one listener on `value`. It runs when a price is written, draws nothing and doesn't
-keep the chart awake. Lines without `onCross` add nothing.
+All lines share one listener on `value` or `series`. It runs when a price is written, draws nothing
+and doesn't keep the chart awake. Lines without `onCross` add nothing.
 
 ## Limits
 
 - Horizontal lines only (`value`). Bands and `series` lines don't fire.
-- `LiveChart` only. In [`LiveChartSeries`](/guides/multi-series) several prices share the axis, so
-  there is no single price to compare. Watch the price you mean in your app instead.
+- In `LiveChartSeries` lines can't be dragged.
