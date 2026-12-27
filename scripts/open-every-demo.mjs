@@ -30,21 +30,31 @@ const screens = ["demo", "showcase"]
 mkdirSync(folder, { recursive: true });
 adb("install", "-r", apk);
 shell("settings put global hide_error_dialogs 1");
+// With the screen off or locked nothing is drawn or touched, and every screen would seem to work.
+shell("svc power stayon true; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard");
 const [width, height] = shell("wm size").match(/(\d+)x(\d+)/).slice(1).map(Number);
 const x = (part) => Math.round(width * part);
 const y = (part) => Math.round(height * part);
 const swipe = (x1, y1, x2, y2, ms) => shell(`input swipe ${x(x1)} ${y(y1)} ${x(x2)} ${y(y2)} ${ms}`);
 
+/** A picture of a single color compresses to about this much. */
+const BLANK_BYTES = 25_000;
+
 /** What went wrong on one screen, or null. */
 async function open(screen) {
-  const picture = (name) =>
-    writeFileSync(join(folder, `${screen.replace("/", "-")}${name}.png`), adb("exec-out", "screencap", "-p"));
+  const picture = (name) => {
+    const png = adb("exec-out", "screencap", "-p");
+    writeFileSync(join(folder, `${screen.replace("/", "-")}${name}.png`), png);
+    return png.length > BLANK_BYTES;
+  };
+  const isInFront = () => shell("dumpsys activity activities | grep -m1 ResumedActivity || true").includes(app);
   shell(`am force-stop ${app}`);
   adb("logcat", "-b", "all", "-c");
   shell(`am start -W -a android.intent.action.VIEW -d ${scheme}:///${screen} ${app}`);
   await sleep(5000);
   const started = pid();
-  picture("");
+  if (started && !isInFront()) return "is not in front";
+  if (!picture("") && pid() === started) return "shows nothing";
   const steps = {
     opening: () => {},
     "holding a finger on it": () => swipe(0.45, 0.35, 0.45, 0.35, 1200),
@@ -59,8 +69,9 @@ async function open(screen) {
     if (started && pid() === started) continue;
     const log = adb("logcat", "-b", "main,crash", "-d", "-v", "brief").toString();
     const why = log.split("\n").filter((line) => /AndroidRuntime|ReactNativeJS|libc\s*\(|DEBUG\s*\(|Error:/.test(line));
-    return [`crashed after ${name}`, ...why.slice(0, 25)].join("\n    ");
+    return [`crashed after ${name}`, ...why.slice(0, 30)].join("\n    ");
   }
+  if (!isInFront()) return "is no longer in front after being touched";
   picture("-touched");
   // The release app reports an uncaught error of its own code here, and can live on.
   const errors = adb("logcat", "-d", "-v", "brief", "ReactNativeJS:E", "*:S").toString().split("\n")
@@ -68,9 +79,20 @@ async function open(screen) {
   return errors.length > 0 ? ["reported errors", ...errors.slice(0, 10)].join("\n    ") : null;
 }
 
+/**
+ * Android checks the memory of some app starts, at random, and that check can crash in its
+ * own code (gwp_asan while it walks the stack). It says nothing about the screen. Memory
+ * errors it finds in the app end elsewhere, and are not tried again.
+ */
+const isSystemCrash = (problem) => /#00 .*android_unsafe_frame_pointer_chase/.test(problem ?? "");
+
 const failed = [];
 for (const screen of screens) {
-  const problem = await open(screen);
+  let problem = await open(screen);
+  if (isSystemCrash(problem)) {
+    console.log(`     ${screen}: Android's memory check crashed, trying once more`);
+    problem = await open(screen);
+  }
   console.log(`${problem ? "FAIL" : "ok  "} ${screen}${problem ? `: ${problem}` : ""}`);
   if (problem) failed.push(screen);
 }
