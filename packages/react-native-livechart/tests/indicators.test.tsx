@@ -9,10 +9,10 @@ import { normalizeClosedHours } from "../src/math/closedHours";
 import {
   bollingerBand,
   exponentialAverage,
-  indicatorHistory,
-  setFormingPrice,
   simpleAverage,
+  updatePrices,
   volumeWeightedAverage,
+  type PriceLists,
 } from "../src/math/indicators";
 import type { CandlePoint, IndicatorPrice, LiveChartPoint, LiveChartProps } from "../src/types";
 import { installMapperRegistry, mapperCount, mapperRunsDuring, runMapperPass } from "./support/mapperRuns";
@@ -83,9 +83,9 @@ const bar = (time: number, close: number, volume?: number): CandlePoint => ({
 describe("prices", () => {
   it("adds the forming candle, once", () => {
     const candles = [bar(940, 100, 5), bar(950, 102)];
-    const lists = indicatorHistory([], candles, 10, null);
+    const lists: PriceLists = { all: [], times: [], formingAt: 0 };
     const read = (live: CandlePoint | null) => {
-      setFormingPrice(lists, 2, candles[1], live, 10, null);
+      updatePrices(lists, candles, live, 10, null);
       expect(lists.times).toEqual([945, 955, 965].slice(0, lists.all.length));
       return lists.all.map(({ time, value, volume }) => [time, value, volume]);
     };
@@ -96,7 +96,9 @@ describe("prices", () => {
 
   it("gives formulas real times when closed hours are taken off the axis", () => {
     const closed = normalizeClosedHours([{ from: 100, to: 500 }]);
-    const { all, times } = indicatorHistory([{ time: 90, value: 1 }, { time: 110, value: 1 }], [], null, closed);
+    const lists: PriceLists = { all: [], times: [], formingAt: 0 };
+    updatePrices(lists, [{ time: 90, value: 1 }, { time: 110, value: 1 }], null, null, closed);
+    const { all, times } = lists;
     expect(all.map(({ time }) => time)).toEqual([90, 510]);
     expect(times).toEqual([90, 110]);
   });

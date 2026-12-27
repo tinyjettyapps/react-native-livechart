@@ -18,24 +18,46 @@ export interface IndicatorPoint extends LiveChartPoint {
   price?: number;
 }
 
+/** What a new list of prices has in common with the one before it. */
+export interface PriceChange {
+  /** How many are new in front. */
+  added: number;
+  /** How many are gone from the front. */
+  dropped: number;
+  /** All before this place are the same, apart from those `added`. */
+  same: number;
+}
+
 /** The prices an indicator reads, where they are drawn, and whose they are. */
-export interface IndicatorPrices {
+export interface IndicatorPrices extends PriceChange {
   all: IndicatorPrice[];
   /** Where each is drawn: a candle's through the middle of its body. */
   times: number[];
-  /** The same object for as long as only the last price changes. */
-  history: object;
+  /** This version of the prices, and the one that the change is counted from. */
+  version: object;
+  before: object | null;
   /** Seconds per candle. `null` for a line. */
   candleWidth: number | null;
   /** `null` in `LiveChart`, and for an unknown `seriesId`. */
   series: { id: string; name: string } | null;
 }
 
-/** What a formula keeps for the next time, when only the last price has changed. */
+/** A formula's running numbers from before the price at a place. */
+interface Checkpoint {
+  at: number;
+  state: number[];
+}
+
+/** What a formula keeps for the next time, so that it only goes through what has changed. */
 export interface IndicatorMemory {
-  /** Its running numbers from before the last price. */
-  state?: number[];
   values?: IndicatorValue[];
+  checkpoints?: Checkpoint[];
+  /** Values before this place are still right, once those in front are. */
+  same?: number;
+  /** Set when the first price is another one: where the prices it has seen begin. */
+  front?: number;
+  /** Answer: how many values in front it has changed. */
+  changed?: number;
 }
 
 /** A built-in formula. It writes into `memory.values` and returns them. */
@@ -60,52 +82,104 @@ export interface IndicatorReading extends ScrubIndicator {
   seriesId?: string;
 }
 
-/** One candle as formulas read it. */
-function candlePrice({ time, open, high, low, close, volume = 0 }: CandlePoint, closed: ClosedHours | null): IndicatorPrice {
+/** One point of a line, or one candle, as formulas read it. */
+function toPrice(sample: LiveChartPoint | CandlePoint, closed: ClosedHours | null): IndicatorPrice {
   "worklet";
-  return { time: toRealTime(closed, time), value: close, open, high, low, volume };
+  const time = toRealTime(closed, sample.time);
+  if ("close" in sample) {
+    const { open, high, low, close, volume = 0 } = sample;
+    return { time, value: close, open, high, low, volume };
+  }
+  const { value } = sample;
+  return { time, value, open: value, high: value, low: value, volume: 0 };
 }
 
-/** The points of a line, or finished candles, as formulas read them. */
-export function indicatorHistory(
-  points: LiveChartPoint[],
-  candles: CandlePoint[],
+function isSamePrice(sample: LiveChartPoint | CandlePoint, price: IndicatorPrice): boolean {
+  "worklet";
+  if (!("close" in sample)) return sample.value === price.value;
+  return (
+    sample.close === price.value &&
+    sample.open === price.open &&
+    sample.high === price.high &&
+    sample.low === price.low &&
+    (sample.volume ?? 0) === price.volume
+  );
+}
+
+/** Lists of prices that are brought up to date in place. */
+export interface PriceLists extends Pick<IndicatorPrices, "all" | "times"> {
+  /** Where the forming candle is, or would be. */
+  formingAt: number;
+}
+
+/**
+ * Brings `lists` up to date and says what has changed, or `null` if nothing has. The chart
+ * gets its prices whole, as other objects each time, so they are compared by content.
+ */
+export function updatePrices(
+  lists: PriceLists,
+  /** The points of a line, or finished candles. */
+  samples: LiveChartPoint[] | CandlePoint[],
+  /** Comes after the finished ones, or in place of the last when it is the same. */
+  forming: CandlePoint | null,
   /** Seconds per candle. `null` for a line. */
   candleWidth: number | null,
   closed: ClosedHours | null,
-): Pick<IndicatorPrices, "all" | "times"> {
+  /** When only the forming candle can have changed. */
+  isHistorySame = false,
+): PriceChange | null {
   "worklet";
-  if (candleWidth === null) {
-    return {
-      all: points.map(({ time, value }) => ({
-        time: toRealTime(closed, time), value, open: value, high: value, low: value, volume: 0,
-      })),
-      times: points.map(({ time }) => time),
-    };
-  }
-  return {
-    all: candles.map((candle) => candlePrice(candle, closed)),
-    times: candles.map(({ time }) => time + candleWidth / 2),
-  };
-}
+  const finished = samples.length;
+  const formingAt = forming && samples[finished - 1]?.time === forming.time ? finished - 1 : finished;
+  const count = forming ? formingAt + 1 : finished;
+  const half = (candleWidth ?? 0) / 2;
+  let { all, times } = lists;
+  const seen = all.length;
 
-/** Puts the forming candle after `count` finished ones, or in place of the last when it is the same. */
-export function setFormingPrice(
-  { all, times }: Pick<IndicatorPrices, "all" | "times">,
-  count: number,
-  lastFinished: CandlePoint | undefined,
-  forming: CandlePoint | null,
-  candleWidth: number,
-  closed: ClosedHours | null,
-): void {
-  "worklet";
-  all.length = count;
-  times.length = count;
-  if (lastFinished) all[count - 1] = candlePrice(lastFinished, closed);
-  if (!forming) return;
-  const at = lastFinished?.time === forming.time ? count - 1 : count;
-  all[at] = candlePrice(forming, closed);
-  times[at] = forming.time + candleWidth / 2;
+  let added = 0;
+  let dropped = 0;
+  const first = count === 0 ? NaN : (finished > 0 && formingAt > 0 ? samples[0] : forming ?? samples[0]).time + half;
+  if (!isHistorySame && seen > 0) {
+    if (first < times[0]) {
+      while (added < count && (added === formingAt && forming ? forming : samples[added]).time + half < times[0]) added++;
+    } else {
+      while (dropped < seen && times[dropped] < first) dropped++;
+    }
+  }
+  if (dropped === seen || added === count) {
+    added = 0;
+    dropped = 0;
+  }
+  let same = isHistorySame ? Math.min(lists.formingAt, formingAt) : added;
+  for (; same < count; same++) {
+    const at = same - added + dropped;
+    const sample = same === formingAt && forming ? forming : samples[same];
+    if (at >= seen || times[at] !== sample.time + half || !isSamePrice(sample, all[at])) break;
+  }
+  // Nothing in common: all of it is new.
+  if (same === added) {
+    same = 0;
+    added = 0;
+    dropped = 0;
+  }
+  lists.formingAt = formingAt;
+  if (same === count && added === 0 && dropped === 0 && seen === count) return null;
+
+  if (added > 0 || dropped > 0) {
+    const front = (samples as LiveChartPoint[]).slice(0, added);
+    all = front.map((sample) => toPrice(sample, closed)).concat(all.slice(dropped));
+    times = front.map(({ time }) => time + half).concat(times.slice(dropped));
+    lists.all = all;
+    lists.times = times;
+  }
+  all.length = same;
+  times.length = same;
+  for (let i = same; i < count; i++) {
+    const sample = i === formingAt && forming ? forming : samples[i];
+    all.push(toPrice(sample, closed));
+    times.push(sample.time + half);
+  }
+  return { added, dropped, same };
 }
 
 /**
@@ -129,9 +203,32 @@ export function indicatorSeries(
   };
 }
 
+/** Prices between two checkpoints. */
+const CHECKPOINT_GAP = 128;
+/** Running numbers this close (relative) give the same picture from there on. */
+const STATE_TOLERANCE = 1e-10;
+
+function isSameState(a: number[], b: number[]): boolean {
+  "worklet";
+  return a.every((x, i) => Math.abs(x - b[i]) <= STATE_TOLERANCE * Math.max(Math.abs(x), Math.abs(b[i])));
+}
+
+/** Keeps the running numbers from before the last price, and a few on the way. */
+function addCheckpoint(checkpoints: Checkpoint[], at: number, isLast: boolean, state: number[]): void {
+  "worklet";
+  const count = checkpoints.length;
+  const last = count > 0 ? checkpoints[count - 1].at : -CHECKPOINT_GAP;
+  if (last === at || (!isLast && at - last < CHECKPOINT_GAP)) return;
+  // The one before was only kept for being the last.
+  if (count > 1 && at - checkpoints[count - 2].at < CHECKPOINT_GAP) checkpoints.pop();
+  checkpoints.push({ at, state: state.slice() });
+}
+
 /**
  * Goes through the prices with `step`, which keeps its running numbers in `state`. With a
- * `memory` of these prices it takes only the last step again, so both give the same values.
+ * `memory` it carries on from the last checkpoint before a change. When the first price is
+ * another one it starts again, and stops as soon as its numbers are those of a checkpoint:
+ * what comes after that is known.
  */
 function calculate(
   count: number,
@@ -140,15 +237,44 @@ function calculate(
   step: (state: number[], i: number) => IndicatorValue,
 ): IndicatorValue[] {
   "worklet";
+  const { same = 0, front, values = [], checkpoints: known = [] } = memory ?? {};
+  while (known.length > 0 && known[known.length - 1].at > same) known.pop();
+  const latest = known[known.length - 1];
   const last = count - 1;
-  const kept = memory?.state;
-  const values = kept ? memory.values! : [];
-  const state = kept ? kept.slice() : start;
-  for (let i = kept ? last : 0; i <= last; i++) {
-    if (memory && !kept && i === last) memory.state = state.slice();
-    values[i] = step(state, i);
+  let isSettled = latest !== undefined && front === undefined;
+  let checkpoints = isSettled ? known : [];
+  let state = isSettled ? latest.state.slice() : start;
+  let i = isSettled ? latest.at : 0;
+  let changed = isSettled ? 0 : count;
+  let next = 0;
+  while (i < count) {
+    // From one place with something to do to the next, as most prices need only their step.
+    let stop = i === last ? count : last;
+    if (memory) {
+      addCheckpoint(checkpoints, i, i === last, state);
+      if (i < last) stop = Math.min(last, checkpoints[checkpoints.length - 1].at + CHECKPOINT_GAP);
+    }
+    if (!isSettled) {
+      while (next < known.length && known[next].at <= i) next++;
+      if (next < known.length) stop = Math.min(stop, known[next].at);
+    }
+    // `null` or nothing while a formula warms up, which its running numbers don't say.
+    const before = values[stop - 1];
+    for (; i < stop; i++) values[i] = step(state, i);
+    if (isSettled || known[next]?.at !== i || typeof before !== "number" || values[i - 1] === null) continue;
+    if (!isSameState(state, known[next].state)) continue;
+    isSettled = true;
+    changed = i;
+    checkpoints = checkpoints.concat(known.slice(next));
+    state = latest.state.slice();
+    i = latest.at;
   }
-  if (memory) memory.values = values;
+  values.length = count;
+  if (memory) {
+    memory.values = values;
+    memory.checkpoints = checkpoints;
+    memory.changed = changed;
+  }
   return values;
 }
 
@@ -164,17 +290,19 @@ export function simpleAverage(prices: IndicatorPrice[], period: number, memory?:
 
 /**
  * One step of an exponential average that starts from the first simple average. It keeps
- * a count, a sum and the average from `at` on in `state`.
+ * a count and a sum until then, and the average, from `at` on in `state`.
  */
 function smooth(state: number[], at: number, value: number, period: number): IndicatorValue {
   "worklet";
-  state[at]++;
-  if (state[at] <= period) {
-    state[at + 1] += value;
-    state[at + 2] = state[at + 1] / period;
-    return state[at] === period ? state[at + 2] : null;
+  if (state[at] >= period) {
+    state[at + 2] += (value - state[at + 2]) * (2 / (period + 1));
+    return state[at + 2];
   }
-  state[at + 2] += (value - state[at + 2]) * (2 / (period + 1));
+  state[at]++;
+  state[at + 1] += value;
+  if (state[at] < period) return null;
+  state[at + 2] = state[at + 1] / period;
+  state[at + 1] = 0;
   return state[at + 2];
 }
 
@@ -285,6 +413,94 @@ export function volumeWeightedAverage(prices: IndicatorPrice[], memory?: Indicat
 export function tradedVolume(prices: IndicatorPrice[], memory?: IndicatorMemory): IndicatorValue[] {
   "worklet";
   return calculate(prices.length, memory, [], (_, i) => prices[i].volume);
+}
+
+/** A formula, and whether it is one of ours: only those know about a memory. */
+export interface IndicatorCalculation {
+  compute: IndicatorFormula;
+  isBuiltIn?: boolean;
+}
+
+/** What an indicator keeps from one price to the next. */
+export interface IndicatorCache {
+  by?: IndicatorFormula;
+  colorBy?: "value" | "candle";
+  /** The prices that all below is from. */
+  version?: object;
+  memory: IndicatorMemory;
+  values: IndicatorValue[];
+  /** The values as drawn, in the units of the prices. */
+  points: IndicatorPoint[];
+}
+
+function countDrawn(values: IndicatorValue[], from: number, to: number): number {
+  "worklet";
+  let count = 0;
+  for (let i = from; i < to; i++) if (Number.isFinite(values[i])) count++;
+  return count;
+}
+
+/**
+ * Brings an indicator's values and points up to date. Goes through the changed prices only,
+ * unless the formula is the app's own, which gets a list that it can keep.
+ */
+export function updateIndicator(
+  cache: IndicatorCache,
+  prices: IndicatorPrices,
+  { compute, isBuiltIn }: IndicatorCalculation,
+  colorBy: "value" | "candle",
+): void {
+  "worklet";
+  const { all, times, version, before, added, dropped } = prices;
+  const isSameFormula = cache.by === compute && cache.colorBy === colorBy;
+  if (isSameFormula && cache.version === version) return;
+  const isNext = isBuiltIn && isSameFormula && before !== null && cache.version === before && prices.same > 0;
+  const same = isNext ? prices.same : 0;
+  const old = cache.values;
+  // How many of the last points go, counted before the formula writes over their values.
+  const gone = isNext ? countDrawn(old, same - added + dropped, old.length) : 0;
+  const isMoved = isNext && (added > 0 || dropped > 0);
+  if (!isNext) {
+    cache.memory = {};
+  } else {
+    const { memory } = cache;
+    memory.same = same;
+    memory.front = isMoved ? added : undefined;
+    if (isMoved) {
+      const shift = added - dropped;
+      memory.values = (new Array(added) as IndicatorValue[]).concat(old.slice(dropped));
+      memory.checkpoints = (memory.checkpoints ?? [])
+        .filter(({ at }) => at >= dropped)
+        .map(({ at, state }) => ({ at: at + shift, state }));
+    }
+  }
+  const values = isBuiltIn ? compute(all, cache.memory) : compute(all.slice());
+  cache.by = compute;
+  cache.colorBy = colorBy;
+  cache.version = version;
+  cache.values = values;
+
+  const count = Math.min(values.length, all.length);
+  const addPoints = (points: IndicatorPoint[], from: number, to: number) => {
+    for (let i = from; i < to; i++) {
+      const value = values[i];
+      if (value === null || !Number.isFinite(value)) continue;
+      points.push({ time: times[i], value, up: colorBy === "candle" ? all[i].value >= all[i].open : value >= 0 });
+    }
+    return points;
+  };
+  const changed = isNext ? cache.memory.changed! : count;
+  if (changed >= same) {
+    cache.points = addPoints([], 0, count);
+    return;
+  }
+  let { points } = cache;
+  points.length -= gone;
+  if (isMoved) {
+    const seen = dropped + Math.max(0, changed - added);
+    points = addPoints([], 0, changed).concat(points.slice(countDrawn(old, 0, seen)));
+  }
+  cache.points = addPoints(points, same, count);
 }
 
 /** Index of the first point after a time. */
@@ -409,7 +625,7 @@ function placeInRange(prices: IndicatorPrice[], period: number, smoothing: numbe
   return windowAverage(places, smoothing);
 }
 
-/** For formulas that look back at `count` prices only: the last value needs no others. */
+/** For formulas that look back at `count` prices only: a value needs no others. */
 function fromRecent(
   prices: IndicatorPrice[],
   count: number,
@@ -417,11 +633,25 @@ function fromRecent(
   formula: (prices: IndicatorPrice[]) => IndicatorValue[],
 ): IndicatorValue[] {
   "worklet";
-  const values = memory?.values;
-  if (values) values[prices.length - 1] = formula(prices.slice(-count)).pop()!;
-  const all = values ?? formula(prices);
-  if (memory) memory.values = all;
-  return all;
+  const { values, same = 0, front } = memory ?? {};
+  if (!memory || !values || same === 0) {
+    const all = formula(prices);
+    if (memory) {
+      memory.values = all;
+      memory.changed = all.length;
+    }
+    return all;
+  }
+  const refresh = (from: number, to: number) => {
+    const first = Math.max(0, from - count + 1);
+    const some = formula(prices.slice(first, to));
+    for (let i = from; i < to; i++) values[i] = some[i - first];
+  };
+  memory.changed = front === undefined ? 0 : Math.min(prices.length, front + count - 1);
+  refresh(0, memory.changed);
+  refresh(Math.max(same, memory.changed), prices.length);
+  values.length = prices.length;
+  return values;
 }
 
 /**

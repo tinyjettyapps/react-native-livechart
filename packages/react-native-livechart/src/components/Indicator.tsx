@@ -9,16 +9,18 @@ import {
   bollingerBand,
   exponentialAverage,
   firstAfter,
-  indicatorHistory,
   indicatorSeries,
-  setFormingPrice,
   simpleAverage,
+  updateIndicator,
+  updatePrices,
   volumeWeightedAverage,
-  type IndicatorFormula,
+  type IndicatorCache,
+  type IndicatorCalculation,
   type IndicatorMemory,
   type IndicatorPoint,
   type IndicatorPrices,
   type IndicatorReadouts,
+  type PriceLists,
 } from "../math/indicators";
 import type { IndicatorPanelArea, SetIndicatorPanel } from "../hooks/useIndicatorPanels";
 import { toAxisUnits } from "../math/priceScale";
@@ -30,7 +32,6 @@ import type {
   CandlePoint,
   IndicatorPrice,
   IndicatorProps,
-  IndicatorValue,
   LiveChartPalette,
   LiveChartPoint,
   MovingAverageProps,
@@ -136,6 +137,47 @@ export function IndicatorLayer({
   );
 }
 
+/** A source's prices, kept so that a change costs only what is new. */
+interface PriceCache {
+  lists: PriceLists;
+  /** What the lists were made for. */
+  candleWidth?: number | null;
+  closedHours?: ClosedHours | null;
+  /** The finished prices they came from. */
+  from?: object;
+  prices?: IndicatorPrices;
+}
+
+/** The prices as indicators read them: the same object as before when nothing has changed. */
+function readPrices(
+  cache: PriceCache,
+  samples: LiveChartPoint[] | CandlePoint[],
+  /** Another object each time these may have changed. */
+  from: object,
+  forming: CandlePoint | null,
+  candleWidth: number | null,
+  closedHours: ClosedHours | null,
+  series: IndicatorPrices["series"],
+): IndicatorPrices {
+  "worklet";
+  const last = cache.prices;
+  const isSameKind = last && cache.candleWidth === candleWidth && cache.closedHours === closedHours;
+  if (!isSameKind) cache.lists = { all: [], times: [], formingAt: 0 };
+  const { lists } = cache;
+  const change = updatePrices(lists, samples, forming, candleWidth, closedHours, isSameKind && cache.from === from);
+  cache.from = from;
+  cache.candleWidth = candleWidth;
+  cache.closedHours = closedHours;
+  if (isSameKind && !change && last.series?.id === series?.id && last.series?.name === series?.name) return last;
+  const { all, times } = lists;
+  const { added, dropped, same } = change ?? { added: 0, dropped: 0, same: all.length };
+  const prices = {
+    all, times, version: {}, before: last?.version ?? null, added, dropped, same, candleWidth, series,
+  };
+  cache.prices = prices;
+  return prices;
+}
+
 /** Hands `LiveChart`'s prices to its indicators. */
 export function ChartPrices({
   points,
@@ -157,24 +199,12 @@ export function ChartPrices({
   const line = candleWidth === null ? points : null;
   const finished = candleWidth === null ? null : candles;
   const forming = candleWidth === null ? null : liveCandle;
-  const history = useDerivedValue(() => {
-    const all = finished?.get();
-    const lists = indicatorHistory(line?.get() ?? [], all ?? [], candleWidth, closedHours);
-    return { ...lists, last: all?.[all.length - 1] };
-  });
-  // Finished candles change rarely and the forming one many times a second, so only that
-  // one is replaced, in the same two lists.
-  const listsRef = useRef<{ from?: object; all: IndicatorPrice[]; times: number[] }>({ all: [], times: [] });
+  // Finished prices change rarely and the forming candle many times a second.
+  const history = useDerivedValue(() => ({ samples: finished?.get() ?? line?.get() ?? [] }));
+  const cacheRef = useRef<PriceCache>({ lists: { all: [], times: [], formingAt: 0 } });
   const prices = useDerivedValue<IndicatorPrices>(() => {
     const from = history.get();
-    if (listsRef.current.from !== from) {
-      listsRef.current = { from, all: from.all.slice(), times: from.times.slice() };
-    }
-    const { all, times } = listsRef.current;
-    if (forming && candleWidth !== null) {
-      setFormingPrice({ all, times }, from.all.length, from.last, forming.get(), candleWidth, closedHours);
-    }
-    return { all, times, history: from, candleWidth, series: null };
+    return readPrices(cacheRef.current, from.samples, from, forming?.get() ?? null, candleWidth, closedHours, null);
   });
   const source = useMemo(() => ({ prices, panel: null }), [prices]);
   return <IndicatorSourceContext.Provider value={source}>{children}</IndicatorSourceContext.Provider>;
@@ -219,18 +249,14 @@ function PickedSeries({
     while (last >= 0 && samples[last].time > head) last--;
     return last < 0 ? -Infinity : samples[last].time;
   }, [all, seriesId, presentationTime]);
+  const cacheRef = useRef<PriceCache>({ lists: { all: [], times: [], formingAt: 0 } });
   const prices = useDerivedValue<IndicatorPrices>(() => {
     const item = indicatorSeries(all.get(), seriesId, lastTime.get());
-    if (!item) return { all: [], times: [], history: {}, candleWidth: null, series: null };
-    const { data, candles = [], liveCandle = null } = item;
-    const candleWidth = item.candles ? seriesCandleWidth(item) : null;
-    const series = { id: item.id, name: item.label ?? item.id };
-    if (item.visible === false) return { all: [], times: [], history: {}, candleWidth, series };
-    const lists = indicatorHistory(data, candles, candleWidth, null);
-    if (candleWidth !== null) {
-      setFormingPrice(lists, candles.length, candles[candles.length - 1], liveCandle, candleWidth, null);
-    }
-    return { ...lists, history: lists, candleWidth, series };
+    const { data = [], candles, liveCandle = null } = (item?.visible !== false && item) || {};
+    const candleWidth = item?.candles ? seriesCandleWidth(item) : null;
+    const series = item ? { id: item.id, name: item.label ?? item.id } : null;
+    const forming = candles ? liveCandle : null;
+    return readPrices(cacheRef.current, candles ?? data, {}, forming, candleWidth, null, series);
   }, [all, seriesId, lastTime]);
   const source = useMemo(
     () => ({ prices, panel, units: mode && { mode, drawn: onAxis } }),
@@ -242,25 +268,6 @@ function PickedSeries({
 /** The prices around this indicator. */
 export function useIndicatorSource(): IndicatorSource {
   return useContext(IndicatorSourceContext)!;
-}
-
-/** A formula, and whether it is one of ours: only those know about a memory. */
-export interface IndicatorCalculation {
-  compute: IndicatorFormula;
-  isBuiltIn?: boolean;
-}
-
-/** What an indicator keeps between prices, so that a moving last price costs one step. */
-interface IndicatorCache {
-  by?: IndicatorFormula;
-  /** What `values` were calculated from. */
-  prices?: IndicatorPrices;
-  length?: number;
-  memory: IndicatorMemory;
-  values: IndicatorValue[];
-  /** The values as drawn, and how many of them come before the last price. */
-  points?: IndicatorPoint[];
-  settled: number;
 }
 
 /**
@@ -295,57 +302,24 @@ export function useIndicatorValues({
   // Not captured otherwise: they would run this on every frame.
   const edge = units && timestamp;
   const width = units && displayWindow;
-  const cacheRef = useRef<IndicatorCache>({ memory: {}, values: [], settled: 0 });
+  const cacheRef = useRef<IndicatorCache>({ memory: {}, values: [], points: [] });
   const points = useDerivedValue<{ all: IndicatorPoint[] }>(() => {
     const cache = cacheRef.current;
     const from = prices.get();
-    const { all, times, series } = from;
-    const count = all.length;
-    const isSameHistory =
-      cache.by === compute && cache.prices?.history === from.history && cache.length === count;
-    // Scrolling moves the units, not the prices.
-    if (!isSameHistory || cache.prices !== from) {
-      if (!isSameHistory) cache.memory = {};
-      // The lists are used again for the next price, so the app's own formula gets a copy.
-      cache.values = isBuiltIn ? compute(all, cache.memory) : compute(all.slice());
-      cache.by = compute;
-      cache.prices = from;
-      cache.length = count;
+    updateIndicator(cache, from, { compute, isBuiltIn }, colorBy);
+    // The list itself can be the same one, and only another object tells the ones below.
+    if (!mode || !drawn || !edge || !width) return { all: cache.points };
+    const end = edge.get();
+    const start = end - width.get();
+    const base = indicatorSeries(drawn.get(), from.series?.id)?.base ?? NaN;
+    const result: IndicatorPoint[] = [];
+    // The line enters from the last one before the left edge, and leaves to the first after the right one.
+    for (let i = Math.max(0, firstAfter(cache.points, start) - 1); i < cache.points.length; i++) {
+      const { time, value: price, up } = cache.points[i];
+      const value = toAxisUnits(price, base, mode);
+      result.push({ time, value, up: colorBy === "candle" ? up : value >= 0, price });
+      if (time > end) break;
     }
-    const { values } = cache;
-    let base = NaN;
-    let first = 0;
-    let end = Infinity;
-    if (mode && drawn && edge && width) {
-      base = indicatorSeries(drawn.get(), series?.id)?.base ?? NaN;
-      end = edge.get();
-      const start = end - width.get();
-      // The line enters from the last one before the left edge.
-      let last = count;
-      while (first < last) {
-        const mid = (first + last) >> 1;
-        if (times[mid] < start) first = mid + 1;
-        else last = mid;
-      }
-      first = Math.max(0, first - 1);
-    }
-    let result: IndicatorPoint[] = [];
-    if (isBuiltIn && isSameHistory && !mode && cache.points) {
-      first = Math.max(0, count - 1);
-      result = cache.points;
-      result.length = cache.settled;
-    }
-    cache.points = mode ? undefined : result;
-    for (let i = first; i < Math.min(values.length, count); i++) {
-      if (times[i - 1] > end) break;
-      if (i === count - 1) cache.settled = result.length;
-      const price = values[i];
-      if (price === null || !Number.isFinite(price)) continue;
-      const value = mode ? toAxisUnits(price, base, mode) : price;
-      const up = colorBy === "candle" ? all[i].value >= all[i].open : value >= 0;
-      result.push(mode ? { time: times[i], value, up, price } : { time: times[i], value, up });
-    }
-    // The list itself is kept, and only another object tells the ones below.
     return { all: result };
   });
 

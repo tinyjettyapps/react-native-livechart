@@ -34,6 +34,20 @@ jest.mock("../src/hooks/useCrosshair", () => {
     },
   };
 });
+/** Gets each price as it is made. */
+let mockOnPrice: ((price: IndicatorPrice) => void) | null = null;
+jest.mock("../src/math/indicators", () => {
+  const actual = jest.requireActual("../src/math/indicators");
+  return {
+    ...actual,
+    // Wrapped here, as the worklets that call it keep the one they were made with.
+    updatePrices: (...args: Parameters<typeof actual.updatePrices>) => {
+      const change = actual.updatePrices(...args);
+      if (mockOnPrice && change) ((args[0] as formulas.PriceLists).all).slice(change.same).forEach(mockOnPrice);
+      return change;
+    },
+  };
+});
 const mockBars = jest.fn();
 jest.mock("../src/draw/candleBodyPath", () => {
   const actual = jest.requireActual("../src/draw/candleBodyPath");
@@ -97,6 +111,7 @@ describe.each(Object.entries(FORMULAS))("%s with a memory", (_, formula) => {
     const prices = read(count);
     const memory: IndicatorMemory = {};
     formula(prices, memory);
+    memory.same = count - 1;
     const random = noise(9);
     for (let i = 0; i < 5; i++) {
       const { open, high, low, close, volume } = randomCandle(random, 0);
@@ -111,6 +126,7 @@ describe.each(Object.entries(FORMULAS))("%s with a memory", (_, formula) => {
       const prices = read(count, () => reads++);
       const memory: IndicatorMemory = {};
       formula(prices, memory);
+      memory.same = count - 1;
       reads = 0;
       formula(prices, memory);
       return reads;
@@ -221,37 +237,41 @@ describe("in a chart", () => {
     }
   });
 
-  it("takes one step per indicator for a price, with any number of candles", async () => {
-    const { indicatorHistory } = formulas;
+  it("takes a few steps per indicator for a price or a new candle, with any number of candles", async () => {
     const work = async (count: number) => {
       let reads = 0;
-      const history = jest.spyOn(formulas, "indicatorHistory").mockImplementation((...args) => {
-        const lists = indicatorHistory(...args);
-        for (const price of lists.all) {
-          const { value: close, volume } = price;
-          Object.defineProperties(price, {
-            value: { get: () => (reads++, close) }, volume: { get: () => (reads++, volume) },
-          });
-        }
-        return lists;
-      });
+      mockOnPrice = (price) => {
+        const { value: close, volume } = price;
+        Object.defineProperties(price, {
+          value: { get: () => (reads++, close) }, volume: { get: () => (reads++, volume) },
+        });
+      };
       candles.set(make(count));
       liveCandle.set(randomCandle(random, START + count * WIDTH));
       const { unmount } = await show(<><MovingAverage /><Vwap /><Volume /><Rsi /><Macd /></>);
       const checks = jest.spyOn(Number, "isFinite");
-      history.mockClear();
-      reads = 0;
-      await change(() => liveCandle.set(randomCandle(random, START + count * WIDTH)));
-      const counts = { reads, checks: checks.mock.calls.length, histories: history.mock.calls.length };
+      const measure = async (write: () => void) => {
+        reads = 0;
+        checks.mockClear();
+        await change(write);
+        return { reads, checks: checks.mock.calls.length };
+      };
+      const price = await measure(() => liveCandle.set(randomCandle(random, START + count * WIDTH)));
+      const candle = await measure(() => {
+        const next = candles.get().concat(liveCandle.get()!);
+        candles.set(next);
+        liveCandle.set(randomCandle(random, START + (count + 1) * WIDTH));
+      });
+      const counts = { price, candle: { checks: candle.checks } };
       checks.mockRestore();
-      history.mockRestore();
+      mockOnPrice = null;
       await unmount();
       return counts;
     };
     const few = await work(100);
     expect(await work(1000)).toEqual(few);
-    expect(few.histories).toBe(0);
-    expect(few.reads).toBeGreaterThan(0);
+    expect(few.price.reads).toBeGreaterThan(0);
+    expect(few.candle.checks).toBeGreaterThan(0);
   });
 
   it("gives the app's own formula lists that it can keep", async () => {

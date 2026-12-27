@@ -24,6 +24,7 @@ import {
   stochasticD,
   stochasticK,
   tradedVolume,
+  type IndicatorCalculation,
   type IndicatorMemory,
   type IndicatorReadouts,
 } from "../math/indicators";
@@ -46,7 +47,6 @@ import {
   useIndicatorChart,
   useIndicatorSource,
   useIndicatorValues,
-  type IndicatorCalculation,
   type IndicatorRanges,
 } from "./Indicator";
 

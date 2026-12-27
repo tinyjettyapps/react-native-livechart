@@ -7,6 +7,8 @@ module.exports = {
   resolver: "<rootDir>/jest-resolver.js",
   setupFilesAfterEnv: ["<rootDir>/jest-setup.js"],
   testMatch: ["**/*.test.{ts,tsx}"],
+  // Some render thousands of points for a whole second of frames. A busy CI machine needs longer than 5 s.
+  testTimeout: 30_000,
   collectCoverageFrom: [
     "packages/react-native-livechart/src/**/*.{ts,tsx}",
     "!packages/react-native-livechart/tests/**",

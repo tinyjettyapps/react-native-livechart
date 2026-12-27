@@ -13,8 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `BollingerBands` and `Vwap`, or your own formula with
   `<Indicator compute={...} />`. They read the chart's prices themselves, are
   calculated on the UI thread when a price changes, and the price range makes room
-  for them. Charts without children are unchanged. A new price recalculates only the
-  last value of the ready-made ones, so a long history costs nothing while it streams.
+  for them. Charts without children are unchanged. The ready-made ones go only
+  through what has changed: one step for a price or a new candle, and for an older page
+  that page and a little after it. A long history costs nothing while it streams.
 - Indicator panels above or below the price: `Volume`, `Rsi`, `Macd`,
   `Stochastic` and `Atr`, or your own with `IndicatorPanel`, `Indicator` and
   `IndicatorBars`. `position` and `height` place them.
@@ -193,6 +194,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Indicators no longer start over when a candle finishes, an older page is loaded or a
+  line drops its oldest point. With eleven of them on 5,000 candles that is about 1 ms instead
+  of 30 for a new candle, and 8 for a page of 500 (measured without a JIT, as on phones). After a
+  page the older values can differ from a fresh calculation in the tenth digit.
 - Charts no longer project markers every frame for hit-testing; they do it when
   a touch arrives. New markers that look like existing ones no longer rebuild
   the marker texture.
