@@ -168,6 +168,18 @@ describe("price alerts", () => {
     expect(screen.told()).toEqual(["BTC fell below 49,980, now 49,970"]);
   });
 
+  it("is deleted after a tap on its tag, and its message goes with a tap", async () => {
+    const screen = await open();
+    await screen.press("+ Alert");
+    await trade(50_030);
+    await screen.press("BTC rose above 50,025, now 50,030");
+    expect(screen.told()).toEqual([]);
+    await act(async () => props().onReferenceLinePress!(alerts()[0], 0));
+    await screen.press("Delete alert");
+    expect(alerts()).toEqual([]);
+    expect(onDisk().BTC).toEqual([]);
+  });
+
   it("puts the next one beside the first, in the coin's own price steps", async () => {
     const screen = await open();
     prices.ETH = 3000.4;
