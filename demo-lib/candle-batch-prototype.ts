@@ -158,10 +158,9 @@ function emitCandleBatch(
   displayMin: number,
   displayMax: number,
   candleWidthSecs: number,
-  metrics?: CandleMetrics,
+  metrics: CandleMetrics = CANDLE_METRICS_DEFAULTS,
 ): void {
   "worklet";
-  metrics ??= CANDLE_METRICS_DEFAULTS;
   const chartW = canvasW - padding.left - padding.right;
   const chartH = canvasH - padding.top - padding.bottom;
   const valRange = displayMax - displayMin;

@@ -11,7 +11,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import type { ResolvedPerSeriesTooltipConfig } from "../core/resolveConfig";
 import type { MultiEngineState } from "../core/useLiveChartEngine";
 import { lineTipX, type ChartPadding } from "../draw/line";
-import { indicatorReadings, indicatorValues, type IndicatorReadouts } from "../math/indicators";
+import { indicatorReadings, type IndicatorReadouts } from "../math/indicators";
 import type { ScrubPointMulti } from "../types";
 import {
   computePerSeriesTooltipLayout,
@@ -29,7 +29,6 @@ import {
   SCRUB_FAIL_Y_PX,
   startPlainScrub,
   type CrosshairState,
-  type TooltipRow,
   updatePlainScrub,
 } from "./crosshairShared";
 import {
@@ -202,13 +201,13 @@ export function useCrosshairSeries(
       : scrubX.get();
     const time = scrubTime.get();
     const { formatValue, config } = tooltip;
-    const rows: TooltipRow[] = [];
-    if (readouts && active && time >= 0) {
-      for (const { panel, label, value, color, seriesId } of indicatorReadings(readouts.get(), time)) {
-        if (panel !== null) continue;
-        rows.push({ text: `${label} ${config.formatSeriesValue?.(value, seriesId!) ?? formatValue(value)}`, color });
-      }
-    }
+    const rows = readouts && active && time >= 0
+      ? indicatorReadings(readouts.get(), time)
+          .filter(({ panel }) => panel === null)
+          .map(({ label, value, color, seriesId }) => ({
+            text: `${label} ${config.formatSeriesValue?.(value, seriesId!) ?? formatValue(value)}`, color,
+          }))
+      : undefined;
     return computePerSeriesTooltipLayout(
       active,
       anchorX,
@@ -279,7 +278,7 @@ export function useCrosshairSeries(
           y: dotY,
           primary: r.primary,
           series: r.seriesValues,
-          indicators: readouts && indicatorValues(readouts.get(), time),
+          indicators: readouts && indicatorReadings(readouts.get(), time).map(({ label, value }) => ({ label, value })),
         }),
         markers: markerOptions ? scrubMarkers.get() : undefined,
       };
