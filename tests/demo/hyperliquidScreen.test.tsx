@@ -142,17 +142,9 @@ it("shows the full date under the finger, and a short one on the axis with the d
   expect(text((props().scrub as { formatTime: never }).formatTime, 2026, 11, 7, 23, 45)).toBe("7 Dec 2026 23:45");
   expect(text(props().formatTime, 2026, 11, 7, 23, 45)).toBe("23:45");
   expect(text(props().formatTime, 2026, 11, 8, 0, 0)).toBe("8 Dec");
-  // One date a day: the long label would push its neighbours out.
   expect(text(props().formatTime, 2026, 11, 8, 0, 10)).toBe("00:10");
 
-  await press("15m");
-  await act(async () => props().onVisibleRangeChange!({ startSec: START, endSec: START + 42 * 900, following: true }));
-  expect(text(props().formatTime, 2026, 11, 8, 3)).toBe("8 Dec 03:00");
-  expect(text(props().formatTime, 2026, 11, 8, 7)).toBe("07:00");
-  await act(async () => props().onVisibleRangeChange!({ startSec: START, endSec: START + 2 * DAY, following: true }));
-  expect(text(props().formatTime, 2026, 11, 8, 8)).toBe("8 Dec 08:00");
-  await act(async () => props().onVisibleRangeChange!({ startSec: START, endSec: START + 7 * DAY, following: true }));
-  expect(text(props().formatTime, 2020, 11, 8, 8)).toBe("8 Dec 2020");
+  expect(text(props().formatTime, 2020, 11, 8)).toBe("8 Dec 2020");
 
   await press("Live trades");
   expect(text((props().scrub as { formatTime: never }).formatTime, 2026, 11, 7, 23, 45, 6)).toBe("7 Dec 2026 23:45:06");

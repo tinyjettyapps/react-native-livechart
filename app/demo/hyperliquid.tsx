@@ -19,7 +19,6 @@ import {
   type LiveChartHandle,
   type PriceCrossEvent,
   type ReferenceLine,
-  type VisibleRange,
 } from "react-native-livechart";
 import { useAnimatedReaction, type SharedValue } from "react-native-reanimated";
 import { runOnJS } from "react-native-worklets";
@@ -143,53 +142,13 @@ function formatSecond(time: number) {
   return `${clock(date)}:${twoDigits(date.getSeconds())}`;
 }
 
-/** The time, with the date on the first label of a day. */
-function firstOfDay(time: number, hours: number) {
+/** Labels further apart than hours are at midnight too. */
+function formatDayOrMinute(time: number) {
   "worklet";
   const date = new Date(time * 1000);
-  if (date.getHours() >= hours) return clock(date);
-  // Labels are on whole hours of UTC, so not everywhere at midnight.
-  return date.getHours() + date.getMinutes() === 0 ? day(date) : `${day(date)} ${clock(date)}`;
-}
-
-function formatMinute(time: number) {
-  "worklet";
-  // 00:10 and 00:30 have a label before them, unless only whole hours of UTC do.
-  const date = new Date(time * 1000);
-  return date.getMinutes() === 0 || time % 3600 === 0 ? firstOfDay(time, 1) : clock(date);
-}
-
-const hoursApart = (hours: number) => (time: number) => {
-  "worklet";
-  return firstOfDay(time, hours);
-};
-
-function formatDayHour(time: number) {
-  "worklet";
-  const date = new Date(time * 1000);
-  return `${day(date)} ${clock(date)}`;
-}
-
-function formatDay(time: number) {
-  "worklet";
-  const date = new Date(time * 1000);
+  if (date.getHours() + date.getMinutes() > 0) return clock(date);
   const year = date.getFullYear();
   return year === THIS_YEAR ? day(date) : `${day(date)} ${year}`;
-}
-
-const FORMAT_AXIS = {
-  minutes: formatMinute, hours2: hoursApart(2), hours4: hoursApart(4), hours8: hoursApart(8),
-  dayHours: formatDayHour, days: formatDay,
-};
-
-/** By how far apart the labels are on a phone. */
-function axisLabelsFor(windowSeconds: number): keyof typeof FORMAT_AXIS {
-  const hours = windowSeconds / 3600;
-  if (hours <= 4) return "minutes";
-  if (hours <= 8) return "hours2";
-  if (hours <= 16) return "hours4";
-  if (hours <= 24) return "hours8";
-  return hours <= 72 ? "dayHours" : "days";
 }
 
 // Under the finger.
@@ -393,14 +352,6 @@ export default function HyperliquidScreen() {
   );
 
   const chartRef = useRef<LiveChartHandle>(null);
-  const [axisLabels, setAxisLabels] = useState(axisLabelsFor(timeWindow));
-  const handleRange = useCallback(
-    (range: VisibleRange) => {
-      handleVisibleRange(range);
-      setAxisLabels(axisLabelsFor(range.endSec - range.startSec));
-    },
-    [handleVisibleRange],
-  );
   // Another market or time scale starts at the latest price. Candles, line and indicators
   // stay where the chart is.
   const pickCoin = (next: string) => {
@@ -473,7 +424,7 @@ export default function HyperliquidScreen() {
               theme={APP_THEME}
               accentColor={ACCENT}
               formatValue={formatPrice}
-              formatTime={isTrades ? formatSecond : FORMAT_AXIS[axisLabels]}
+              formatTime={isTrades ? formatSecond : formatDayOrMinute}
               priceScale={isPercent ? "percentage" : "linear"}
               line={{ curve: "linear" }}
               timeScroll
@@ -481,7 +432,7 @@ export default function HyperliquidScreen() {
               scrub={{ formatTime: isTrades ? formatFullSecond : formatFull }}
               yAxis={{ scaleGesture: true }}
               resetButton
-              onVisibleRangeChange={handleRange}
+              onVisibleRangeChange={handleVisibleRange}
               // The range comes once a second, and at once for this one. So a fast scroll loads in time.
               onReachStart={noop}
               referenceLines={alertLines}
