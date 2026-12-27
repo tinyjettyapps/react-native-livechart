@@ -194,6 +194,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- `scrub.seriesTooltip` runs two calculations per move for any number of series, instead of 9
+  and 16 more for each. Scrubbing five linked charts of three series takes 200 a frame, from 465.
 - Indicators no longer start over when a candle finishes, an older page is loaded or a
   line drops its oldest point. With eleven of them on 5,000 candles that is about 1 ms instead
   of 30 for a new candle, and 8 for a page of 500 (measured without a JIT, as on phones). After a

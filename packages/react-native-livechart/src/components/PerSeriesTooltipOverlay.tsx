@@ -5,7 +5,7 @@ import {
   Text as SkiaText,
   type SkFont,
 } from "@shopify/react-native-skia";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   useDerivedValue,
   type DerivedValue,
@@ -13,232 +13,89 @@ import {
 } from "react-native-reanimated";
 import type { ResolvedPerSeriesTooltipConfig } from "../core/resolveConfig";
 import type { TooltipLayout } from "../hooks/crosshairShared";
+import { useFields } from "../hooks/useFields";
 import type { LiveChartPalette } from "../types";
 
 type TooltipLayoutValue =
   | SharedValue<TooltipLayout>
   | DerivedValue<TooltipLayout>;
 
-function TimePill({
-  layout,
-  font,
-  palette,
-  config,
-  background,
-  color,
-  borderColor,
-}: {
-  layout: TooltipLayoutValue;
-  font: SkFont;
-  palette: LiveChartPalette;
-  config: ResolvedPerSeriesTooltipConfig;
-  background?: string;
-  color?: string;
-  borderColor?: string;
-}) {
-  const opacity = useDerivedValue(() =>
-    layout.value.perSeries?.timePill ? 1 : 0,
-  );
-  const x = useDerivedValue(
-    () => layout.value.perSeries?.timePill?.x ?? -400,
-  );
-  const y = useDerivedValue(
-    () => layout.value.perSeries?.timePill?.y ?? 0,
-  );
-  const w = useDerivedValue(
-    () => layout.value.perSeries?.timePill?.w ?? 0,
-  );
-  const h = useDerivedValue(
-    () => layout.value.perSeries?.timePill?.h ?? 0,
-  );
-  const text = useDerivedValue(
-    () => layout.value.perSeries?.timePill?.text ?? "",
-  );
-  const textX = useDerivedValue(
-    () => layout.value.perSeries?.timePill?.textX ?? -400,
-  );
-  const baselineY = useDerivedValue(
-    () => layout.value.perSeries?.timePill?.baselineY ?? 0,
-  );
-  const clip = useDerivedValue(() => ({
-    x: layout.value.perSeries?.timePill?.x ?? -400,
-    y: layout.value.perSeries?.timePill?.y ?? 0,
-    width: layout.value.perSeries?.timePill?.w ?? 0,
-    height: layout.value.perSeries?.timePill?.h ?? 0,
-  }));
+const NUMBERS = [
+  "opacity", "x", "y", "w", "h", "baselineY", "textX", "anchorX", "anchorY", "dotX", "dotY", "labelX", "valueX",
+] as const;
+const TEXTS = ["text", "label", "value", "color"] as const;
 
-  return (
-    <Group opacity={opacity}>
-      <RoundedRect
-        x={x}
-        y={y}
-        width={w}
-        height={h}
-        r={config.timePillRadius}
-        color={background ?? palette.tooltipBg}
-      />
-      <RoundedRect
-        x={x}
-        y={y}
-        width={w}
-        height={h}
-        r={config.timePillRadius}
-        color={borderColor ?? palette.tooltipBorder}
-        style="stroke"
-        strokeWidth={1}
-      />
-      <Group clip={clip}>
-        <SkiaText
-          x={textX}
-          y={baselineY}
-          text={text}
-          font={font}
-          color={color ?? palette.tooltipText}
-        />
-      </Group>
-    </Group>
-  );
+/** Every prop of every label, numbered: 0 is the time and 1 the first series. */
+type LabelFields = { [K in `${(typeof NUMBERS)[number]}${number}`]: number } & {
+  [K in `${(typeof TEXTS)[number]}${number}`]: string;
+} & { [K in `clip${number}`]: { x: number; y: number; width: number; height: number } };
+
+const labelKeys = (count: number) =>
+  Array.from({ length: count + 1 }, (_, i) =>
+    [...NUMBERS, ...TEXTS, "clip" as const].map((name) => `${name}${i}` as const),
+  ).flat();
+
+/** One field per prop, so that a label's part that kept its value notifies nobody. */
+function labelFields(perSeries: TooltipLayout["perSeries"], count: number): LabelFields {
+  "worklet";
+  const out: LabelFields = {};
+  for (let i = 0; i <= count; i++) {
+    const time = i === 0 ? perSeries?.timePill : undefined;
+    const pill = i > 0 ? perSeries?.pills[i - 1] : undefined;
+    const { x = -400, y = 0, w = 0, h = 0, baselineY = 0 } = time ?? pill ?? {};
+    out[`opacity${i}`] = time || pill ? 1 : 0;
+    out[`x${i}`] = x;
+    out[`y${i}`] = y;
+    out[`w${i}`] = w;
+    out[`h${i}`] = h;
+    out[`clip${i}`] = { x, y, width: w, height: h };
+    out[`baselineY${i}`] = baselineY;
+    out[`text${i}`] = time?.text ?? "";
+    out[`textX${i}`] = time?.textX ?? -400;
+    out[`anchorX${i}`] = pill?.anchorX ?? -400;
+    out[`anchorY${i}`] = pill?.anchorY ?? -400;
+    out[`dotX${i}`] = pill?.dotX ?? -400;
+    out[`dotY${i}`] = pill?.dotY ?? -400;
+    out[`color${i}`] = pill?.color ?? "#000000";
+    out[`label${i}`] = pill?.label ?? "";
+    out[`labelX${i}`] = pill?.labelX ?? -400;
+    out[`value${i}`] = pill?.value ?? "";
+    out[`valueX${i}`] = pill?.valueX ?? -400;
+  }
+  return out;
 }
 
-function SeriesPill({
+type Fields = { [K in keyof LabelFields]: SharedValue<LabelFields[K]> };
+
+function Box({
   index,
-  layout,
-  font,
-  palette,
-  config,
+  fields,
+  radius,
   background,
-  labelColor,
-  valueColor,
   borderColor,
 }: {
   index: number;
-  layout: TooltipLayoutValue;
-  font: SkFont;
-  palette: LiveChartPalette;
-  config: ResolvedPerSeriesTooltipConfig;
-  background?: string;
-  labelColor?: string;
-  valueColor?: string;
-  borderColor?: string;
+  fields: Fields;
+  radius: number;
+  background: string;
+  borderColor: string;
 }) {
-  const opacity = useDerivedValue(() => {
-    const pills = layout.value.perSeries?.pills;
-    return pills && index < pills.length ? 1 : 0;
-  });
-  const x = useDerivedValue(
-    () => layout.value.perSeries?.pills[index]?.x ?? -400,
-  );
-  const y = useDerivedValue(
-    () => layout.value.perSeries?.pills[index]?.y ?? 0,
-  );
-  const w = useDerivedValue(
-    () => layout.value.perSeries?.pills[index]?.w ?? 0,
-  );
-  const h = useDerivedValue(
-    () => layout.value.perSeries?.pills[index]?.h ?? 0,
-  );
-  const anchorX = useDerivedValue(
-    () => layout.value.perSeries?.pills[index]?.anchorX ?? -400,
-  );
-  const anchorY = useDerivedValue(
-    () => layout.value.perSeries?.pills[index]?.anchorY ?? -400,
-  );
-  const dotX = useDerivedValue(
-    () => layout.value.perSeries?.pills[index]?.dotX ?? -400,
-  );
-  const dotY = useDerivedValue(
-    () => layout.value.perSeries?.pills[index]?.dotY ?? -400,
-  );
-  const dotColor = useDerivedValue(
-    () => layout.value.perSeries?.pills[index]?.color ?? palette.tooltipText,
-  );
-  const label = useDerivedValue(
-    () => layout.value.perSeries?.pills[index]?.label ?? "",
-  );
-  const labelX = useDerivedValue(
-    () => layout.value.perSeries?.pills[index]?.labelX ?? -400,
-  );
-  const value = useDerivedValue(
-    () => layout.value.perSeries?.pills[index]?.value ?? "",
-  );
-  const valueX = useDerivedValue(
-    () => layout.value.perSeries?.pills[index]?.valueX ?? -400,
-  );
-  const baselineY = useDerivedValue(
-    () => layout.value.perSeries?.pills[index]?.baselineY ?? 0,
-  );
-  const clip = useDerivedValue(() => ({
-    x: layout.value.perSeries?.pills[index]?.x ?? -400,
-    y: layout.value.perSeries?.pills[index]?.y ?? 0,
-    width: layout.value.perSeries?.pills[index]?.w ?? 0,
-    height: layout.value.perSeries?.pills[index]?.h ?? 0,
-  }));
-
+  const box = {
+    x: fields[`x${index}`],
+    y: fields[`y${index}`],
+    width: fields[`w${index}`],
+    height: fields[`h${index}`],
+    r: radius,
+  };
   return (
-    <Group opacity={opacity}>
-      <Circle
-        cx={anchorX}
-        cy={anchorY}
-        r={config.intersectionDotSize / 2}
-        color={dotColor}
-      />
-      <RoundedRect
-        x={x}
-        y={y}
-        width={w}
-        height={h}
-        r={config.seriesPillRadius}
-        color={background ?? palette.tooltipBg}
-      />
-      <RoundedRect
-        x={x}
-        y={y}
-        width={w}
-        height={h}
-        r={config.seriesPillRadius}
-        color={borderColor ?? palette.tooltipBorder}
-        style="stroke"
-        strokeWidth={1}
-      />
-      <Group clip={clip}>
-        <Circle
-          cx={dotX}
-          cy={dotY}
-          r={config.seriesPillDotSize / 2}
-          color={dotColor}
-        />
-        <SkiaText
-          x={labelX}
-          y={baselineY}
-          text={label}
-          font={font}
-          color={labelColor ?? palette.tooltipText}
-        />
-        <SkiaText
-          x={valueX}
-          y={baselineY}
-          text={value}
-          font={font}
-          color={valueColor ?? labelColor ?? palette.tooltipText}
-        />
-      </Group>
-    </Group>
+    <>
+      <RoundedRect {...box} color={background} />
+      <RoundedRect {...box} color={borderColor} style="stroke" strokeWidth={1} />
+    </>
   );
 }
 
-/** Skia-only per-series tooltip renderer; every position is SharedValue-driven. */
-export function PerSeriesTooltipOverlay({
-  layout,
-  font,
-  palette,
-  config,
-  seriesCount,
-  opacity,
-  tooltipBackground,
-  tooltipColor,
-  tooltipBorderColor,
-  indicatorRows,
-}: {
+interface PerSeriesTooltipOverlayProps {
   layout: TooltipLayoutValue;
   font: SkFont;
   palette: LiveChartPalette;
@@ -251,45 +108,106 @@ export function PerSeriesTooltipOverlay({
   tooltipBorderColor?: string;
   /** Indicator values, drawn in the time pill below the time. */
   indicatorRows?: ReactNode;
-}) {
+}
+
+/** Skia-only per-series tooltip renderer; every position is SharedValue-driven. */
+export function PerSeriesTooltipOverlay(props: PerSeriesTooltipOverlayProps) {
+  // Its shared values are made once, for this many labels.
+  return <Labels key={props.seriesCount} {...props} />;
+}
+
+function Labels({
+  layout,
+  font,
+  palette,
+  config,
+  seriesCount,
+  opacity,
+  tooltipBackground,
+  tooltipColor,
+  tooltipBorderColor,
+  indicatorRows,
+}: PerSeriesTooltipOverlayProps) {
   const timeBackground =
-    config.timePillBackground ?? tooltipBackground;
-  const timeColor = config.timePillColor ?? tooltipColor;
+    config.timePillBackground ?? tooltipBackground ?? palette.tooltipBg;
+  const timeColor = config.timePillColor ?? tooltipColor ?? palette.tooltipText;
   const timeBorder =
-    config.timePillBorderColor ?? tooltipBorderColor;
+    config.timePillBorderColor ?? tooltipBorderColor ?? palette.tooltipBorder;
   const seriesBackground =
-    config.seriesPillBackground ?? tooltipBackground;
+    config.seriesPillBackground ?? tooltipBackground ?? palette.tooltipBg;
   const seriesLabelColor =
-    config.seriesPillLabelColor ?? tooltipColor;
+    config.seriesPillLabelColor ?? tooltipColor ?? palette.tooltipText;
   const seriesBorder =
-    config.seriesPillBorderColor ?? tooltipBorderColor;
+    config.seriesPillBorderColor ?? tooltipBorderColor ?? palette.tooltipBorder;
+
+  const [keys] = useState(() => labelKeys(seriesCount));
+  const [start] = useState(() => labelFields(undefined, seriesCount));
+  const values = useDerivedValue(() => labelFields(layout.get().perSeries, seriesCount));
+  const fields: Fields = useFields(values, keys, start);
 
   return (
     <Group opacity={opacity}>
-      <TimePill
-        layout={layout}
-        font={font}
-        palette={palette}
-        config={config}
-        background={timeBackground}
-        color={timeColor}
-        borderColor={timeBorder}
-      />
-      {indicatorRows}
-      {Array.from({ length: seriesCount }, (_, index) => (
-        <SeriesPill
-          key={index}
-          index={index}
-          layout={layout}
-          font={font}
-          palette={palette}
-          config={config}
-          background={seriesBackground}
-          labelColor={seriesLabelColor}
-          valueColor={config.seriesPillValueColor}
-          borderColor={seriesBorder}
+      <Group opacity={fields.opacity0}>
+        <Box
+          index={0}
+          fields={fields}
+          radius={config.timePillRadius}
+          background={timeBackground}
+          borderColor={timeBorder}
         />
-      ))}
+        <Group clip={fields.clip0}>
+          <SkiaText
+            x={fields.textX0}
+            y={fields.baselineY0}
+            text={fields.text0}
+            font={font}
+            color={timeColor}
+          />
+        </Group>
+      </Group>
+      {indicatorRows}
+      {Array.from({ length: seriesCount }, (_, series) => {
+        const i = series + 1;
+        return (
+          <Group key={i} opacity={fields[`opacity${i}`]}>
+            <Circle
+              cx={fields[`anchorX${i}`]}
+              cy={fields[`anchorY${i}`]}
+              r={config.intersectionDotSize / 2}
+              color={fields[`color${i}`]}
+            />
+            <Box
+              index={i}
+              fields={fields}
+              radius={config.seriesPillRadius}
+              background={seriesBackground}
+              borderColor={seriesBorder}
+            />
+            <Group clip={fields[`clip${i}`]}>
+              <Circle
+                cx={fields[`dotX${i}`]}
+                cy={fields[`dotY${i}`]}
+                r={config.seriesPillDotSize / 2}
+                color={fields[`color${i}`]}
+              />
+              <SkiaText
+                x={fields[`labelX${i}`]}
+                y={fields[`baselineY${i}`]}
+                text={fields[`label${i}`]}
+                font={font}
+                color={seriesLabelColor}
+              />
+              <SkiaText
+                x={fields[`valueX${i}`]}
+                y={fields[`baselineY${i}`]}
+                text={fields[`value${i}`]}
+                font={font}
+                color={config.seriesPillValueColor ?? seriesLabelColor}
+              />
+            </Group>
+          </Group>
+        );
+      })}
     </Group>
   );
 }
