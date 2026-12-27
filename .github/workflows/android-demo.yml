@@ -29,6 +29,9 @@ jobs:
     name: Open every demo screen
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    env:
+      # `avdmanager` and `emulator` don't agree on a default.
+      ANDROID_AVD_HOME: ${{ github.workspace }}/.avd
 
     steps:
       - uses: actions/checkout@v7
@@ -58,12 +61,20 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           image="system-images;android-34;google_apis;x86_64"
+          mkdir -p "$ANDROID_AVD_HOME"
           yes | "$tools/sdkmanager" --install emulator platform-tools "$image" > /dev/null
           echo no | "$tools/avdmanager" create avd --name phone --package "$image" --device pixel_6
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
-          timeout 300 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
-            'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          emulator=$!
+          for _ in $(seq 150); do
+            kill -0 $emulator || { cat emulator.log; exit 1; }
+            booted=$(timeout 10 "$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2> /dev/null || true)
+            [ "${booted//[^0-9]/}" = 1 ] && exit 0
+            sleep 2
+          done
+          tail -50 emulator.log
+          exit 1
 
       - name: Open every screen
         run: |
