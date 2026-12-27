@@ -29,18 +29,8 @@ const closedHours = (...spans: [number, number][]): ClosedHours =>
 
 const HOUR = 3600;
 const DAY = 24 * HOUR;
-// Monday 2023-11-13 00:00 UTC. Sessions run 14:30–21:00, Monday to Friday.
+// Monday 2023-11-13 00:00 UTC.
 const MONDAY = 1699833600;
-const open = (day: number) => MONDAY + day * DAY + 14.5 * HOUR;
-const close = (day: number) => MONDAY + day * DAY + 21 * HOUR;
-const nights = closedHours(
-  [close(0), open(1)],
-  [close(1), open(2)],
-  [close(2), open(3)],
-  [close(3), open(4)],
-  [close(4), open(7)],
-  [close(7), open(8)],
-);
 
 describe("normalizeClosedHours", () => {
   it("drops unusable spans, sorts, merges, and sums the closed time", () => {
