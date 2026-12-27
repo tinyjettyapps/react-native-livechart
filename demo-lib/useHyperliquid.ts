@@ -71,8 +71,19 @@ export function useHyperliquid(coin: string, interval: Interval) {
   const [status, setStatus] = useState<FeedStatus>("connecting");
   const [historyState, setHistoryState] = useState<HistoryState>("idle");
   const [loadedKey, setLoadedKey] = useState("");
+  const [pricedCoin, setPricedCoin] = useState("");
   const key = `${coin}:${interval}`;
   const pagerRef = useRef<ReturnType<typeof createHistoryPager> | null>(null);
+
+  // Another interval keeps the price: a price alert must not see it drop to 0 and come back.
+  useEffect(
+    () => () => {
+      setPricedCoin("");
+      value.set(0);
+      stats.set(null);
+    },
+    [coin, value, stats],
+  );
 
   useEffect(() => {
     const seconds = INTERVAL_SECONDS[interval];
@@ -80,6 +91,8 @@ export function useHyperliquid(coin: string, interval: Interval) {
     let oldest: number | null = null;
     let forming: CandlePoint | null = null;
     let lastTick = -Infinity;
+    let price = 0;
+    let isCaughtUp = false;
 
     const closeOf = ({ time, close }: CandlePoint) => ({ time: time + seconds, value: close });
     const addTicks = (points: LiveChartPoint[]) => {
@@ -88,7 +101,8 @@ export function useHyperliquid(coin: string, interval: Interval) {
       const last = newer[newer.length - 1];
       lastTick = last.time;
       append(ticks, newer);
-      value.set(last.value);
+      price = last.value;
+      if (isCaughtUp) value.set(price);
     };
     const finish = (finished: CandlePoint[]) => {
       if (finished.length === 0) return;
@@ -111,7 +125,16 @@ export function useHyperliquid(coin: string, interval: Interval) {
 
     const open = () =>
       openHyperliquidFeed(coin, interval, {
-        onStatus: setStatus,
+        onStatus: (next) => {
+          setStatus(next);
+          isCaughtUp = next === "live";
+          // Only the price of now. On the way here were closes of up to a day ago, which would
+          // set off the alerts between them and the price.
+          if (isCaughtUp && price > 0) {
+            value.set(price);
+            setPricedCoin(coin);
+          }
+        },
         getNewest: () => forming?.time ?? null,
         onHistory: (history) => {
           const latest = history[history.length - 1];
@@ -131,7 +154,7 @@ export function useHyperliquid(coin: string, interval: Interval) {
             }
             addTicks(finished.map(closeOf));
             liveCandle.set(latest);
-            value.set(latest.close);
+            price = latest.close;
             if (!continues) pager.restart();
           }
           setLoadedKey(key);
@@ -166,12 +189,11 @@ export function useHyperliquid(coin: string, interval: Interval) {
       close?.();
       pager.stop();
       setHistoryState("idle");
+      setLoadedKey("");
       candles.set([]);
       closes.set([]);
       ticks.set([]);
       liveCandle.set(null);
-      value.set(0);
-      stats.set(null);
     };
   }, [coin, interval, key, ticks, closes, candles, liveCandle, value, stats]);
 
@@ -181,5 +203,7 @@ export function useHyperliquid(coin: string, interval: Interval) {
   return {
     candles, liveCandle, closes, ticks, value, stats, status, historyState, handleVisibleRange,
     isLoaded: loadedKey === key,
+    /** `value` is a price of this coin. Stays so while another interval loads. */
+    isPriced: pricedCoin === coin,
   };
 }

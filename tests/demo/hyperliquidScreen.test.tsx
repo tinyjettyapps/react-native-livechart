@@ -40,7 +40,7 @@ const mockFeed = {
   ticks: makeMutable([{ time: START + DAY, value: 100 }]),
   value: makeMutable(100),
   stats: makeMutable<{ previousPrice: number; volume: number; funding: number } | null>(null),
-  status: "live", historyState: "idle", isLoaded: true, handleVisibleRange: jest.fn(),
+  status: "live", historyState: "idle", isLoaded: true, isPriced: true, handleVisibleRange: jest.fn(),
 };
 const mockUse = jest.fn((_coin: string, _interval: string) => mockFeed);
 jest.mock("../../demo-lib/useHyperliquid", () => ({
