@@ -214,11 +214,10 @@ export function buildCandleGeometry(
   displayMin: number,
   displayMax: number,
   candleWidthSecs: number,
-  metrics?: CandleMetrics,
+  metrics: CandleMetrics = CANDLE_METRICS_DEFAULTS,
   isLog = false,
 ): CandleGeometry {
   "worklet";
-  metrics ??= CANDLE_METRICS_DEFAULTS;
   const chartW = canvasW - padding.left - padding.right;
   const chartH = canvasH - padding.top - padding.bottom;
 

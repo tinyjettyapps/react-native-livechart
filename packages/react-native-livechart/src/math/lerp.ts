@@ -9,10 +9,9 @@ export function lerp(
   current: number,
   target: number,
   speed: number,
-  dt?: number,
+  dt = MS_PER_FRAME_60FPS,
 ): number {
   "worklet";
-  dt ??= MS_PER_FRAME_60FPS;
   // speed >= 1 means "snap in one frame". Computing it through the exponential
   // would evaluate 0 ** (dt / frame), which is Infinity for a negative frame
   // delta. When current === target, the resulting 0 * -Infinity becomes NaN

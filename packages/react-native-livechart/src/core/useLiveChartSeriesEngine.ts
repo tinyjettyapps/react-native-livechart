@@ -689,8 +689,7 @@ export function useLiveChartSeriesEngine(
     }
     // Unchanged arrays are not published again, so comparing references is enough.
     const published = [displayMin, displayMax, displayWindow, timestamp, displaySeriesValues, seriesOpacities, renderedSeries];
-    const before: unknown[] = [];
-    for (const item of published) before.push(item.get());
+    const before = published.map((item) => item.get());
     applyLiveChartSeriesEngineFrame(frame, frameRefs, scratchRef.current!);
     const changed = published.some((item, i) => item.get() !== before[i]);
     // A stranded `viewEnd` falls back to following live and must not sleep.

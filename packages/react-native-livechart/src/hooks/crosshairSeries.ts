@@ -18,6 +18,7 @@ const TOOLTIP_EDGE_GAP = 4;
 const TOOLTIP_SIDE_GAP = 8;
 const TOOLTIP_STACK_GAP = 4;
 const TOOLTIP_TOP_GAP = 4;
+const NO_ROWS: TooltipRow[] = [];
 
 function valueAtTime(
   series: SeriesConfig,
@@ -133,7 +134,7 @@ export function computePerSeriesTooltipLayout(
   config: ResolvedPerSeriesTooltipConfig,
   isLog = false,
   /** Indicator values, listed below the time. */
-  rows: TooltipRow[] = [],
+  rows = NO_ROWS,
 ): TooltipLayout {
   "worklet";
   const pinned = !scrubActive && config.alwaysShow;
