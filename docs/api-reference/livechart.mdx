@@ -51,6 +51,12 @@ provided; everything else has a default.
   In-progress candle, updated each tick; `null` between buckets.
 </ParamField>
 
+<ParamField body="heikinAshi" type="boolean" default="false">
+  Draws `candles` and `liveCandle` as Heikin Ashi (candle mode only). Pass real candles:
+  the live price, badge, tooltip, `onScrub`, extrema labels and indicators keep the real
+  prices. See [Heikin Ashi](/guides/candlestick#heikin-ashi).
+</ParamField>
+
 <ParamField body="candleGaps" type="CandleGap[] | CandleGapsConfig" default="off">
   Explicit no-trade, unavailable, or unknown candle intervals. The library never
   infers their meaning from sparse timestamps and never inserts synthetic OHLC.

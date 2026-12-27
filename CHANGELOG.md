@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The same indicators work in `LiveChartSeries`. Each reads the first series, or the one
   its `seriesId` names, and follows `priceScale`. Panels calculate from real prices.
   `seriesTooltip` lists the indicators on the price, and `onScrub` gets `indicators`.
+- `heikinAshi` on `LiveChart` draws the candles as Heikin Ashi. Only the candles and the
+  color of the volume bars change: the live price, tooltip, `onScrub`, extrema labels and
+  indicators keep the real prices.
 - Drawings as children of either chart: `TrendLine` and `FibonacciLevels`, between two
   points in time and price. With `onChange` the user can move an end or the whole
   drawing, and a drawing without `from` and `to` is drawn by the next drag on the plot.

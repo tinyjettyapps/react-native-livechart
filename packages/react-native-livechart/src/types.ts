@@ -3688,6 +3688,15 @@ export interface LiveChartProps extends LiveChartCoreProps {
   /** In-progress candle updated each tick. Must be a SharedValue for UI-thread reads. */
   liveCandle?: SharedValue<CandlePoint | null>;
   /**
+   * Draws `candles` and `liveCandle` as Heikin Ashi, which shows a trend more calmly: a
+   * candle closes at the average of its four prices and opens in the middle of the body
+   * before it. Pass real candles. Only the candles and the color of the `volume` bars
+   * change. All that names a price stays real: the live price, dot and badge, the tooltip,
+   * `onScrub` and the other callbacks, extrema labels, gap marks and indicators. Candle mode
+   * only. Default `false`.
+   */
+  heikinAshi?: boolean;
+  /**
    * Explicit candle-chart gaps. Pass a sorted array for semantic defaults, or a
    * {@link CandleGapsConfig} to override per-kind styling. Missing timestamps
    * are never inferred: `"no-trades"` draws neutral previous-close marks,

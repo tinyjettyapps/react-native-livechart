@@ -141,6 +141,29 @@ Configure colors, band height, rounding, and opacity with a
   by candle direction (up/down) unless you override `upColor` / `downColor`.
 </Note>
 
+## Heikin Ashi
+
+`heikinAshi` draws the same candles averaged, so a trend shows more calmly:
+
+```tsx
+<LiveChart mode="candle" candles={candles} liveCandle={liveCandle} heikinAshi />
+```
+
+A candle closes at the average of its open, high, low and close, and opens in the middle of the
+body before it. Its high and low reach the real ones. Keep passing real candles; the chart works
+out the drawn ones on the UI thread, and a price costs one candle however long the history is.
+
+A Heikin Ashi candle does not show prices that were traded, so only the drawing uses it:
+
+| Heikin Ashi | Real prices |
+| --- | --- |
+| Candles, and the color of the [volume bars](#volume-bars) under them | Live price line, dot and badge |
+| The price range, which makes room for the drawn candles | Tooltip, `onScrub` and `renderTooltip` (`point.candle`, `ctx.candle`) |
+| | Extrema labels, gap marks, indicators, the `Volume` panel and drawings |
+
+The live price can therefore be away from the end of the last candle. `LiveChartSeries` does not
+have this prop.
+
 ## Historical reference series
 
 Overlay a changing average cost, VWAP, peg, or other historical benchmark with the

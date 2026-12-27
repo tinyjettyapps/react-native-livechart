@@ -101,6 +101,7 @@ export default function CandlestickScreen() {
   const [customColors, setCustomColors] = useState(false);
   const [rounding, setRounding] = useState(3);
   const [wickWidth, setWickWidth] = useState(1);
+  const [heikinAshi, setHeikinAshi] = useState(false);
   const [volume, setVolume] = useState(true);
   const [volumeHeight, setVolumeHeight] = useState(48);
   const [volumeRound, setVolumeRound] = useState(2);
@@ -169,6 +170,7 @@ export default function CandlestickScreen() {
           timeWindow={tf.windowSecs}
           palette={customColors ? CUSTOM_CANDLE_PALETTE : undefined}
           metrics={{ candle: { bodyRadius: rounding, wickWidth } }}
+          heikinAshi={heikinAshi}
           volume={
             volume
               ? {
@@ -221,6 +223,10 @@ export default function CandlestickScreen() {
         value={wickWidth}
         onChange={setWickWidth}
       />
+
+      <ControlRow label="Candle type">
+        <ToggleChip label="Heikin Ashi" value={heikinAshi} onChange={setHeikinAshi} />
+      </ControlRow>
 
       <ControlRow label="Candle colors">
         <ToggleChip

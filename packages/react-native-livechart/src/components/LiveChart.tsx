@@ -131,6 +131,7 @@ import { useLineGapPaths } from "../hooks/useLineGapPaths";
 import { useLoadingLook } from "../hooks/useLoadingLook";
 import { useMarkers } from "../hooks/useMarkers";
 import { useDrawings, useDrawingTap } from "../hooks/useDrawings";
+import { useHeikinAshi } from "../hooks/useHeikinAshi";
 import { useReferenceDrag } from "../hooks/useReferenceDrag";
 import { usePriceCross } from "../hooks/usePriceCross";
 import { useReferenceLinePress } from "../hooks/useReferenceLinePress";
@@ -1571,6 +1572,7 @@ function useLiveChartController({
   candles,
   candleWidth = DEFAULT_CANDLE_WIDTH_SECONDS,
   liveCandle,
+  heikinAshi = false,
   candleGaps,
   lineGaps,
   volume,
@@ -2794,6 +2796,7 @@ function useLiveChartController({
     candleGroupOpacity,
     candlesEngine,
     liveEngine,
+    heikinAshi,
     candleWidth,
     displayCandleWidth,
     transitionsCfg,
@@ -3322,13 +3325,24 @@ function ChartLineGapLayer({ model }: { model: LiveChartModel }) {
   );
 }
 
+/** The candles as they are drawn, which with `heikinAshi` are not the real ones. */
+interface DrawnCandles {
+  candles: SharedValue<CandlePoint[]>;
+  liveCandle: SharedValue<CandlePoint | null>;
+}
+
 /** Volume bars in their own child: without a volume band, no worklet runs for them. */
-function ChartVolumeBars({ model, radius }: { model: LiveChartModel; radius: number }) {
+function ChartVolumeBars({
+  model,
+  radius,
+  candles,
+  liveCandle,
+}: DrawnCandles & { model: LiveChartModel; radius: number }) {
   const { upBarsPath, downBarsPath } = useVolumePaths(
     model.engine,
     model.effectivePadding,
-    model.candlesEngine,
-    model.liveEngine,
+    candles,
+    liveCandle,
     model.displayCandleWidth,
     model.metricsCfg.candle,
     model.volumeBandHeight,
@@ -3342,11 +3356,17 @@ function ChartVolumeBars({ model, radius }: { model: LiveChartModel; radius: num
   );
 }
 
+/** Mounted only with `heikinAshi`, so other charts calculate nothing for it. */
+function ChartHeikinAshi({ model }: { model: LiveChartModel }) {
+  const drawn = useHeikinAshi(model.engine, model.candlesEngine, model.liveEngine, model.indicatorRanges);
+  return <ChartCandleLayer model={model} {...drawn} />;
+}
+
 /**
  * Candle paths are a mode-specific subsystem. Keeping their hooks in a child
  * means a line chart never registers the derived path worklets.
  */
-function ChartCandleLayer({ model }: { model: LiveChartModel }) {
+function ChartCandleLayer({ model, candles, liveCandle }: DrawnCandles & { model: LiveChartModel }) {
   const {
     engine,
     effectivePadding,
@@ -3366,8 +3386,8 @@ function ChartCandleLayer({ model }: { model: LiveChartModel }) {
   const paths = useCandlePaths(
     engine,
     effectivePadding,
-    candlesEngine,
-    liveEngine,
+    candles,
+    liveCandle,
     displayCandleWidth,
     metricsCfg.candle,
   );
@@ -3517,7 +3537,7 @@ function ChartCandleLayer({ model }: { model: LiveChartModel }) {
 
       {volumeCfg && (
         <Group opacity={candleGroupOpacity}>
-          <ChartVolumeBars model={model} radius={volumeCfg.radius} />
+          <ChartVolumeBars model={model} radius={volumeCfg.radius} candles={candles} liveCandle={liveCandle} />
         </Group>
       )}
     </Group>
@@ -3605,6 +3625,7 @@ function ChartMainPlotLayer({
     lineEngineData,
     candlesEngine,
     liveEngine,
+    heikinAshi,
     candleWidth,
     closedHours,
     drawingLayer,
@@ -3635,7 +3656,10 @@ function ChartMainPlotLayer({
           {lineGapsCfg ? <ChartLineGapLayer model={model} /> : null}
         </Group>
       </Group>
-      {isCandle ? <ChartCandleLayer model={model} /> : null}
+      {isCandle && heikinAshi ? <ChartHeikinAshi model={model} /> : null}
+      {isCandle && !heikinAshi ? (
+        <ChartCandleLayer model={model} candles={candlesEngine} liveCandle={liveEngine} />
+      ) : null}
       {children ? (
         <Group opacity={seriesOpacity}>
           <Group opacity={reveal.lineOpacity}>
