@@ -1,0 +1,80 @@
+name: iOS demo
+
+# Opens every demo screen of the release app on an iPhone simulator, as `android-demo.yml`
+# does on Android.
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "packages/react-native-livechart/src/**"
+      - "app/**"
+      - "demo-lib/**"
+      - "sim/**"
+      - "patches/**"
+      - "app.json"
+      - "babel.config.js"
+      - "package-lock.json"
+      - "scripts/ios-demo-check/**"
+      - "scripts/open-every-demo-ios.mjs"
+      - ".github/workflows/ios-demo.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-demo-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  open-every-screen:
+    name: Open every demo screen
+    runs-on: macos-26
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      # Building takes most of the time, and a change to the check needs no new app.
+      - name: Look for this app
+        id: app
+        uses: actions/cache@v5
+        with:
+          path: built
+          key: ios-app-${{ hashFiles('packages/react-native-livechart/src/**', 'app/**', 'demo-lib/**', 'sim/**', 'assets/**', 'patches/**', 'app.json', 'babel.config.js', 'metro.config.js', 'package-lock.json') }}
+
+      - name: Build the release app
+        if: steps.app.outputs.cache-hit != 'true'
+        env:
+          EXPO_NO_TELEMETRY: 1
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available
+          npm ci
+          npx expo prebuild --platform ios --no-install
+          cd ios
+          pod install
+          set -o pipefail
+          xcodebuild -workspace LiveChart.xcworkspace -scheme LiveChart -configuration Release \
+            -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -derivedDataPath build \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO > ../xcodebuild.log 2>&1 \
+            || { grep -E "error:|BUILD FAILED" -A5 ../xcodebuild.log | tail -80; exit 1; }
+          mkdir -p ../built
+          cp -R build/Build/Products/Release-iphonesimulator/LiveChart.app ../built/
+
+      - name: Open every screen
+        run: node scripts/open-every-demo-ios.mjs built/LiveChart.app screens
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-screens
+          path: |
+            screens
+            xcodebuild.log
+          retention-days: 7
