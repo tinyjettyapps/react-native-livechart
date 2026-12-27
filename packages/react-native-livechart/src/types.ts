@@ -3179,7 +3179,12 @@ export interface LiveChartCoreProps {
    * Existing one-argument formatters remain valid. Default `v => v.toFixed(2)`.
    */
   formatValue?: (v: number, tickStep?: number) => string;
-  /** Custom formatter for time labels. Default renders `HH:MM:SS`. */
+  /**
+   * Custom formatter for time labels, a worklet. Default renders `HH:MM:SS` and, on the
+   * axis of a window wider than two hours, `15:00`, `12 Mar`, `Apr` or `2027`, whichever
+   * starts at the label. A formatter of your own gets the time only. Labels there sit on
+   * the phone's midnights and whole hours, so a time at midnight can be shown as a date.
+   */
   formatTime?: (t: number) => string;
   /** Y-axis grid lines + labels. `true` = defaults, `false` = hidden, or pass `YAxisConfig`. Default `true`. */
   yAxis?: boolean | YAxisConfig;

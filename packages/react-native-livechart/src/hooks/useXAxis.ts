@@ -4,19 +4,39 @@ import { useDerivedValue, useSharedValue } from "react-native-reanimated";
 import type { SkFont } from "@shopify/react-native-skia";
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import type { ChartPadding } from "../draw/line";
+import { formatTime as defaultFormatTime, formatTimeTick } from "../lib/format";
 import { hasSameItems } from "../lib/hasSameItems";
 import { makeLabelWidthCache, measureLabelWidth } from "../lib/measureFontTextWidth";
-import {
-  closedHoursTicks,
-  toChartTime,
-  type ClosedHours,
-} from "../math/closedHours";
-import { niceTimeInterval } from "../math/intervals";
+import { toChartTime, type ClosedHours } from "../math/closedHours";
+import { CLOCK_WINDOW, TICK_CLOCK, timeStep, timeTicks, type TimeTicks } from "../math/intervals";
 
 export interface XAxisEntry {
   x: number;
   label: string;
   alpha: number;
+  /** The `TICK_` value of a built-in date. Dates win over the clock times next to them. */
+  starts?: number;
+}
+
+/** What is known of the label at one time. */
+interface AxisLabel {
+  alpha: number;
+  text: string;
+  /** For the built-in text of wide windows, the `TICK_` value it was made for. */
+  starts?: number;
+}
+type LabelCache = Record<number, AxisLabel>;
+
+/** The labels' times, and all that they depend on. */
+interface AxisTicks extends TimeTicks {
+  window: number;
+  width: number;
+  minGap: number;
+  closedHours: ClosedHours | null;
+  step: number;
+  minSeconds: number;
+  /** Per tick, its time as the label cache knows it. */
+  keys: number[];
 }
 
 /** Share of what is left that a label fades per run. */
@@ -33,10 +53,10 @@ const FADE = 0.08;
  * fresh object propagates cleanly to the UI thread.
  */
 export function reformatXAxisLabels(
-  cache: Record<number, { alpha: number; text: string }>,
+  cache: LabelCache,
   formatTime: (t: number) => string,
-): Record<number, { alpha: number; text: string }> {
-  const next: Record<number, { alpha: number; text: string }> = {};
+): LabelCache {
+  const next: LabelCache = {};
   for (const key in cache) {
     next[key] = { alpha: cache[key].alpha, text: formatTime(Number(key) / 100) };
   }
@@ -76,9 +96,7 @@ export function useXAxis(
   /** Tick keys and labels are real times; only their positions skip closed hours. */
   closedHours: ClosedHours | null = null,
 ) {
-  const labelAlphas = useSharedValue<
-    Record<number, { alpha: number; text: string }>
-  >({});
+  const labelAlphas = useSharedValue<LabelCache>({});
   const lastMinGap = useSharedValue(minGap);
   // Only the clock and the window move the time axis. Capturing `engine` would also
   // rebuild it on every eased value or price-range step.
@@ -97,6 +115,12 @@ export function useXAxis(
 
   const widthCache = useRef(makeLabelWidthCache());
   const published = useRef({ entries: [] as XAxisEntry[] });
+  // The ticks stay the same until the window changes or reaches the next one.
+  const known = useRef<AxisTicks>({
+    window: 0, width: 0, minGap: 0, closedHours: null, step: 0, minSeconds: 0,
+    ticks: [], from: 0, to: 0, keys: [],
+  });
+  const isDefaultFormat = formatTime === defaultFormatTime;
   const xAxisEntries = useDerivedValue(() => {
     // Labels fade by themselves when a linked chart is pinched, so they need their own stop.
     const last = published.current.entries;
@@ -130,63 +154,56 @@ export function useXAxis(
 
     const fadeZone = 50;
 
-    // Pick interval from the *target* window duration so the cadence is stable
-    // and independent of the window we're animating from.
-    const targetPxPerSec = chartW / targetWindow;
-    let interval = niceTimeInterval(targetWindow);
-    while (interval * targetPxPerSec < minGap && interval < targetWindow) {
-      interval *= 2;
-    }
-
-    // Generate target label keys (plain array, no Set — worklet-safe). Anchored
-    // to the target window so the set is destination-stable; positioning below
-    // still uses the animating `winStart`/`windowSecs` for a smooth transition.
-    const firstTime =
-      Math.ceil((targetWinStart - interval) / interval) * interval;
-    const targetKeys: number[] = [];
-    if (closedHours) {
-      const ticks = closedHoursTicks(
-        closedHours,
-        targetWinStart,
-        now,
-        interval,
-        targetPxPerSec,
-        minGap,
-      );
-      for (let i = 0; i < ticks.length; i++) {
-        targetKeys.push(Math.round(ticks[i] * 100));
+    // Pick the step from the *target* window duration so the cadence is stable
+    // and independent of the window we're animating from. The ticks are anchored to
+    // the target window too; positioning below still uses the animating
+    // `winStart`/`windowSecs` for a smooth transition.
+    const axis = known.current;
+    if (
+      axis.window !== targetWindow || axis.width !== chartW ||
+      axis.minGap !== minGap || axis.closedHours !== closedHours
+    ) {
+      const step = timeStep(targetWindow, chartW, minGap, closedHours);
+      const minSeconds = closedHours ? (minGap / chartW) * targetWindow : 0;
+      // A pinch changes the window on every frame, but the step only now and then.
+      if (axis.step !== step || axis.minSeconds !== minSeconds || axis.closedHours !== closedHours) {
+        axis.to = -Infinity;
       }
-    } else {
-      for (
-        let t = firstTime;
-        t <= now + interval && targetKeys.length < 30;
-        t += interval
-      ) {
-        targetKeys.push(Math.round(t * 100));
-      }
+      Object.assign(axis, { window: targetWindow, width: chartW, minGap, closedHours, step, minSeconds });
     }
+    if (targetWinStart < axis.from || now > axis.to) {
+      const found = timeTicks(closedHours, targetWinStart, now, axis.step, axis.minSeconds);
+      const keys: number[] = [];
+      for (let i = 0; i < found.ticks.length; i++) keys.push(Math.round(found.ticks[i].time * 100));
+      Object.assign(axis, found, { keys });
+    }
+    const { ticks, keys: targetKeys } = axis;
+    // Only the built-in text knows dates; an app's formatter can tell them by the time.
+    const showsDates = isDefaultFormat && targetWindow > CLOCK_WINDOW;
 
     // SharedValue payloads may be frozen after crossing the JS/UI boundary.
     // Work on a fresh cache (including fresh entries) so adding/removing keys
     // and updating alpha never mutates the serialized value returned by get().
     const previousAlphas = labelAlphas.get();
-    const alphas: Record<number, { alpha: number; text: string }> = {};
+    const alphas: LabelCache = {};
     const previousKeys = Object.keys(previousAlphas);
     for (let i = 0; i < previousKeys.length; i++) {
       const key = Number(previousKeys[i]);
       const previous = previousAlphas[key];
-      alphas[key] = { alpha: previous.alpha, text: previous.text };
+      alphas[key] = { alpha: previous.alpha, text: previous.text, starts: previous.starts };
     }
     let cacheChanged = false;
 
     // Create labels for new keys only. A key encodes its time, so the formatted
-    // text never changes — re-formatting every frame would churn strings for
-    // the GC. The cache itself is copied below to keep SharedValue payloads
-    // immutable after they cross the JS/UI boundary.
+    // text only changes when it starts or stops being a date — re-formatting every
+    // frame would churn strings for the GC. The cache itself is copied above to keep
+    // SharedValue payloads immutable after they cross the JS/UI boundary.
     for (let i = 0; i < targetKeys.length; i++) {
       const key = targetKeys[i];
-      if (!alphas[key]) {
-        alphas[key] = { alpha: 0, text: formatTime(key / 100) };
+      const starts = showsDates ? ticks[i].starts : undefined;
+      if (!alphas[key] || alphas[key].starts !== starts) {
+        const text = starts === undefined ? formatTime(key / 100) : formatTimeTick(key / 100, starts);
+        alphas[key] = { alpha: alphas[key]?.alpha ?? 0, text, starts };
         cacheChanged = true;
       }
     }
@@ -248,13 +265,13 @@ export function useXAxis(
       const x = chartLeft + ((time - winStart) / windowSecs) * chartW;
       /* istanbul ignore next -- horizontal clip; x stays in-band for consistent time keys */
       if (x < chartLeft - 20 || x > chartRight) continue;
-      raw.push({ x, label: label.text, alpha: label.alpha });
+      raw.push({ x, label: label.text, alpha: label.alpha, starts: label.starts });
     }
 
     // Worklet-safe sort (no callback)
     insertionSortByX(raw);
 
-    // Overlap resolution: keep higher-alpha label when two collide
+    // Overlap resolution: keep the higher-alpha label when two collide, or else the bigger unit
     const drawn: XAxisEntry[] = [];
     for (let i = 0; i < raw.length; i++) {
       const entry = raw[i];
@@ -265,7 +282,10 @@ export function useXAxis(
         const prevW = measureLabelWidth(font, prev.label, widthCache.current);
         const prevRight = prev.x + prevW / 2;
         if (left < prevRight + 8) {
-          if (entry.alpha > prev.alpha) {
+          if (
+            entry.alpha > prev.alpha ||
+            (entry.alpha === prev.alpha && (entry.starts ?? TICK_CLOCK) > (prev.starts ?? TICK_CLOCK))
+          ) {
             drawn[drawn.length - 1] = entry;
           }
           continue;
@@ -284,15 +304,15 @@ export function useXAxis(
 }
 
 export function sameXAxisLabels(
-  previous: Record<number, { alpha: number; text: string }>,
-  next: Record<number, { alpha: number; text: string }>,
+  previous: LabelCache,
+  next: LabelCache,
 ): boolean {
   "worklet";
   const keys = Object.keys(next);
   if (keys.length !== Object.keys(previous).length) return false;
   for (let i = 0; i < keys.length; i++) {
     const key = Number(keys[i]);
-    if (!previous[key] || previous[key].alpha !== next[key].alpha || previous[key].text !== next[key].text) return false;
+    if (!previous[key] || previous[key].alpha !== next[key].alpha || previous[key].text !== next[key].text || previous[key].starts !== next[key].starts) return false;
   }
   return true;
 }

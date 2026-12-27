@@ -1,5 +1,4 @@
 import {
-  closedHoursTicks,
   closedUntil,
   makeChartHistory,
   nextOpen,
@@ -224,77 +223,5 @@ describe("annotations", () => {
     expect(toRealGap(closed, gaps, { from: 90, to: 100, kind: "unavailable" })).toBe(gaps[1]);
     const unknown = { from: 1, to: 2, kind: "unknown" as const };
     expect(toRealGap(closed, gaps, unknown)).toBe(unknown);
-  });
-});
-
-describe("closedHoursTicks", () => {
-  const ticksIn = (startReal: number, endReal: number, interval: number, width = 300, minGap = 60) => {
-    const start = toChartTime(nights, startReal);
-    const end = toChartTime(nights, endReal);
-    return closedHoursTicks(nights, start, end, interval, width / (end - start), minGap);
-  };
-  const clock = (t: number) => new Date(t * 1000).toISOString().slice(8, 16);
-
-  it("steps over a weekend at a one-minute interval in one go", () => {
-    const ticks = ticksIn(close(4) - 120, open(7) + 120, 60, 400);
-    expect(ticks.map(clock)).toEqual([
-      "17T20:57", "17T20:58", "17T20:59", "20T14:30", "20T14:31", "20T14:32", "20T14:33",
-    ]);
-  });
-
-  it("labels round real times only, none of them closed", () => {
-    for (const interval of [60, 300, 900, 3600]) {
-      const ticks = ticksIn(open(3), open(4) + 2 * HOUR, interval);
-      expect(ticks.length).toBeGreaterThan(2);
-      for (const tick of ticks) {
-        expect(tick % interval).toBe(0);
-        expect(closedUntil(nights, tick)).toBeNull();
-      }
-    }
-  });
-
-  it("drops the old session's last label when the new one's first would overlap it", () => {
-    const hourly = ticksIn(open(0), close(1), HOUR, 900);
-    expect(hourly.map(clock)).toEqual(expect.arrayContaining(["13T20:00", "14T15:00"]));
-    // 20:30 and 14:30 are 30 open minutes apart, too close for a 45-minute label.
-    const px = 60 / (45 * 60);
-    const ticks = closedHoursTicks(
-      nights, toChartTime(nights, open(0)), toChartTime(nights, close(1)), 45 * 60, px, 60,
-    );
-    const at = ticks.map((tick) => toChartTime(nights, tick) * px);
-    for (let i = 1; i < at.length; i++) {
-      expect(at[i] - at[i - 1]).toBeGreaterThanOrEqual(60 - 1e-6);
-    }
-  });
-
-  it("labels each session at its open once a session has room for only one label", () => {
-    expect(ticksIn(open(0), close(8), DAY, 600).map(clock)).toEqual([
-      "14T14:30", "15T14:30", "16T14:30", "17T14:30", "20T14:30", "21T14:30",
-    ]);
-    expect(ticksIn(open(0), close(2) - HOUR, 4 * HOUR).map(clock)).toEqual([
-      "14T14:30", "15T14:30", "16T14:30",
-    ]);
-    // Half the room: every other session.
-    expect(ticksIn(open(0), close(8), DAY, 300).map(clock)).toEqual([
-      "14T14:30", "16T14:30", "20T14:30",
-    ]);
-  });
-
-  it("keeps the same ticks while the window scrolls", () => {
-    for (const interval of [900, 3600, DAY]) {
-      const span = interval * 5 < 6.5 * HOUR ? interval * 5 : 30 * HOUR;
-      const first = toChartTime(nights, open(2));
-      const px = 400 / span;
-      let previous: number[] = [];
-      for (let shift = 0; shift < 8 * HOUR; shift += 61) {
-        const start = first + shift;
-        const ticks = closedHoursTicks(nights, start, start + span, interval, px, 60);
-        // Whatever both windows cover, both label.
-        const shared = (t: number) =>
-          toChartTime(nights, t) >= start && toChartTime(nights, t) <= start - 61 + span;
-        if (shift > 0) expect(ticks.filter(shared)).toEqual(previous.filter(shared));
-        previous = ticks;
-      }
-    }
   });
 });

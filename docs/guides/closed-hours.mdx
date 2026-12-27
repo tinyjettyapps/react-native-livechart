@@ -46,7 +46,8 @@ take real unix seconds, and so do `formatTime`, `onScrub`, `onScrubAction`,
 [`renderOverlay`](/guides/overlay-bridge) projections report them.
 
 Axis labels land on round real times that fall in open hours. When a session is
-too narrow for that, its label moves to the open.
+too narrow for that, its label moves to the open and says the date. In windows of
+several months the labels sit at the first open of a month or year.
 
 Durations are the exception. `timeWindow`, `viewport.window`, the zoom limits,
 `windowBuffer` and `windowBufferSeconds` count **open** seconds. The window

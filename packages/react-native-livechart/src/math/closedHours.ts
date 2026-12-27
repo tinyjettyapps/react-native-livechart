@@ -50,7 +50,7 @@ export function normalizeClosedHours(
 }
 
 /** Index of the last entry at or below `value`, or -1. */
-function lastAtOrBelow(sorted: number[], value: number): number {
+export function lastAtOrBelow(sorted: number[], value: number): number {
   "worklet";
   let lo = 0;
   let hi = sorted.length;
@@ -260,64 +260,4 @@ export function toRealGap(
       return gaps[i];
   }
   return gap;
-}
-
-const MAX_TICKS = 30;
-
-/**
- * Real times to label between two chart times: multiples of `interval`, stepping
- * over a closed span in one go. Once a session has no room for two of them,
- * sessions are labeled at their open instead. Which ticks exist never depends on
- * where the window starts, or labels would fade in and out while scrolling.
- */
-export function closedHoursTicks(
-  closed: ClosedHours,
-  windowStart: number,
-  windowEnd: number,
-  interval: number,
-  pxPerSecond: number,
-  minGap: number,
-): number[] {
-  "worklet";
-  const { seam } = closed;
-  const ticks: number[] = [];
-  const last = seam.length - 1;
-  const session = last > 0 ? (seam[last] - seam[0]) / last : Infinity;
-  if (interval * 2 > session) {
-    let every = 1;
-    while (every * session * pxPerSecond < minGap && every < last) every *= 2;
-    const margin = every * session;
-    let i = lastAtOrBelow(seam, windowStart - margin) + 1;
-    i = Math.ceil(i / every) * every;
-    for (
-      ;
-      i <= last && seam[i] <= windowEnd + margin && ticks.length < MAX_TICKS;
-      i += every
-    ) {
-      ticks.push(closed.to[i]);
-    }
-    return ticks;
-  }
-
-  const openTick = (from: number): number => {
-    let tick = Math.ceil(from / interval) * interval;
-    let opens = closedUntil(closed, tick);
-    while (opens !== null) {
-      tick = Math.ceil(opens / interval) * interval;
-      opens = closedUntil(closed, tick);
-    }
-    return tick;
-  };
-  const gap = Math.min(minGap, interval * pxPerSecond);
-  let tick = openTick(toRealTime(closed, windowStart - interval));
-  let at = toChartTime(closed, tick);
-  while (at <= windowEnd + interval && ticks.length < MAX_TICKS) {
-    const next = openTick(tick + interval);
-    const nextAt = toChartTime(closed, next);
-    // At a seam the new session's first label wins over the old one's last.
-    if ((nextAt - at) * pxPerSecond >= gap) ticks.push(tick);
-    tick = next;
-    at = nextAt;
-  }
-  return ticks;
 }

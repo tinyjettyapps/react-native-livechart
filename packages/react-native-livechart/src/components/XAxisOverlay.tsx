@@ -14,11 +14,12 @@ import type { ChartPadding } from "../draw/line";
 import { useLabelSlots } from "../hooks/useLabelSlots";
 import type { XAxisEntry } from "../hooks/useXAxis";
 import { usePathBuilder } from "../hooks/usePathBuilder";
+import { MAX_TIME_LABELS } from "../math/intervals";
 import { makeLabelWidthCache, measureLabelWidth } from "../lib/measureFontTextWidth";
 import type { LiveChartPalette } from "../types";
 import { AnimatedLabel } from "./AnimatedLabel";
 
-const MAX_X_LABELS = 10;
+const MAX_X_LABELS = MAX_TIME_LABELS;
 const TICK_HEIGHT = 5;
 const LABEL_OFFSET_Y = X_AXIS_LABEL_OFFSET_Y;
 

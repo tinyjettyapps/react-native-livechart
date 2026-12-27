@@ -915,7 +915,9 @@ range written by `priceScroll` or the axis-scale gesture, gliding the right edge
 </ParamField>
 
 <ParamField body="formatTime" type="(t: number) => string">
-  Formatter for time labels.
+  Worklet formatter for time labels. The default renders `HH:MM:SS` and, on the axis of a
+  window wider than two hours, `15:00`, `12 Mar`, `Apr` or `2027`. A formatter of your own
+  gets the time only: see [Time labels](/guides/axes-and-grid#time-labels).
 </ParamField>
 
 <ParamField body="emptyText" type="string" default='"No data"'>

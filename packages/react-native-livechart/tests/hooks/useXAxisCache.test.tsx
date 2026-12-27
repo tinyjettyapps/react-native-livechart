@@ -2,7 +2,9 @@ import { renderHook } from "@testing-library/react-native";
 
 import { DEFAULT_PADDING } from "../../src/draw/line";
 import type { EngineState } from "../../src/core/useLiveChartEngine";
+import { formatTime as defaultFormatTime } from "../../src/lib/format";
 import { useXAxis } from "../../src/hooks/useXAxis";
+import type { ClosedHours } from "../../src/math/closedHours";
 import { withSharedValueAccessors } from "../support/sharedValueMock";
 
 type LabelCache = Record<number, { alpha: number; text: string }>;
@@ -35,6 +37,18 @@ jest.mock("react-native-reanimated", () => {
       return ref.current;
     },
     useDerivedValue: (updater: () => unknown) => ({ get: updater }),
+  };
+});
+
+const mockTimeTicks = jest.fn();
+jest.mock("../../src/math/intervals", () => {
+  const actual = jest.requireActual("../../src/math/intervals");
+  return {
+    ...actual,
+    timeTicks: (...args: unknown[]) => {
+      mockTimeTicks();
+      return actual.timeTicks(...args);
+    },
   };
 });
 
@@ -154,5 +168,86 @@ describe("useXAxis label cache", () => {
     expect(kept.length).toBeGreaterThan(0);
     expect(farOutside.length).toBeGreaterThan(0);
     for (const key of farOutside) expect(kept).not.toContain(key);
+  });
+});
+
+describe("useXAxis in windows wider than two hours", () => {
+  const HOUR = 3600;
+  const at = (day: number, hour: number) => new Date(2026, 2, day, hour).getTime() / 1000;
+  async function mount(windowSecs: number, formatTime: (t: number) => string) {
+    const engine = makeEngine(windowSecs);
+    engine.timestamp.set(at(13, 15));
+    const { result } = await renderHook(() => useXAxis(engine, DEFAULT_PADDING, formatTime, font));
+    const settle = () => {
+      for (let frame = 0; frame < 150; frame++) result.current.xAxisEntries.get();
+      return result.current.xAxisEntries.get().map(({ label }) => label);
+    };
+    return { engine, settle, read: () => result.current.xAxisEntries.get() };
+  }
+
+  it("says the date where a day starts, in the chart's own text only", async () => {
+    const { settle } = await mount(30 * HOUR, defaultFormatTime);
+    expect(settle()).toEqual(["12:00", "18:00", "13 Mar", "06:00", "12:00"]);
+
+    const formatTime = jest.fn((t: number) => String((t - at(13, 0)) / HOUR));
+    const custom = await mount(30 * HOUR, formatTime);
+    expect(custom.settle()).toEqual(["-12", "-6", "0", "6", "12"]);
+    for (const call of formatTime.mock.calls) expect(call).toHaveLength(1);
+  });
+
+  it("changes the text of a label that stays while the window gets wider", async () => {
+    const { engine, settle } = await mount(2 * HOUR, defaultFormatTime);
+    engine.timestamp.set(at(13, 1));
+    expect(settle()).toContain("00:00:00");
+    engine.timeWindow.set(3 * HOUR);
+    engine.displayWindow.set(3 * HOUR);
+    expect(settle()).toEqual(["22:30", "23:00", "23:30", "13 Mar", "00:30"]);
+    engine.timeWindow.set(2 * HOUR);
+    engine.displayWindow.set(2 * HOUR);
+    expect(settle()).toContain("00:00:00");
+  });
+
+  it("keeps a date over the clock time it overlaps", async () => {
+    const wide = { ...(font as object), measureText: (s: string) => ({ width: s.length * 14 }) } as never;
+    const engine = makeEngine(30 * HOUR);
+    engine.timestamp.set(at(13, 15));
+    const { result } = await renderHook(() => useXAxis(engine, DEFAULT_PADDING, defaultFormatTime, wide));
+    for (let frame = 0; frame < 150; frame++) result.current.xAxisEntries.get();
+    const seen = result.current.xAxisEntries.get().map(({ label }) => label);
+    expect(seen).toContain("13 Mar");
+    expect(seen.length).toBeLessThan(5);
+  });
+
+  it.each([60, 30 * HOUR, 365 * 24 * HOUR])(
+    "works out its ticks once for all frames until the window of %d s reaches the next",
+    async (windowSecs) => {
+      const { engine, settle, read } = await mount(windowSecs, defaultFormatTime);
+      settle();
+      mockTimeTicks.mockClear();
+      for (let frame = 0; frame < 600; frame++) {
+        engine.timestamp.set(engine.timestamp.get() + 1 / 60);
+        read();
+      }
+      // Ten seconds: a window of one minute has a label every ten.
+      expect(mockTimeTicks.mock.calls.length).toBeLessThanOrEqual(1);
+    },
+  );
+
+  it("finds new ticks when the closed hours change", async () => {
+    const engine = makeEngine(6 * HOUR);
+    engine.timestamp.set(at(13, 15));
+    const night = { from: [at(13, 11)], to: [at(13, 11) + 90 * 60], seam: [at(13, 11)] };
+    const { result, rerender } = await renderHook(
+      ({ closed }: { closed: ClosedHours | null }) =>
+        useXAxis(engine, DEFAULT_PADDING, defaultFormatTime, font, 60, closed),
+      { initialProps: { closed: null as ClosedHours | null } },
+    );
+    const settle = () => {
+      for (let frame = 0; frame < 150; frame++) result.current.xAxisEntries.get();
+      return result.current.xAxisEntries.get().map(({ label }) => label);
+    };
+    expect(settle()).toContain("12:00");
+    await rerender({ closed: night });
+    expect(settle()).toEqual(["10:00", "13:00", "14:00", "15:00", "16:00"]);
   });
 });

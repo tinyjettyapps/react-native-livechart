@@ -42,6 +42,31 @@ a power of ten from moving the plot's edge. `LiveChartSeries` samples the larges
 finite absolute value across its series, including negative values alongside
 zero placeholders. An explicit `insets.right` overrides automatic measurement.
 
+## Time labels
+
+In a window wider than two hours the labels step through whole hours, days, months and
+years, so a phone shows at least two of them. A label where a day starts says the date,
+and one where a month or year starts says that: `18:00`, `12 Mar`, `06:00`, or `Nov`,
+`Dec`, `2027`. All of it is in the phone's time zone, and clock changes don't shift it.
+
+Your own `formatTime` still gets only the time, whatever the window. Midnights are among the
+times it gets, so it can say dates too, in any language:
+
+```tsx
+const MONTHS = ["janv.", "févr.", "mars" /* … */];
+
+function formatTime(time: number) {
+  "worklet";
+  const date = new Date(time * 1000);
+  const hours = date.getHours();
+  const minutes = date.getMinutes();
+  if (hours + minutes === 0) return `${date.getDate()} ${MONTHS[date.getMonth()]}`;
+  return `${hours}:${String(minutes).padStart(2, "0")}`;
+}
+```
+
+A chart shows at most ten time labels, however wide it is.
+
 ## Vertical grid lines
 
 `xAxis.gridLines` adds a vertical line under each time label, so the grid runs in

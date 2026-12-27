@@ -1,3 +1,7 @@
+import { TICK_CLOCK, TICK_MONTH, TICK_YEAR } from "../math/intervals";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
 /** Adaptive value formatter with compact suffixes. Worklet-safe. */
 export function formatValue(v: number): string {
   "worklet";
@@ -33,4 +37,19 @@ export function formatTime(t: number): string {
   const mm = String(d.getMinutes()).padStart(2, "0");
   const ss = String(d.getSeconds()).padStart(2, "0");
   return `${hh}:${mm}:${ss}`;
+}
+
+/**
+ * A time-axis label where labels are half an hour or more apart: the clock time, or the
+ * day, month or year that starts there (a `TICK_` value).
+ */
+export function formatTimeTick(t: number, starts: number): string {
+  "worklet";
+  const d = new Date(t * 1000);
+  if (starts === TICK_YEAR) return String(d.getFullYear());
+  if (starts === TICK_CLOCK) {
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+  const month = MONTHS[d.getMonth()];
+  return starts === TICK_MONTH ? month : `${d.getDate()} ${month}`;
 }

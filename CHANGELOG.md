@@ -70,6 +70,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Time labels in windows wider than two hours. They step through 3, 4, 6 and 12 hours, days,
+  months and years, where a chart of 30 hours or 8 days on a phone had one label, and
+  they sit on midnights, whole hours and first days of the month in the phone's time zone, also
+  over clock changes. Without a `formatTime`, a label says what starts there: `15:00`,
+  `12 Mar`, `Apr` or `2027`. A `formatTime` of your own is called as before. With
+  `closedHours`, months and years are labeled at their first session. Wide charts no longer lose
+  their newest labels.
 - A chart that follows live keeps following while it is pinched, on `LiveChart` and
   `LiveChartSeries`: the newest price stays in place and the pinch changes how far back you see.
   Zooming in used to stop at the time under the fingers and leave live. A scrolled-back chart still
