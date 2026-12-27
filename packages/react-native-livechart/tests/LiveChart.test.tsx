@@ -1893,12 +1893,16 @@ describe("series plot clip", () => {
   it("clips reference strokes and threshold markers while leaving reference badges in the gutter", async () => {
     sizeCanvas(400, 300);
     const referenceColor = "#12a4d8";
+    const badgeColor = "#7ad81a";
     const thresholdColor = "#d81a7a";
     const screen = await render(
       <ThresholdHarness
         insets={{ top: 10, bottom: 30 }}
         yAxis={false}
-        referenceLines={[{ value: 40, color: referenceColor, label: "Entry" }]}
+        referenceLines={[
+          { value: 40, color: referenceColor, label: "Entry" },
+          { value: 45, color: badgeColor, label: "Stop", badge: true },
+        ]}
         thresholdExtra={{ line: { color: thresholdColor, label: "Break-even" } }}
       />,
     );
@@ -1912,7 +1916,7 @@ describe("series plot clip", () => {
       (node) => node.props.color === thresholdColor,
     );
     const referenceBadge = getAllByHostType(screen, View).find(
-      (node) => node.props.r != null && node.props.color === referenceColor,
+      (node) => node.props.r != null && node.props.color === badgeColor,
     );
 
     expect(referenceStroke).toBeDefined();

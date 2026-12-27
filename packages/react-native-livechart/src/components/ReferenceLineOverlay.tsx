@@ -13,6 +13,7 @@ import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import type { YAxisEntry } from "../draw/grid";
 import type { ChartPadding } from "../draw/line";
 import { useChartSkiaFont } from "../hooks/useChartSkiaFont";
+import { useFields } from "../hooks/useFields";
 import { usePathBuilder } from "../hooks/usePathBuilder";
 import {
   useReferenceLine,
@@ -108,6 +109,12 @@ type ReferenceLineOverlayProps = {
   gridEndGap?: number;
 };
 
+/** Whether the base pass can ever draw this line. A badge's connector stands in for its stroke. */
+function hasBaseStroke(line: ReferenceLine): boolean {
+  if (referenceLineForm(line) !== "line" || line.fullWidth) return true;
+  return !line.valueBadge && !resolveReferenceBadge(line)?.inRange;
+}
+
 /**
  * Dispatch to the series or scalar/band renderer without mixing their hook
  * lifecycles. A stable `id` may therefore switch forms safely across renders.
@@ -126,6 +133,7 @@ export function ReferenceLineOverlay(props: ReferenceLineOverlayProps) {
       />
     );
   }
+  if (!props.badgeLayer && !hasBaseStroke(props.line)) return null;
   return <ReferenceLineStaticOverlay {...props} />;
 }
 
@@ -265,6 +273,8 @@ function ReferenceLineStaticOverlay({
     );
   }
 
+  // The nodes a line never shows are not mounted: Skia records invisible ones on every redraw.
+  const hasTag = form === "line" && !suppressTag;
   return (
     <>
       <ReferenceLineBadgePass
@@ -277,6 +287,10 @@ function ReferenceLineStaticOverlay({
         intervals={intervals}
         badgeFont={badgeFont}
         badgePosition={badge?.position}
+        badgeIcon={badge?.icon}
+        hasPill={hasTag && badge !== null}
+        hasConnector={form === "line" && (Boolean(line.valueBadge) || (badge !== null && badge.position !== "center"))}
+        hasLabel={!suppressTag && !(form === "line" && badge?.showText === false)}
         labelColor={labelColor}
         badgeBackground={badgeBackground}
         badgeBorderColor={badgeBorderColor}
@@ -291,7 +305,7 @@ function ReferenceLineStaticOverlay({
         tagStack={tagStack}
         index={index}
       />
-      {line.valueBadge && <ReferenceValueBadge layout={layout} line={line} font={valueFont} palette={palette} hidden={valueHidden} tagStack={tagStack} index={index} />}
+      {hasTag && line.valueBadge && <ReferenceValueBadge layout={layout} line={line} font={valueFont} palette={palette} hidden={valueHidden} tagStack={tagStack} index={index} />}
     </>
   );
 }
@@ -409,6 +423,10 @@ function ReferenceLineBasePass({
   );
 }
 
+const DRAWN_FIELDS = [
+  "connectorOpacity", "pillOpacity", "pillX", "pillY", "pillW", "iconX", "labelOpacity", "labelX", "labelY", "label",
+] as const;
+
 /** Badge, connector, and label pass, painted above the chart's left-edge fade. */
 function ReferenceLineBadgePass({
   layout,
@@ -420,6 +438,10 @@ function ReferenceLineBadgePass({
   intervals,
   badgeFont,
   badgePosition,
+  badgeIcon,
+  hasPill,
+  hasConnector,
+  hasLabel,
   labelColor,
   badgeBackground,
   badgeBorderColor,
@@ -443,6 +465,10 @@ function ReferenceLineBadgePass({
   intervals: [number, number];
   badgeFont: SkFont;
   badgePosition: "left" | "center" | "right" | undefined;
+  badgeIcon: string | undefined;
+  hasPill: boolean;
+  hasConnector: boolean;
+  hasLabel: boolean;
   labelColor: string;
   badgeBackground: string;
   badgeBorderColor: string;
@@ -458,7 +484,6 @@ function ReferenceLineBadgePass({
   index: number;
 }) {
   const connBuilder = usePathBuilder();
-  const chevBuilder = usePathBuilder();
   const badgeTransform =
     badgeOffsetX !== 0 || badgeOffsetY !== 0
       ? [{ translateX: badgeOffsetX }, { translateY: badgeOffsetY }]
@@ -504,55 +529,6 @@ function ReferenceLineBadgePass({
     }
     return b.detach();
   });
-  const chevronPath = useDerivedValue(() => {
-    const b = chevBuilder.value;
-    const l = layout.get();
-    if (l.visible && l.offAxis && l.chevronCx >= 0) {
-      const cx = l.chevronCx;
-      const cy = l.y;
-      const s = 4;
-      if (l.chevronUp) {
-        b.moveTo(cx - s, cy + s);
-        b.lineTo(cx, cy - s);
-        b.lineTo(cx + s, cy + s);
-      } else {
-        b.moveTo(cx - s, cy - s);
-        b.lineTo(cx, cy + s);
-        b.lineTo(cx + s, cy - s);
-      }
-    }
-    return b.detach();
-  });
-  const badgeOpacity = useDerivedValue(() => {
-    const l = layout.get();
-    const grouped = groupHidden ? groupHidden.get()[index] === true : false;
-    const customTagActive =
-      suppressTag || (suppressTagWhenOffAxis && l.offAxis);
-    return !customTagActive && !grouped && l.visible && l.badge ? 1 : 0;
-  });
-  const connectorOpacity = useDerivedValue(() => {
-    const l = layout.get();
-    const grouped = groupHidden ? groupHidden.get()[index] === true : false;
-    return !grouped && l.visible && (l.badge || l.valueBadge) && l.connStart >= 0 ? 1 : 0;
-  });
-  const labelOpacity = useDerivedValue(() => {
-    const l = layout.get();
-    const grouped = groupHidden ? groupHidden.get()[index] === true : false;
-    const customTagActive =
-      suppressTag || (suppressTagWhenOffAxis && l.offAxis);
-    return !customTagActive && !grouped && l.visible && l.label.length > 0
-      ? 1
-      : 0;
-  });
-  const iconOpacity = useDerivedValue(() => {
-    const l = layout.get();
-    return l.visible && l.icon.length > 0 ? 1 : 0;
-  });
-  const labelX = useDerivedValue(() => layout.get().labelX);
-  const labelY = useDerivedValue(() => layout.get().labelY);
-  const labelText = useDerivedValue(() => layout.get().label);
-  const iconX = useDerivedValue(() => layout.get().iconX);
-  const iconText = useDerivedValue(() => layout.get().icon);
   const { ascent: fontAscent, height: pillH } = (() => {
     const fm = badgeFont.getMetrics();
     return {
@@ -560,11 +536,25 @@ function ReferenceLineBadgePass({
       height: fm.descent - fm.ascent + BADGE_PILL_PAD_Y * 2,
     };
   })();
-  const pillX = useDerivedValue(() => layout.get().pillX);
-  const pillW = useDerivedValue(() => layout.get().pillW);
-  const pillY = useDerivedValue(
-    () => layout.get().labelY + fontAscent - BADGE_PILL_PAD_Y,
-  );
+  const drawn = useDerivedValue(() => {
+    const l = layout.get();
+    const isGrouped = groupHidden?.get()[index] === true;
+    const isHidden = valueHidden.get() || !l.visible;
+    return {
+      connectorOpacity: !isGrouped && l.visible && (l.badge || l.valueBadge) && l.connStart >= 0 ? 1 : 0,
+      pillOpacity: !isHidden && l.badge ? 1 : 0,
+      pillX: l.pillX,
+      pillY: l.labelY + fontAscent - BADGE_PILL_PAD_Y,
+      pillW: l.pillW,
+      iconX: l.iconX,
+      labelOpacity: !isHidden && l.label.length > 0 ? 1 : 0,
+      labelX: l.labelX,
+      labelY: l.labelY,
+      label: l.label,
+    };
+  });
+  const { connectorOpacity, pillOpacity, pillX, pillY, pillW, iconX, labelOpacity, labelX, labelY, label } =
+    useFields(drawn, DRAWN_FIELDS);
 
   // Read the same rectangles, stack offsets and connector path that this pass
   // draws. Custom tag widths and dragged values are already reflected in it.
@@ -574,7 +564,7 @@ function ReferenceLineBadgePass({
     const l = layout.get();
     if (!l.visible || !l.offAxis || overlayOpacity?.get() === 0) return rects;
     const stack = tagStack?.get();
-    if (badgeOpacity.get() > 0) {
+    if (pillOpacity.get() > 0) {
       rects.push({
         x: l.pillX + badgeOffsetX, y: pillY.get() + badgeOffsetY + (stack?.offsets[index] ?? 0),
         w: l.pillW, h: pillH,
@@ -600,63 +590,81 @@ function ReferenceLineBadgePass({
   return (
     <Group>
       {pinnedBounds && <PinnedReferenceBounds read={readPinnedBounds} output={pinnedBounds} />}
-      <Group opacity={connectorOpacity} transform={badgeTransform}>
-        <Path
-          path={connPath}
-          style="stroke"
-          strokeWidth={strokeWidth}
-          color={color}
-        >
-          <DashPathEffect intervals={intervals} />
-        </Path>
-      </Group>
-      <Group opacity={badgeOpacity} transform={tagStack ? tagTransform : badgeTransform}>
-        <RoundedRect
-          x={pillX}
-          y={pillY}
-          width={pillW}
-          height={pillH}
-          r={badgeRadius}
-          color={badgeBackground}
-        />
-        <RoundedRect
-          x={pillX}
-          y={pillY}
-          width={pillW}
-          height={pillH}
-          r={badgeRadius}
-          color={badgeBorderColor}
-          style="stroke"
-          strokeWidth={badgeBorderWidth}
-        />
-        <Path
-          path={chevronPath}
-          style="stroke"
-          strokeWidth={1.5}
-          color={color}
-          strokeCap="round"
-          strokeJoin="round"
-        />
-        <Group opacity={iconOpacity}>
+      {hasConnector && (
+        <Group opacity={connectorOpacity} transform={badgeTransform}>
+          <Path
+            path={connPath}
+            style="stroke"
+            strokeWidth={strokeWidth}
+            color={color}
+          >
+            <DashPathEffect intervals={intervals} />
+          </Path>
+        </Group>
+      )}
+      {hasPill && (
+        <Group opacity={pillOpacity} transform={tagStack ? tagTransform : badgeTransform}>
+          <RoundedRect
+            x={pillX}
+            y={pillY}
+            width={pillW}
+            height={pillH}
+            r={badgeRadius}
+            color={badgeBackground}
+          />
+          <RoundedRect
+            x={pillX}
+            y={pillY}
+            width={pillW}
+            height={pillH}
+            r={badgeRadius}
+            color={badgeBorderColor}
+            style="stroke"
+            strokeWidth={badgeBorderWidth}
+          />
+          <PillChevron layout={layout} color={color} />
+          {badgeIcon ? <SkiaText x={iconX} y={labelY} text={badgeIcon} font={badgeFont} color={labelColor} /> : null}
+        </Group>
+      )}
+      {hasLabel && (
+        <Group opacity={labelOpacity} transform={tagStack ? tagTransform : badgeTransform}>
           <SkiaText
-            x={iconX}
+            x={labelX}
             y={labelY}
-            text={iconText}
+            text={label}
             font={badgeFont}
             color={labelColor}
           />
         </Group>
-      </Group>
-      <Group opacity={labelOpacity} transform={tagStack ? tagTransform : badgeTransform}>
-        <SkiaText
-          x={labelX}
-          y={labelY}
-          text={labelText}
-          font={badgeFont}
-          color={labelColor}
-        />
-      </Group>
+      )}
     </Group>
+  );
+}
+
+/** Points from the pill of an off-screen line to where its value is. */
+function PillChevron({ layout, color }: { layout: SharedValue<ReferenceLineLayout>; color: string }) {
+  const chevBuilder = usePathBuilder();
+  const chevronPath = useDerivedValue(() => {
+    const b = chevBuilder.value;
+    const l = layout.get();
+    if (l.visible && l.offAxis && l.chevronCx >= 0) {
+      const cx = l.chevronCx;
+      const cy = l.y;
+      const s = 4;
+      if (l.chevronUp) {
+        b.moveTo(cx - s, cy + s);
+        b.lineTo(cx, cy - s);
+        b.lineTo(cx + s, cy + s);
+      } else {
+        b.moveTo(cx - s, cy - s);
+        b.lineTo(cx, cy + s);
+        b.lineTo(cx + s, cy - s);
+      }
+    }
+    return b.detach();
+  });
+  return (
+    <Path path={chevronPath} style="stroke" strokeWidth={1.5} color={color} strokeCap="round" strokeJoin="round" />
   );
 }
 

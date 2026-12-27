@@ -206,6 +206,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- Reference lines no longer draw parts that never show. A price alert with a name and a price
+  badge costs a quarter less per redraw. Dragging one or stretching the price axis takes 37%
+  to 70% fewer calculations with one to five alerts. They look the same.
 - `scrub.seriesTooltip` runs two calculations per move for any number of series, instead of 9
   and 16 more for each. Scrubbing five linked charts of three series takes 200 a frame, from 465.
 - Indicators no longer start over when a candle finishes, an older page is loaded or a
