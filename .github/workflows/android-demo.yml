@@ -66,8 +66,13 @@ jobs:
       - name: Open every screen
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          adb shell wm size; adb shell settings put global hide_error_dialogs 1; mkdir screens
-          adb exec-out screencap -p > screens/home.png; adb shell input swipe 400 900 400 900 1200; adb shell "pidof com.android.systemui || true"; adb logcat -b main,crash -d -v brief | tail -3; adb logcat -b all -c; free -m; nproc
+          mkdir screens; adb shell dumpsys power | grep -m2 "mWakefulness=\|mHoldingDisplay"; adb shell dumpsys window | grep -m2 -i "mShowingLockscreen\|isKeyguardShowing\|mCurrentFocus"
+          adb exec-out screencap -p > screens/a.png
+          adb shell "svc power stayon true; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard"; sleep 8
+          adb exec-out screencap -p > screens/b.png
+          adb shell am start -W -a android.settings.SETTINGS; sleep 4; adb exec-out screencap -p > screens/c.png
+          adb shell "dumpsys activity activities | grep -m1 ResumedActivity || true"; adb shell dumpsys power | grep -m1 "mWakefulness="
+          adb shell input swipe 500 1800 500 600 400; sleep 2; adb exec-out screencap -p > screens/d.png; ls -l screens
 
       - name: Keep the screenshots
         if: always()
