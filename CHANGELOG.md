@@ -105,6 +105,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A stopped `LiveChartSeries` (`isFrameLoopActive` or `pauseOffscreen`) with indicators inside
+  no longer redraws for every price. Its indicators catch up when it runs again.
 - The series tooltip shows the time once, not as `16:22:54 – 16:22:54`, when both ends of
   its range read the same.
 - `LiveChartSeries` with `scrub.seriesTooltip`, with `autoSleep`, or scrubbed with indicators

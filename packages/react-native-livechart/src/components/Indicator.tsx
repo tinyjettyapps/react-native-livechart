@@ -235,29 +235,35 @@ function PickedSeries({
   panel,
   children,
 }: IndicatorSeriesList & { seriesId: string | undefined; panel: string | null; children: ReactNode }) {
+  const { frameGate } = useIndicatorChart().engine;
   const mode = panel === null ? visibleBase : undefined;
   const all = panel === null && !mode ? onAxis : priced;
   // The newest price a replay has reached. It moves price by price, so nothing is
   // calculated again on the frames in between.
+  // Without a replay the series is not captured: this would run for every price.
+  const replayed = presentationTime && all;
   const lastTime = useDerivedValue(() => {
     const head = presentationTime?.get();
-    if (head === undefined) return Infinity;
-    const { data, candles, liveCandle } = indicatorSeries(all.get(), seriesId) ?? { data: [] };
+    if (head === undefined || !replayed) return Infinity;
+    const { data, candles, liveCandle } = indicatorSeries(replayed.get(), seriesId) ?? { data: [] };
     if (liveCandle && liveCandle.time <= head) return liveCandle.time;
     const samples = candles ?? data;
     let last = samples.length - 1;
     while (last >= 0 && samples[last].time > head) last--;
     return last < 0 ? -Infinity : samples[last].time;
-  }, [all, seriesId, presentationTime]);
+  }, [replayed, seriesId, presentationTime]);
   const cacheRef = useRef<PriceCache>({ lists: { all: [], times: [], formingAt: 0 } });
   const prices = useDerivedValue<IndicatorPrices>(() => {
+    const cache = cacheRef.current;
+    // A stopped chart keeps what it shows, and reads everything again when it runs.
+    if (frameGate?.get() === false && cache.prices?.all.length) return cache.prices;
     const item = indicatorSeries(all.get(), seriesId, lastTime.get());
     const { data = [], candles, liveCandle = null } = (item?.visible !== false && item) || {};
     const candleWidth = item?.candles ? seriesCandleWidth(item) : null;
     const series = item ? { id: item.id, name: item.label ?? item.id } : null;
     const forming = candles ? liveCandle : null;
-    return readPrices(cacheRef.current, candles ?? data, {}, forming, candleWidth, null, series);
-  }, [all, seriesId, lastTime]);
+    return readPrices(cache, candles ?? data, {}, forming, candleWidth, null, series);
+  }, [all, seriesId, lastTime, frameGate]);
   const source = useMemo(
     () => ({ prices, panel, units: mode && { mode, drawn: onAxis } }),
     [prices, panel, mode, onAxis],

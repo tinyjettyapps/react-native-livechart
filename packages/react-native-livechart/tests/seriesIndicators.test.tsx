@@ -477,6 +477,120 @@ it("costs nothing without indicators and two updates per line and frame with one
   expect(mapperCount() - counts[0] - withOne).toBeLessThan(withOne);
 });
 
+describe("a stopped chart", () => {
+  const indicators = (seriesId: string) => (
+    <>
+      <MovingAverage period={2} seriesId={seriesId} />
+      <BollingerBands period={2} seriesId={seriesId} />
+      <Rsi period={2} seriesId={seriesId} />
+      <Macd fast={1} slow={2} signal={2} seriesId={seriesId} />
+      <Volume seriesId={seriesId} />
+    </>
+  );
+  /** Everything drawn again, for another height. */
+  const picture = async (canvasHeight: number) => {
+    mockLine.mockClear();
+    await act(async () => mockEngine.canvasHeight.set(canvasHeight));
+    const lines = mockLine.mock.calls.map(([{ points, min, max }]) => JSON.stringify({ points, min, max })).sort();
+    const { displayMin, displayMax } = mockEngine;
+    return { lines, bars: mockBars.mock.lastCall![0], legends: texts(), range: [displayMin.get(), displayMax.get()] };
+  };
+  const edits: ((all: SeriesConfig[]) => void)[] = [
+    // A price, then a new candle.
+    ([{ data }, , coin]) => { data.push({ time: 950, value: 130 }); coin.liveCandle!.close = 90; },
+    ([{ data }, , coin]) => {
+      data.push({ time: 960, value: 90 });
+      coin.candles!.push(coin.liveCandle!);
+      coin.liveCandle = bar(970, 90, 140, 70);
+    },
+    // An older page.
+    ([{ data }, , coin]) => {
+      data.unshift({ time: 890, value: 80 }, { time: 900, value: 95 });
+      coin.candles!.unshift(bar(890, 60, 100, 9));
+    },
+    // A correction.
+    ([{ data }, , coin]) => { data[3].value = 150; coin.candles![1].close = 160; },
+  ];
+
+  it.each([
+    ["a line", "btc", {}],
+    ["a line in percent", "btc", { priceScale: "percentage" }],
+    ["a line in percent from the left edge", "btc", { priceScale: { mode: "percentage", base: "visible" } }],
+    ["candles", "sol", {}],
+    ["candles in percent from the left edge", "sol", { priceScale: { mode: "percentage", base: "visible" } }],
+  ] as [string, string, Partial<LiveChartSeriesProps>][])("draws nothing, and then what one that never stopped shows: %s", async (_, id, props) => {
+    const run = async (stops: boolean) => {
+      const gate = makeMutable<boolean>(true);
+      const { series, settle, unmount } = await show([btc(), eth(), sol()], indicators(id), { ...props, isFrameLoopActive: gate });
+      // Another picture before the edits, or the test would prove nothing.
+      const before = await picture(410);
+      await act(async () => gate.set(!stops));
+      mockLine.mockClear();
+      for (const edit of edits) {
+        // The same array, which only a forced update tells apart.
+        await act(async () => series.modify((list) => {
+          "worklet";
+          edit(list);
+          return list;
+        }, true));
+        await settle();
+      }
+      const drawn = mockLine.mock.calls.length;
+      await act(async () => gate.set(true));
+      await settle();
+      const after = await picture(400);
+      expect(after.lines).not.toEqual(before.lines);
+      await unmount();
+      mockTexts = [];
+      return { drawn, after };
+    };
+    const running = await run(false);
+    const stopped = await run(true);
+    expect(running.drawn).toBeGreaterThan(0);
+    expect(stopped.drawn).toBe(0);
+    expect(stopped.after).toEqual(running.after);
+  });
+
+  it("does not follow a replay either", async () => {
+    const gate = makeMutable<boolean>(true);
+    const presentationTime = makeMutable<number | undefined>(925);
+    const { settle } = await show([btc()], <MovingAverage period={1} />, { presentationTime, isFrameLoopActive: gate });
+    await act(async () => gate.set(false));
+    await act(async () => presentationTime.set(945));
+    await settle();
+    expect(drawn()).toEqual([[910, 100], [920, 110]]);
+    await act(async () => gate.set(true));
+    await settle();
+    expect(drawn()).toEqual([[910, 100], [920, 110], [930, 105], [940, 120]]);
+  });
+
+  it("takes its first prices, so one that starts off screen has some", async () => {
+    const { series, settle } = await show([], <MovingAverage period={1} />, { isFrameLoopActive: makeMutable<boolean>(false) });
+    await act(async () => series.set([btc()]));
+    await settle();
+    expect(drawn()).toHaveLength(4);
+  });
+
+  it("reads a price once for all indicators on the price plot, and once per panel", async () => {
+    const runs = async (children: ReactNode) => {
+      const { series, unmount } = await show([btc()], children, { isFrameLoopActive: makeMutable<boolean>(false) });
+      const ran = mapperRunsDuring(() => series.set([line("btc", [100, 110, 105, 120, 130])]));
+      await unmount();
+      return ran;
+    };
+    const one = await runs(<Rsi />);
+    expect(await runs(<><MovingAverage /><BollingerBands /><Rsi /></>)).toBe(one);
+    expect(await runs(<><MovingAverage /><BollingerBands /><Rsi /><Macd /></>)).toBe(one + 1);
+  });
+});
+
+it("keeps indicators up to date while the chart is paused", async () => {
+  const { series, settle } = await show([btc()], <MovingAverage period={1} />, { paused: true });
+  await act(async () => series.set([line("btc", [100, 110, 105, 120, 130])]));
+  await settle();
+  expect(drawn()).toHaveLength(5);
+});
+
 it("draws MACD bars and lines of one series", async () => {
   await show([eth(), btc()], <Macd fast={1} slow={2} signal={1} seriesId="btc" />);
   expect(drawn().at(-1)![1]).toBeCloseTo(5);
