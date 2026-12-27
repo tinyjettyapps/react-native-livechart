@@ -214,3 +214,15 @@ it("leaves room before the first of a month", () => {
     27, 29, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 1, 3, 5, 7, 9, 11, 13, 15,
   ]);
 });
+
+it("ends for times that are no date, also with closed hours", () => {
+  const nights = normalizeClosedHours([{ from: at(2026, 3, 2, 21), to: at(2026, 3, 3, 14) }]);
+  for (const time of [NaN, Infinity, -Infinity, 1e300, 1.8e15]) {
+    for (const window of [60, 6 * HOUR, 5 * DAY, 400 * DAY, Infinity, NaN]) {
+      for (const closed of [null, nights]) {
+        const step = timeStep(window, PHONE, 60, closed);
+        expect(timeTicks(closed, time - window, time, step, 60).ticks.length).toBeLessThanOrEqual(30);
+      }
+    }
+  }
+});

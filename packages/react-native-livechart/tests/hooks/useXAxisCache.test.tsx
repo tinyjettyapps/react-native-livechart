@@ -152,6 +152,18 @@ describe("useXAxis label cache", () => {
     expect(runsWithoutStep).toBe(0);
   });
 
+  it("shows no labels for a time that is no date, and has them back after it", async () => {
+    const engine = makeEngine(6 * 3600);
+    engine.timestamp.value = NaN;
+    const frames = await mountAxis(engine);
+    frames(3);
+    engine.timestamp.value = 1700000000;
+    frames(100);
+    const good = Object.keys(mockCache.value).map(Number).filter((key) => !Number.isNaN(key));
+    expect(good.length).toBeGreaterThan(2);
+    expect(Object.keys(mockCache.value)).toHaveLength(good.length);
+  });
+
   it("still deletes labels that leave the target set", async () => {
     const engine = makeEngine(60);
     const frames = await mountAxis(engine);

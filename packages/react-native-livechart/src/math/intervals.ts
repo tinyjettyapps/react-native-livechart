@@ -186,6 +186,8 @@ export function timeTicks(
   let before: number | null = null;
   while (ticks.length < MAX_TICKS) {
     const next = nextOpenTick(closed, time, step);
+    // A time that is no date has no next tick, and would keep this going forever.
+    if (!(next > time)) break;
     const nextAt = toChartTime(closed, next);
     // At a seam the new session's first label wins over the old one's last.
     if (closed === null || nextAt - at >= minWidth) {

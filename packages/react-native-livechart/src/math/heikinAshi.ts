@@ -8,11 +8,15 @@ export interface HeikinAshiHistory {
   drawn: CandlePoint[];
 }
 
-/** A Heikin Ashi candle opens in the middle of the body `before` it. */
+/**
+ * A Heikin Ashi candle opens in the middle of the body `before` it, or of its own when that
+ * one has no prices. Otherwise one bad candle would hide all that follow.
+ */
 export function heikinAshiCandle(candle: CandlePoint, before: CandlePoint | undefined): CandlePoint {
   "worklet";
   const { open: realOpen, high, low, close: realClose } = candle;
-  const open = before ? (before.open + before.close) / 2 : (realOpen + realClose) / 2;
+  const middle = before ? (before.open + before.close) / 2 : NaN;
+  const open = Number.isNaN(middle) ? (realOpen + realClose) / 2 : middle;
   const close = (realOpen + high + low + realClose) / 4;
   return { ...candle, open, close, high: Math.max(high, open, close), low: Math.min(low, open, close) };
 }

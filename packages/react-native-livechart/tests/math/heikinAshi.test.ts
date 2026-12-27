@@ -42,6 +42,14 @@ function expectSame(drawn: CandlePoint[], expected: CandlePoint[]) {
   }
 }
 
+it("starts again after a candle without prices", () => {
+  const candles = make(6);
+  candles[2] = { time: candles[2].time, open: NaN, high: NaN, low: NaN, close: NaN };
+  const drawn = updateHeikinAshi(empty(), candles);
+  expectSame(drawn.slice(0, 2), byHand(candles.slice(0, 2)));
+  expectSame(drawn.slice(3), byHand(candles.slice(3)));
+});
+
 it("makes a candle from its own prices and the body before it", () => {
   const first = heikinAshiCandle({ time: 0, open: 10, high: 14, low: 8, close: 12, volume: 3 }, undefined);
   expect(first).toEqual({ time: 0, open: 11, high: 14, low: 8, close: 11, volume: 3 });

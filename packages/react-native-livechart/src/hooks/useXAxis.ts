@@ -171,7 +171,8 @@ export function useXAxis(
       }
       Object.assign(axis, { window: targetWindow, width: chartW, minGap, closedHours, step, minSeconds });
     }
-    if (targetWinStart < axis.from || now > axis.to) {
+    // Written so that a NaN on either side looks again: the next time can be a good one.
+    if (!(targetWinStart >= axis.from && now <= axis.to)) {
       const found = timeTicks(closedHours, targetWinStart, now, axis.step, axis.minSeconds);
       const keys: number[] = [];
       for (let i = 0; i < found.ticks.length; i++) keys.push(Math.round(found.ticks[i].time * 100));
