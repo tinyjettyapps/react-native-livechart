@@ -19,6 +19,8 @@ export type { LiveChartTransitionProps } from "./components/LiveChartTransition"
 
 export { BollingerBands, Indicator, MovingAverage, Vwap } from "./components/Indicator";
 export { Atr, IndicatorBars, IndicatorPanel, Macd, Rsi, Stochastic, Volume } from "./components/IndicatorPanel";
+export { createIndicator } from "./components/createIndicator";
+export { atr, ema, rsi, sma } from "./math/customIndicator";
 
 // ── Drawings (children of either chart) ──────────────────────────────────────
 
@@ -73,6 +75,10 @@ export type {
   ChartSegment,
   ChartViewportControl,
   ClosedHoursSpan,
+  CustomIndicatorOptions,
+  CustomIndicatorPanel,
+  CustomIndicatorParams,
+  CustomIndicatorProps,
   DegenOptions,
   DegenShakePayload,
   DotConfig,
@@ -89,6 +95,7 @@ export type {
   GridStyleConfig,
   HorizontalLineProps,
   IndicatorBarsProps,
+  IndicatorInput,
   IndicatorLineStyle,
   IndicatorPanelLayout,
   IndicatorPanelProps,

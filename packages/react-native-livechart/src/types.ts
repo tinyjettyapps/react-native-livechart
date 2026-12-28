@@ -147,6 +147,79 @@ export interface IndicatorBarsProps
   downColor?: string;
 }
 
+/**
+ * A built-in formula that a value of {@link CustomIndicatorOptions} can read. Made with
+ * `sma`, `ema`, `rsi` or `atr`.
+ */
+export interface IndicatorInput {
+  type: "sma" | "ema" | "rsi" | "atr";
+  period: number;
+}
+
+/** Numbers, strings and booleans that an app sets on its own indicator. */
+export type CustomIndicatorParams = Record<string, number | string | boolean>;
+
+/** Parameters as an app may set them: `true` as a default allows `false` too. */
+type AnyValue<P> = { [K in keyof P]: P[K] extends boolean ? boolean : P[K] };
+
+/** The panel that an indicator from `createIndicator` comes with. */
+export type CustomIndicatorPanel = Omit<IndicatorPanelProps, "children" | "label" | "seriesId" | "onResize">;
+
+/** What `createIndicator` makes an indicator from. */
+export interface CustomIndicatorOptions<P, I, T, Panel> {
+  /** The parameters and their defaults. They become optional props. */
+  params?: P;
+  /** Names the value, as {@link IndicatorLineStyle.label} does. The `label` prop goes first. */
+  label?: string | ((params: AnyValue<P>) => string);
+  /**
+   * How many earlier prices one value reads, of `prices` and of `inputs`. When the oldest
+   * prices change (a page is added in front, or a point leaves for each new one), only the
+   * values that can tell are calculated again. Without it, all of them are.
+   *
+   * It is a promise that a value depends on nothing before that: not on `i` either, apart
+   * from being `null` while there are too few prices.
+   */
+  lookback?: number | ((params: AnyValue<P>) => number);
+  /**
+   * Built-in formulas to read as `inputs.name[i]`, such as `({ fast }) => ({ fast: ema(fast) })`.
+   * Each is kept up to date at the cost of one step per price. Write it above `value`,
+   * which gets its types from here.
+   */
+  inputs?: (params: AnyValue<P>) => I;
+  /**
+   * The value at `prices[i]`, or `null` while there is none. It may read `prices[0]` to
+   * `prices[i]` and none after it. It is called on the UI thread for new prices only, so it must
+   * be a worklet. The lists are the chart's own: don't change or keep them.
+   *
+   * The prices are in the same units as for {@link IndicatorProps.compute}.
+   */
+  value: (
+    prices: readonly IndicatorPrice[],
+    i: number,
+    params: AnyValue<P>,
+    inputs: { readonly [K in keyof I]: readonly IndicatorValue[] },
+  ) => IndicatorValue;
+  /** A line, or bars from zero, which need a panel. Default `"line"`. */
+  type?: T;
+  /**
+   * Draws it in an `IndicatorPanel` of its own. An object sets how that starts out, and
+   * the panel's props become props of the indicator. Without it, it is drawn on the price, or
+   * in the `IndicatorPanel` the app puts it in.
+   */
+  panel?: Panel & { [K in Exclude<keyof Panel, keyof CustomIndicatorPanel | keyof boolean>]: never };
+}
+
+/**
+ * Props of an indicator from `createIndicator`: its parameters, those of a line or of
+ * bars, and with a `panel` those of `IndicatorPanel`. A parameter goes before a prop of the same name.
+ */
+export type CustomIndicatorProps<P, T, Panel> = Partial<AnyValue<P>> &
+  Omit<
+    (T extends "bars" ? Omit<IndicatorBarsProps, "compute"> : IndicatorLineStyle) &
+      (Panel extends false ? unknown : Omit<IndicatorPanelProps, "children">),
+    keyof P
+  >;
+
 export interface RsiProps extends IndicatorPanelLayout, Pick<IndicatorLineStyle, "color" | "strokeWidth"> {
   /** Number of price changes averaged. Default `14`. */
   period?: number;
@@ -3535,9 +3608,9 @@ export interface ResetButtonRenderProps {
 /** Props for the single-series `LiveChart` component. */
 export interface LiveChartProps extends LiveChartCoreProps {
   /**
-   * Indicators drawn over the price (`MovingAverage`, `BollingerBands`, `Vwap`, or
-   * your own with `Indicator`) or in a panel of their own (`Rsi`, `Macd`,
-   * `Stochastic`, `Atr`, `Volume`, `IndicatorPanel`). They read the chart's prices
+   * Indicators drawn over the price (`MovingAverage`, `BollingerBands`, `Vwap`) or
+   * in a panel of their own (`Rsi`, `Macd`, `Stochastic`, `Atr`, `Volume`,
+   * `IndicatorPanel`), or your own from `createIndicator` or with `Indicator`. They read the chart's prices
    * themselves, and the crosshair shows their values. The drawings `TrendLine`,
    * `HorizontalLine`, `Rectangle`, `Measure` and `FibonacciLevels` stay at their time
    * and price. Children are drawn on the Skia canvas, so React Native views don't work

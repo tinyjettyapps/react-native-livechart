@@ -346,7 +346,8 @@ export function IndicatorBars({ compute, ...bars }: IndicatorBarsProps) {
 
 type BarsProps = Omit<IndicatorBarsProps, "compute"> & IndicatorCalculation;
 
-function CalculatedBars({ seriesId, ...bars }: BarsProps) {
+/** An indicator's bars, with one of our formulas or the app's. */
+export function CalculatedBars({ seriesId, ...bars }: BarsProps) {
   return (
     <SeriesPrices seriesId={seriesId}>
       <PanelBars {...bars} />

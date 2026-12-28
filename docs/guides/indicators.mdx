@@ -36,7 +36,7 @@ such as `{isOn && <Vwap />}` turns one on and off.
 | `BollingerBands` | `period` (default `20`), `deviations` (default `2`)                          |
 | `Vwap`           | None. Starts over at midnight UTC and needs candles with `volume`            |
 
-All of them, and `Indicator` below, take `color`, `strokeWidth`, `opacity`,
+All of them, and [your own](#your-own-formula), take `color`, `strokeWidth`, `opacity`,
 `intervals` for a dashed line, and `includeInRange`. The price range makes room for
 an indicator by default. Set `includeInRange={false}` to let it run off the plot.
 
@@ -126,66 +126,143 @@ built-in one.
 
 ## Your own formula
 
-`Indicator` draws whatever `compute` returns. It gets every price in the chart,
-oldest first, and returns one value for each, or `null` where there is none yet:
+`createIndicator` makes a component from the formula for one value. Call it once, outside
+your components:
 
 ```tsx
-import { Indicator, type IndicatorPrice } from "react-native-livechart";
+import { createIndicator } from "react-native-livechart";
 
-function highestOfTen(prices: IndicatorPrice[]) {
-  "worklet";
-  return prices.map((_, i) => {
+const Highest = createIndicator({
+  params: { period: 10 },
+  label: ({ period }) => `High ${period}`,
+  lookback: ({ period }) => period - 1,
+  value: (prices, i, { period }) => {
+    "worklet";
     let high = prices[i].high;
-    for (let j = Math.max(0, i - 9); j < i; j++) high = Math.max(high, prices[j].high);
+    for (let j = Math.max(0, i - period + 1); j < i; j++) high = Math.max(high, prices[j].high);
     return high;
-  });
-}
+  },
+});
 
-<Indicator compute={highestOfTen} label="High 10" color="#14b8a6" />;
+<LiveChart data={data} value={value}>
+  <Highest period={20} color="#14b8a6" />
+</LiveChart>;
 ```
+
+- `params` are the defaults of its own props: numbers, strings and booleans. TypeScript
+  knows them, so `<Highest perid={20} />` is an error. The usual props of a line work too,
+  `seriesId` included.
+- `value` returns the value at `prices[i]`, or `null` where there is none yet. It runs on
+  the UI thread, so it needs the `"worklet"` directive.
+- `label` names it in the tooltip, in panels and in `onScrub`. The `label` prop replaces it.
 
 Each price has `time`, `value`, `open`, `high`, `low` and `volume`. `value` is a
 candle's close. A line chart has only `value`: the other prices equal it and
 `volume` is `0`.
 
-To make a reusable component, wrap it:
+<Warning>
+  `value` may read `prices[0]` to `prices[i]`, and nothing after `i`. It is called for new
+  prices only, so a value that depends on a later price would stay as it was. The list is
+  the chart's own: don't change it or keep it.
+</Warning>
+
+### What a price costs
+
+A new price costs one call of `value`, whether the chart has 500 prices or 5000.
+
+`lookback` says how many earlier prices one value reads. It counts when the *oldest*
+prices change: an older page is added in front, or the first point leaves as each new one
+arrives. With it, the chart works out only the values that can tell, which are those of the page
+and the `lookback` after it. Without it, all of them are worked out again. So give one
+to every formula that has one, above all when your list keeps a fixed length.
+
+It is a promise. A value must not depend on anything before that, nor on `i` itself, other
+than being `null` while there are too few prices. Leave `lookback` out for a formula that reads from
+the first price on.
+
+### From built-in formulas
+
+`inputs` hands `value` the moving averages and other running formulas, which would be slow
+to work out for each value:
 
 ```tsx
-export const HighestOfTen = (style: IndicatorLineStyle) => (
-  <Indicator {...style} compute={highestOfTen} />
-);
+import { createIndicator, ema } from "react-native-livechart";
+
+const Trend = createIndicator({
+  params: { fast: 9, slow: 21 },
+  label: ({ fast, slow }) => `Trend ${fast} ${slow}`,
+  lookback: 0,
+  inputs: ({ fast, slow }) => ({ fast: ema(fast), slow: ema(slow) }),
+  value: (prices, i, params, { fast, slow }) => {
+    "worklet";
+    const quick = fast[i];
+    const calm = slow[i];
+    return quick === null || calm === null ? null : (quick / calm - 1) * 100;
+  },
+  type: "bars",
+  panel: { height: 64 },
+});
 ```
+
+There are `sma(period)`, `ema(period)`, `rsi(period)` and `atr(period)`. Each costs one step
+per price. An input is `null` until it has enough prices. `lookback` counts for them as it
+does for `prices`: it is `0` here, because a value reads only `fast[i]` and `slow[i]`. Write `inputs`
+above `value`, or TypeScript doesn't know their names there.
 
 ### In a panel of its own
 
-A formula whose values are nowhere near the price needs its own scale. Put it in an
-`IndicatorPanel`, together with anything else that shares that scale:
+A formula whose values are nowhere near the price needs its own scale. `panel: true`
+gives it one. An object sets how the panel starts out: `height`, `position`, `guides`, `min`,
+`max`, `resizable` and `formatValue`. The [props of a panel](#in-a-panel) then work on the
+indicator too, such as `<Trend height={90} resizable />`.
+
+`type: "bars"` draws bars from zero instead of a line. They need a panel. `colorBy="value"` (default)
+colors them by their sign, `"candle"` by whether their candle rose.
+
+To show several on one scale, leave `panel` out and put them in an `IndicatorPanel`:
 
 ```tsx
-import { Indicator, IndicatorBars, IndicatorPanel } from "react-native-livechart";
+import { IndicatorPanel } from "react-native-livechart";
 
 <IndicatorPanel label="Range" height={60} position="bottom">
-  <IndicatorBars compute={candleRange} label="Range" colorBy="candle" />
-  <Indicator compute={averageRange} label="Average" color="#f59e0b" />
+  <CandleRange colorBy="candle" />
+  <AverageRange color="#f59e0b" />
 </IndicatorPanel>;
 ```
 
-`IndicatorBars` draws bars from zero. `colorBy="value"` (default) colors them by their
-sign, `"candle"` by whether their candle rose. The panel fits its visible values and
-any `guides`, which are dashed lines with a label at the price axis. Fix either end
-with `min` and `max`.
+The panel fits its visible values and any `guides`, which are dashed lines with a label at
+the price axis. Fix either end with `min` and `max`.
+
+### All values at once
+
+Some formulas can't say one value at a time, because a price changes values before it: a
+zigzag, for one. For those there is `Indicator`, and `IndicatorBars` for bars in
+an `IndicatorPanel`. `compute` gets every price, oldest first, and returns one value for each:
+
+```tsx
+import { Indicator, type IndicatorPrice } from "react-native-livechart";
+
+function shareOfHighest(prices: IndicatorPrice[]) {
+  "worklet";
+  const highest = Math.max(...prices.map(({ high }) => high));
+  return prices.map(({ value }) => (100 * value) / highest);
+}
+
+<IndicatorPanel label="Of highest">
+  <Indicator compute={shareOfHighest} label="Of highest" color="#14b8a6" />
+</IndicatorPanel>;
+```
+
+It goes over the full history for every price. With 5000 prices that is hundreds of
+times the work of `createIndicator`. Keep it to one pass where you can, and
+trim histories you no longer need. Define `compute` outside your component, or wrap it in
+`useCallback`, so it isn't set up again on every render.
 
 ### Don't use an effect
 
-`compute` runs on the UI thread, in step with the drawing. Calculating in
-`useEffect` or during render would run on the JS thread and reach the screen after
-the price it belongs to. That is also why the function needs the `"worklet"`
-directive. Define it outside your component, or wrap it in `useCallback`, so it
-isn't set up again on every render.
-
-It runs when a price changes, not on every frame, and always over the full history.
-Keep it to one pass over the prices where you can, and trim histories you no longer
-need.
+`value` and `compute` run on the UI thread, in step with the drawing, and only when a price
+changes. Calculating in `useEffect` or during render would run on the JS thread and reach the
+screen after the price it belongs to.
 
 ## How periods are counted
 
@@ -207,7 +284,7 @@ or the one you name with `seriesId`:
   <MovingAverage period={20} seriesId="ETH" color="#818cf8" />
   <Rsi seriesId="ETH" />
   <IndicatorPanel label="Range" seriesId="ETH">
-    <IndicatorBars compute={candleRange} label="Range" />
+    <CandleRange />
   </IndicatorPanel>
 </LiveChartSeries>
 ```
@@ -223,9 +300,9 @@ or the one you name with `seriesId`:
 
 With `priceScale="percentage"` or `"indexedTo100"`, an indicator on the price is
 calculated in the units of the axis, so that it lines up with its series. Your own
-`compute` gets those units there. Panels always calculate from the real prices.
+formula gets those units there. Panels always calculate from the real prices.
 
-With [`base: "visible"`](/guides/price-scale#from-the-first-point-on-screen) your `compute` gets real
+With [`base: "visible"`](/guides/price-scale#from-the-first-point-on-screen) your formula gets real
 prices on the price too, and what it returns is converted to the axis.
 
 The tooltip only lists indicators with

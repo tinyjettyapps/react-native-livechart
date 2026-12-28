@@ -84,7 +84,8 @@ provided; everything else has a default.
 <ParamField body="children" type="ReactNode">
   Indicators drawn over the price (`MovingAverage`, `BollingerBands`, `Vwap`,
   `Indicator`) or in a panel of their own (`Volume`, `Rsi`, `Macd`,
-  `Stochastic`, `Atr`, `IndicatorPanel`). They read the chart's prices themselves, and scrubbing shows
+  `Stochastic`, `Atr`, `IndicatorPanel`), or made with
+  [`createIndicator`](/api-reference/hooks-and-utilities#createindicator). They read the chart's prices themselves, and scrubbing shows
   their values. The drawings `TrendLine`, `HorizontalLine`, `Rectangle`, `Measure` and
   `FibonacciLevels` stay at their time and price, and can be drawn and moved by the
   user; see [Drawings](/guides/drawings).

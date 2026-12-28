@@ -3,7 +3,8 @@ import { StyleSheet, Text, View } from "react-native";
 import {
   Atr,
   BollingerBands,
-  Indicator,
+  createIndicator,
+  ema,
   LiveChart,
   Macd,
   MovingAverage,
@@ -12,7 +13,6 @@ import {
   Volume,
   Vwap,
   type CandlePoint,
-  type IndicatorPrice,
   type LiveChartPoint,
 } from "react-native-livechart";
 import { useDerivedValue, useSharedValue } from "react-native-reanimated";
@@ -37,17 +37,35 @@ const CANDLE_SECONDS = 5;
 const VISIBLE_CANDLES = 45;
 const HISTORY = 150;
 const TICK_MS = 250;
-const HIGHEST_PERIOD = 10;
 
 /** An indicator of the app's own: the highest price of the last few candles. */
-function highest(prices: IndicatorPrice[]) {
-  "worklet";
-  return prices.map((_, i) => {
+const Highest = createIndicator({
+  params: { period: 10 },
+  label: ({ period }) => `High ${period}`,
+  lookback: ({ period }) => period - 1,
+  value: (prices, i, { period }) => {
+    "worklet";
     let high = prices[i].high;
-    for (let j = Math.max(0, i - HIGHEST_PERIOD + 1); j < i; j++) high = Math.max(high, prices[j].high);
+    for (let j = Math.max(0, i - period + 1); j < i; j++) high = Math.max(high, prices[j].high);
     return high;
-  });
-}
+  },
+});
+
+/** One made from built-in ones: how far a fast average is above a slow one, in percent. */
+const Trend = createIndicator({
+  params: { fast: 9, slow: 21 },
+  label: ({ fast, slow }) => `Trend ${fast} ${slow}`,
+  lookback: 0,
+  inputs: ({ fast, slow }) => ({ fast: ema(fast), slow: ema(slow) }),
+  value: (_prices, i, _params, { fast, slow }) => {
+    "worklet";
+    const quick = fast[i];
+    const calm = slow[i];
+    return quick === null || calm === null ? null : (quick / calm - 1) * 100;
+  },
+  type: "bars",
+  panel: { height: 64 },
+});
 
 /**
  * A function of its own: the React Compiler moves a small callback out of a worklet that
@@ -100,6 +118,7 @@ export default function IndicatorsScreen() {
   const [isMacdOn, setMacdOn] = useState(false);
   const [isStochasticOn, setStochasticOn] = useState(false);
   const [isAtrOn, setAtrOn] = useState(false);
+  const [isTrendOn, setTrendOn] = useState(false);
   const [position, setPosition] = useState<"bottom" | "top">("bottom");
 
   const [initial] = useState(history);
@@ -146,12 +165,13 @@ export default function IndicatorsScreen() {
             {isBandsOn && <BollingerBands period={20} color={COLORS.bands} />}
             {isAverageOn && <MovingAverage period={9} type="exponential" color={COLORS.average} />}
             {isVwapOn && <Vwap color={COLORS.vwap} strokeWidth={2} />}
-            {isHighestOn && <Indicator compute={highest} label="High 10" color={COLORS.highest} intervals={[4, 4]} />}
+            {isHighestOn && <Highest color={COLORS.highest} intervals={[4, 4]} />}
             {isVolumeOn && mode === "candle" && <Volume position={position} height={56} resizable />}
             {isRsiOn && <Rsi position={position} resizable />}
             {isMacdOn && <Macd position={position} resizable />}
             {isStochasticOn && <Stochastic position={position} resizable />}
             {isAtrOn && <Atr position={position} resizable />}
+            {isTrendOn && <Trend position={position} resizable />}
           </LiveChart>
         </View>
       }
@@ -163,6 +183,7 @@ export default function IndicatorsScreen() {
         <ToggleChip label="MACD" value={isMacdOn} onChange={setMacdOn} />
         <ToggleChip label="Stochastic" value={isStochasticOn} onChange={setStochasticOn} />
         <ToggleChip label="ATR" value={isAtrOn} onChange={setAtrOn} />
+        <ToggleChip label="Trend" value={isTrendOn} onChange={setTrendOn} />
       </ControlRow>
       <ChipRow label="Panels go" options={POSITIONS} value={position} onChange={setPosition} />
       <ControlRow label="On the price">
@@ -172,7 +193,7 @@ export default function IndicatorsScreen() {
         <ToggleChip label="Highest 10" value={isHighestOn} onChange={setHighestOn} />
       </ControlRow>
       <Text style={styles.hint}>
-        Highest 10 is a formula written in this screen. VWAP and volume only show on candles, because a line has no volume.
+        Highest 10 and Trend are made in this screen with createIndicator. VWAP and volume only show on candles, because a line has no volume.
       </Text>
     </DemoScreen>
   );

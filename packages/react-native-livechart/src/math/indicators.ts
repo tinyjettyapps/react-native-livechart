@@ -58,9 +58,11 @@ export interface IndicatorMemory {
   front?: number;
   /** Answer: how many values in front it has changed. */
   changed?: number;
+  /** The same for each formula that this one reads. */
+  inputs?: Record<string, IndicatorMemory>;
 }
 
-/** A built-in formula. It writes into `memory.values` and returns them. */
+/** A formula with a memory. It writes into `memory.values` and returns them. */
 export type IndicatorFormula = (prices: IndicatorPrice[], memory?: IndicatorMemory) => IndicatorValue[];
 
 /** What one indicator has to say at any time, for the crosshair and the legends. */
@@ -415,7 +417,7 @@ export function tradedVolume(prices: IndicatorPrice[], memory?: IndicatorMemory)
   return calculate(prices.length, memory, [], (_, i) => prices[i].volume);
 }
 
-/** A formula, and whether it is one of ours: only those know about a memory. */
+/** A formula, and whether we call it (built-in, or from `createIndicator`): only those know about a memory. */
 export interface IndicatorCalculation {
   compute: IndicatorFormula;
   isBuiltIn?: boolean;
@@ -438,6 +440,20 @@ function countDrawn(values: IndicatorValue[], from: number, to: number): number 
   let count = 0;
   for (let i = from; i < to; i++) if (Number.isFinite(values[i])) count++;
   return count;
+}
+
+/** Gets a memory ready for the prices that come after those it has seen. */
+function carryOver(memory: IndicatorMemory, { added, dropped, same }: PriceChange): void {
+  "worklet";
+  const isMoved = added > 0 || dropped > 0;
+  memory.same = same;
+  memory.front = isMoved ? added : undefined;
+  if (!isMoved) return;
+  const shift = added - dropped;
+  memory.values = (new Array(added) as IndicatorValue[]).concat(memory.values!.slice(dropped));
+  memory.checkpoints = (memory.checkpoints ?? [])
+    .filter(({ at }) => at >= dropped)
+    .map(({ at, state }) => ({ at: at + shift, state }));
 }
 
 /**
@@ -464,15 +480,8 @@ export function updateIndicator(
     cache.memory = {};
   } else {
     const { memory } = cache;
-    memory.same = same;
-    memory.front = isMoved ? added : undefined;
-    if (isMoved) {
-      const shift = added - dropped;
-      memory.values = (new Array(added) as IndicatorValue[]).concat(old.slice(dropped));
-      memory.checkpoints = (memory.checkpoints ?? [])
-        .filter(({ at }) => at >= dropped)
-        .map(({ at, state }) => ({ at: at + shift, state }));
-    }
+    carryOver(memory, prices);
+    if (memory.inputs) for (const name in memory.inputs) carryOver(memory.inputs[name], prices);
   }
   const values = isBuiltIn ? compute(all, cache.memory) : compute(all.slice());
   cache.by = compute;

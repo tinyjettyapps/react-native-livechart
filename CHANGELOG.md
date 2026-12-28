@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for them. Charts without children are unchanged. The ready-made ones go only
   through what has changed: one step for a price or a new candle, and for an older page
   that page and a little after it. A long history costs nothing while it streams.
+- `createIndicator` makes an indicator of your own from the formula for one value. Its
+  `params` become typed props next to the usual ones, and `panel` and `type: "bars"` give it
+  a panel or bars. A price costs one call of the formula, however long the history is, where
+  `<Indicator compute>` goes over all of it. `inputs` lets it read `sma`, `ema`, `rsi` and
+  `atr`, which are kept up to date one step at a time.
 - Indicator panels above or below the price: `Volume`, `Rsi`, `Macd`,
   `Stochastic` and `Atr`, or your own with `IndicatorPanel`, `Indicator` and
   `IndicatorBars`. `position` and `height` place them.

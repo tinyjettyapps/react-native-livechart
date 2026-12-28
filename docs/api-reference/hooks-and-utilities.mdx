@@ -1,7 +1,7 @@
 ---
 title: Hooks & utilities
 icon: "wrench"
-description: "LiveChartTransition, formatters, the mono font constant, and advanced hooks."
+description: "LiveChartTransition, createIndicator, formatters, the mono font constant, and advanced hooks."
 ---
 
 ## LiveChartTransition
@@ -38,6 +38,67 @@ import { LiveChartTransition, LiveChart } from "react-native-livechart";
 <ParamField body="style" type="ViewStyle">
   Container style.
 </ParamField>
+
+## createIndicator
+
+Makes an indicator component from the formula for one value. Call it outside your
+components. See [Your own formula](/guides/indicators#your-own-formula).
+
+```tsx
+import { createIndicator, ema } from "react-native-livechart";
+
+const AboveAverage = createIndicator({
+  params: { period: 21 },
+  label: ({ period }) => `Above EMA ${period}`,
+  lookback: 0,
+  inputs: ({ period }) => ({ average: ema(period) }),
+  value: (prices, i, params, { average }) => {
+    "worklet";
+    const middle = average[i];
+    return middle === null ? null : prices[i].value - middle;
+  },
+  panel: { height: 60, guides: [0] },
+});
+
+<AboveAverage period={50} color="#14b8a6" />;
+```
+
+<ParamField body="value" type="(prices, i, params, inputs) => number | null" required>
+  A worklet. The value at `prices[i]`, or `null` while there is none. It may read
+  `prices[0]` to `prices[i]` and must not change the list. Called for new prices only.
+</ParamField>
+
+<ParamField body="params" type="Record<string, number | string | boolean>">
+  Defaults of the component's own props. A parameter goes before a usual prop of the same name.
+</ParamField>
+
+<ParamField body="label" type="string | (params) => string">
+  Names the value while scrubbing and in a panel. The `label` prop replaces it.
+</ParamField>
+
+<ParamField body="lookback" type="number | (params) => number">
+  How many earlier prices one value reads, of `prices` and `inputs`. When the oldest prices
+  change, only the values that can tell are worked out again. Without it, all are.
+</ParamField>
+
+<ParamField body="inputs" type="(params) => Record<string, IndicatorInput>">
+  Built-in formulas to read as `inputs.name[i]`: `sma(period)`, `ema(period)`, `rsi(period)`
+  and `atr(period)`. Write it above `value`, which gets its types from here.
+</ParamField>
+
+<ParamField body="type" type='"line" | "bars"' default='"line"'>
+  Bars start from zero and need a panel.
+</ParamField>
+
+<ParamField body="panel" type="boolean | CustomIndicatorPanel" default="false">
+  Draws it in a panel of its own. An object sets the panel's `height`, `position`, `guides`,
+  `min`, `max`, `resizable` and `formatValue`.
+</ParamField>
+
+The component takes the parameters, the props of `Indicator` or `IndicatorBars` without `compute`,
+and with a `panel` those of `IndicatorPanel`. The types are `CustomIndicatorOptions`,
+`CustomIndicatorProps`, `CustomIndicatorParams`, `CustomIndicatorPanel` and
+[`IndicatorInput`](/api-reference/types#indicators).
 
 ## Formatters
 

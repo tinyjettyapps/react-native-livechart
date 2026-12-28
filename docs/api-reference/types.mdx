@@ -233,6 +233,12 @@ interface IndicatorBarsProps {
   downColor?: string;
 }
 
+// From sma(period), ema(period), rsi(period) or atr(period).
+interface IndicatorInput {
+  type: "sma" | "ema" | "rsi" | "atr";
+  period: number;
+}
+
 interface RsiProps extends IndicatorPanelLayout {
   period?: number;     // default 14
   guides?: number[];   // default [30, 70]

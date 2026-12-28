@@ -5,12 +5,14 @@ import { makeMutable, type SharedValue } from "react-native-reanimated";
 import type { ColoredText } from "../src/components/ColoredTexts";
 import { BollingerBands, Indicator, MovingAverage } from "../src/components/Indicator";
 import { IndicatorBars, IndicatorPanel, Macd, Rsi, Volume } from "../src/components/IndicatorPanel";
+import { createIndicator } from "../src/components/createIndicator";
 import { LiveChart } from "../src/components/LiveChart";
 import { LiveChartSeries } from "../src/components/LiveChartSeries";
 import type { MultiEngineState } from "../src/core/useLiveChartEngine";
 import type { ChartPadding } from "../src/draw/line";
 import type { VolumeBar } from "../src/draw/volume";
 import type { useCrosshairSeries } from "../src/hooks/useCrosshairSeries";
+import { ema, sma } from "../src/math/customIndicator";
 import { macdLine, relativeStrength } from "../src/math/indicators";
 import type { CandlePoint, IndicatorPrice, LiveChartPoint, LiveChartSeriesProps, Marker, SeriesConfig } from "../src/types";
 import { installMapperRegistry, mapperCount, mapperRunsDuring, runMapperPass } from "./support/mapperRuns";
@@ -175,6 +177,30 @@ const drawn = () => lastLine().points.map(({ time, value }) => [time, value]);
 const texts = () => mockTexts.flatMap((all) => all.get());
 const words = () => texts().map(({ text }) => text);
 const closes = (prices: IndicatorPrice[]) => prices.map(({ value }) => value);
+/** `MovingAverage` and `Rsi`'s kind of panel, as an app would write them. */
+const Average = createIndicator({
+  params: { period: 2 },
+  label: ({ period }) => `MA ${period}`,
+  lookback: ({ period }) => period - 1,
+  value: (prices, i, { period }) => {
+    "worklet";
+    if (i < period - 1) return null;
+    let sum = 0;
+    for (let j = i - period + 1; j <= i; j++) sum += prices[j].value;
+    return sum / period;
+  },
+});
+const Spread = createIndicator({
+  label: "Spread",
+  lookback: 0,
+  inputs: () => ({ fast: ema(1), slow: sma(2) }),
+  value: (_, i, __, { fast, slow }) => {
+    "worklet";
+    const [a, b] = [fast[i], slow[i]];
+    return a === null || b === null ? null : a - b;
+  },
+  panel: true,
+});
 
 beforeEach(() => {
   mockTexts = [];
@@ -252,6 +278,56 @@ it.each([
     });
   });
   expect(drawn().at(-1)![1]).toBe(200);
+});
+
+describe("an indicator from createIndicator", () => {
+  const SCALES: [string, Partial<LiveChartSeriesProps>][] = [
+    ["linear", {}],
+    ["percentage", { priceScale: "percentage" }],
+    ["percentage from the left edge", { priceScale: { mode: "percentage", base: "visible" } }],
+    ["indexed", { priceScale: "indexedTo100" }],
+  ];
+  it.each(SCALES)("is drawn where a built-in one is on a %s axis, on any series", async (_, props) => {
+    for (const id of [undefined, "eth", "sol"]) {
+      const { update, unmount } = await show([btc(), eth(), sol()], <MovingAverage period={2} seriesId={id} />, props);
+      const builtIn = lastLine().points;
+      expect(builtIn.length).toBeGreaterThan(1);
+      await update(<Average seriesId={id} />);
+      expect(lastLine().points).toEqual(builtIn);
+      await unmount();
+    }
+  });
+
+  it.each(SCALES)("calculates its own panel from real prices on a %s axis", async (_, props) => {
+    await show([btc(), eth()], <Spread seriesId="eth" />, props);
+    expect(drawn().map(([, value]) => value)).toEqual([1, -0.5, 1.5]);
+  });
+
+  it("is named after its series where another has the same", async () => {
+    const onScrub = jest.fn();
+    await show([btc(), sol()], <><Average seriesId="btc" /><Average seriesId="sol" /><Spread seriesId="sol" /></>, { onScrub });
+    await holdAt(945);
+    expect(onScrub.mock.lastCall![0].indicators).toEqual([
+      { label: "btc MA 2", value: 112.5 }, { label: "Solana MA 2", value: 107.5 }, { label: "Spread", value: -2.5 },
+    ]);
+  });
+
+  it.each([
+    ["on the price", <Average key="a" />, [[920, 105], [930, 107.5], [940, 112.5]]],
+    ["in a panel", <Spread key="s" />, [[920, 5], [930, -2.5], [940, 7.5]]],
+  ])("does not show a replay what comes later, and goes back with it, %s", async (_, indicator, all) => {
+    const presentationTime = makeMutable<number | undefined>(935);
+    const { settle } = await show([btc()], indicator, { presentationTime });
+    const at = async (time: number) => {
+      await act(async () => presentationTime.set(time));
+      await settle();
+      return drawn();
+    };
+    expect(drawn()).toEqual(all.slice(0, 2));
+    expect(await at(951)).toEqual(all);
+    expect(await at(925)).toEqual(all.slice(0, 1));
+    expect(await at(951)).toEqual(all);
+  });
 });
 
 describe("price scales", () => {
@@ -485,6 +561,8 @@ describe("a stopped chart", () => {
       <Rsi period={2} seriesId={seriesId} />
       <Macd fast={1} slow={2} signal={2} seriesId={seriesId} />
       <Volume seriesId={seriesId} />
+      <Average seriesId={seriesId} />
+      <Spread seriesId={seriesId} />
     </>
   );
   /** Everything drawn again, for another height. */
