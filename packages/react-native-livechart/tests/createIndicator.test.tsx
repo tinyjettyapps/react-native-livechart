@@ -217,6 +217,10 @@ describe("a line", () => {
     await update(<Highest period={3} />);
     await holdAt(915);
     expect(shown()).toEqual(["High 3 110.0"]);
+    await update(null);
+    await holdAt(925);
+    await act(async () => jest.runOnlyPendingTimers());
+    expect(onScrub.mock.lastCall![0]).not.toHaveProperty("indicators");
     jest.useRealTimers();
   });
 

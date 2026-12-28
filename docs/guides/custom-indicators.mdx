@@ -1,0 +1,386 @@
+---
+title: Custom indicators
+icon: "wave-square"
+description: "Make your own indicator from the formula for one value, with typed props, as a line, as bars or in a panel."
+---
+
+<Note>
+  **Live example:**
+  [`app/demo/custom-indicators.tsx`](https://github.com/brandtnewlabs/react-native-livechart/blob/main/app/demo/custom-indicators.tsx)
+  in the example app under **Annotations & overlays → Custom indicators**.
+</Note>
+
+`createIndicator` turns a formula into a component, used like the
+[built-in indicators](/guides/indicators). You write how to get **one** value. The chart decides
+which values are missing, draws them and shows them while someone scrubs.
+
+This is a whole screen. Copy it and it runs:
+
+```tsx
+import { useEffect } from "react";
+import { View } from "react-native";
+import { createIndicator, LiveChart, type LiveChartPoint } from "react-native-livechart";
+import { useSharedValue } from "react-native-reanimated";
+
+const Highest = createIndicator({
+  params: { period: 10 },
+  label: ({ period }) => `High ${period}`,
+  lookback: ({ period }) => period - 1,
+  value: (prices, i, { period }) => {
+    "worklet";
+    let high = prices[i].high;
+    for (let j = Math.max(0, i - period + 1); j < i; j++) high = Math.max(high, prices[j].high);
+    return high;
+  },
+});
+
+export default function HighestScreen() {
+  const data = useSharedValue<LiveChartPoint[]>([]);
+  const value = useSharedValue(100);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const next = value.get() + Math.random() - 0.5;
+      const point = { time: Date.now() / 1000, value: next };
+      data.modify((points) => {
+        "worklet";
+        points.push(point);
+        if (points.length > 300) points.shift();
+        return points;
+      });
+      value.set(next);
+    }, 250);
+    return () => clearInterval(timer);
+  }, [data, value]);
+
+  return (
+    <View style={{ height: 300 }}>
+      <LiveChart data={data} value={value}>
+        <Highest period={20} color="#14b8a6" />
+      </LiveChart>
+    </View>
+  );
+}
+```
+
+`value` gets all prices, oldest first, and the index `i` of the one to work out. Each price has
+`time`, `value`, `open`, `high`, `low` and `volume`. For a candle, `value` is its close. A line
+chart has only `value`: the other prices equal it and `volume` is `0`.
+
+Every option is listed in the
+[API reference](/api-reference/hooks-and-utilities#createindicator).
+
+## Parameters
+
+`params` holds the defaults. Each one becomes an optional prop of the component, with the type of
+its default:
+
+```tsx
+import { createIndicator, LiveChart } from "react-native-livechart";
+
+const Distance = createIndicator({
+  params: { period: 10, isPercent: false, from: "high" as "high" | "low" },
+  label: ({ period, from }) => `From ${from} ${period}`,
+  lookback: ({ period }) => period - 1,
+  value: (prices, i, { period, isPercent, from }) => {
+    "worklet";
+    let edge = prices[i][from];
+    for (let j = Math.max(0, i - period + 1); j < i; j++) {
+      edge = from === "high" ? Math.max(edge, prices[j].high) : Math.min(edge, prices[j].low);
+    }
+    const distance = prices[i].value - edge;
+    return isPercent ? (distance / edge) * 100 : distance;
+  },
+  panel: true,
+});
+
+<LiveChart data={data} value={value}>
+  <Distance period={20} from="low" isPercent />
+</LiveChart>;
+```
+
+- A misspelled prop or a value of the wrong type is a TypeScript error.
+- Write `"high" as "high" | "low"` to allow only some strings. A plain `"high"` allows any.
+- Parameters are numbers, strings and booleans. For a list, use several parameters, such as `first`
+  and `second`.
+- Changing one works out the whole line again, once. A render with the same ones costs nothing.
+- The usual props work next to them: `color`, `strokeWidth`, `opacity`, `intervals`, `label`,
+  `includeInRange` and `seriesId`. A parameter with one of those names takes its place.
+
+## Label
+
+`label` names the value in the tooltip, in the corner of its panel and in `onScrub`'s
+`point.indicators`. It is a string, or a function of the parameters. The `label` prop
+replaces it for one chart, and `label=""` hides the value. Without any label the value is
+drawn, but not listed.
+
+## Built-in formulas as inputs
+
+A moving average inside `value` would add up the same prices over and over. `inputs` names
+built-in ones instead, and the chart keeps them up to date:
+
+```tsx
+import { createIndicator, ema, LiveChart } from "react-native-livechart";
+
+const Trend = createIndicator({
+  params: { fast: 9, slow: 21 },
+  label: ({ fast, slow }) => `EMA ${fast} - ${slow}`,
+  lookback: 0,
+  inputs: ({ fast, slow }) => ({ fast: ema(fast), slow: ema(slow) }),
+  value: (prices, i, params, { fast, slow }) => {
+    "worklet";
+    const quick = fast[i];
+    const calm = slow[i];
+    return quick === null || calm === null ? null : quick - calm;
+  },
+  type: "bars",
+  panel: { height: 64 },
+});
+
+<LiveChart data={data} value={value}>
+  <Trend fast={12} slow={26} />
+</LiveChart>;
+```
+
+| Input         | What it is                                       | First value at `prices[i]` |
+| ------------- | ------------------------------------------------ | -------------------------- |
+| `sma(period)` | Average of the last `period` prices              | `i = period - 1`           |
+| `ema(period)` | Average that weighs recent prices more           | `i = period - 1`           |
+| `rsi(period)` | Relative strength index, from 0 to 100           | `i = period`               |
+| `atr(period)` | Average true range, in the price's unit          | `i = period - 1`           |
+
+- An input is a list as long as `prices`, with `null` until it has enough of them. Check for that.
+- They match `MovingAverage`, `Rsi` and `Atr` with the same period.
+- Write `inputs` above `value`. TypeScript learns the names from it in that order.
+
+## Line or bars, on the price or in a panel
+
+Without `type` and `panel` you get a line over the price. A formula in another unit needs its own
+scale:
+
+```tsx
+import { createIndicator, LiveChart } from "react-native-livechart";
+
+const Change = createIndicator({
+  params: { period: 12 },
+  label: ({ period }) => `Change ${period}`,
+  lookback: ({ period }) => period,
+  value: (prices, i, { period }) => {
+    "worklet";
+    if (i < period) return null;
+    return (prices[i].value / prices[i - period].value - 1) * 100;
+  },
+  panel: { height: 64, guides: [0] },
+});
+
+<LiveChart data={data} value={value}>
+  <Change color="#f59e0b" height={90} resizable />
+</LiveChart>;
+```
+
+- `panel: true` adds a panel below the price. An object also sets how it starts out: `height`,
+  `position`, `guides`, `min`, `max`, `resizable` and `formatValue`.
+- With a `panel`, these are props of the component too, as well as `onResize`. A prop goes before the
+  object. See [In a panel](/guides/indicators#in-a-panel).
+- `type: "bars"` draws bars from zero, and they need a panel. The props `upColor`,
+  `downColor` and `colorBy` replace those of a line. `colorBy="value"` (default) colors a bar by its
+  sign, and `"candle"` by whether its candle rose.
+
+To show several on one scale, leave `panel` out and put them in one `IndicatorPanel`:
+
+```tsx
+import { atr, createIndicator, IndicatorPanel, LiveChart } from "react-native-livechart";
+
+const CandleRange = createIndicator({
+  label: "Range",
+  lookback: 0,
+  value: (prices, i) => {
+    "worklet";
+    return prices[i].high - prices[i].low;
+  },
+  type: "bars",
+});
+
+const AverageRange = createIndicator({
+  params: { period: 14 },
+  label: ({ period }) => `Average ${period}`,
+  lookback: 0,
+  inputs: ({ period }) => ({ range: atr(period) }),
+  value: (prices, i, params, { range }) => {
+    "worklet";
+    return range[i];
+  },
+});
+
+<LiveChart data={data} value={value} mode="candle" candles={candles} liveCandle={liveCandle}>
+  <IndicatorPanel label="Range" height={60}>
+    <CandleRange colorBy="candle" />
+    <AverageRange color="#f59e0b" />
+  </IndicatorPanel>
+</LiveChart>;
+```
+
+## Lookback
+
+`lookback` is how many prices **before** `prices[i]` one value reads. To find it, take the smallest
+index your formula reads and count back from `i`:
+
+| The formula reads                       | `lookback`   |
+| --------------------------------------- | ------------ |
+| Only `prices[i]`, or only `inputs.x[i]` | `0`          |
+| `prices[i]` and `prices[i - 1]`         | `1`          |
+| The last `period` prices                | `period - 1` |
+| `prices[i]` and `prices[i - period]`    | `period`     |
+| Everything from `prices[0]`             | leave it out |
+
+`inputs` count like `prices`: reading `ema[i - 3]` makes it `3`, whatever the period of the average is.
+
+It matters when the oldest prices change. That happens when an older page is
+[loaded in front](/guides/loading-data-on-scroll), and with every new price if your list keeps a fixed
+length by dropping its first one.
+
+- **With it**, only the values that can tell are worked out again: those of the new page and the
+  `lookback` after it.
+- **Without it**, all of them are. The line is right, but a list of fixed length then costs its whole
+  length for every price.
+- **Too small**, and values near that edge stay as they were with the prices they had then. The line
+  is wrong there, with no error. When unsure, make it larger: that only costs a few more calls.
+
+## Rules for `value`
+
+- **It is a worklet.** Start it with `"worklet";`. It runs on the UI thread, and without the directive
+  the app stops with an error there. Functions that it calls need the directive too.
+- **Call `createIndicator` outside your components.** A component made during a render is a new one each
+  time, so it would start over with every render.
+- **Read `prices[0]` to `prices[i]` only.** `value` isn't called again for an old price when a new one arrives,
+  so a value that looks ahead would keep what it saw.
+- **Use parameters for anything that changes.** `value` can use constants of the file, but React state
+  or a shared value from outside doesn't make it run again.
+- **Return `null` where there is no value yet**, such as for the first `period` prices. The line starts
+  after them.
+- **Don't change or keep the lists.** They are the chart's own.
+- **Don't use `i` for anything else** than finding prices and counting whether there are enough. It
+  shifts when an older page is loaded.
+
+## What it costs
+
+A new price costs one call of `value` and one step for each input, whether the chart has 500 prices or
+5,000. A loop inside `value` runs in that one call, so a period of 200 is 200 steps. While nothing
+changes, it isn't called at all.
+
+Calculating in `useEffect` or during a render instead would run on the JS thread and reach the screen after
+the price it belongs to.
+
+## In LiveChartSeries
+
+The component works in a [`LiveChartSeries`](/guides/stacked-series) as it is. It reads the first
+series, or the one that `seriesId` names:
+
+```tsx
+import { LiveChartSeries } from "react-native-livechart";
+
+<LiveChartSeries series={series} priceScale="percentage">
+  <Highest period={20} />
+  <Highest period={20} seriesId="ETH" color="#818cf8" />
+  <Change seriesId="ETH" />
+</LiveChartSeries>;
+```
+
+On a `"percentage"` or `"indexedTo100"` [price scale](/guides/price-scale):
+
+- **On the price**, `prices` come in the units of the axis, such as `1.5` for +1.5%. A formula that adds,
+  subtracts, averages or compares prices works as before. One that divides by a price doesn't, because
+  that can be zero at 0%.
+- **In a panel**, `prices` are always the real ones. `Change` above belongs there.
+- With [`base: "visible"`](/guides/price-scale#from-the-first-point-on-screen) they are the real ones on
+  the price too, and the chart converts the result.
+
+The tooltip lists the values with
+[`scrub={{ seriesTooltip: true }}`](/guides/multi-series#per-series-scrub-tooltip). `onScrub` gets them either way.
+
+## When one value is not enough
+
+Some formulas can't give one value at a time, because a new price changes values before it. The price as a
+share of the highest one so far on the whole chart is an example: a new high lowers every other value.
+`Indicator`, and `IndicatorBars` for bars in an `IndicatorPanel`, take a `compute` that gets every price
+and returns one value for each:
+
+```tsx
+import { Indicator, IndicatorPanel, LiveChart, type IndicatorPrice } from "react-native-livechart";
+
+function shareOfHighest(prices: IndicatorPrice[]) {
+  "worklet";
+  let highest = 0;
+  for (const { high } of prices) highest = Math.max(highest, high);
+  return prices.map(({ value }) => (100 * value) / highest);
+}
+
+<LiveChart data={data} value={value}>
+  <IndicatorPanel label="Of highest">
+    <Indicator compute={shareOfHighest} label="Of highest" color="#14b8a6" />
+  </IndicatorPanel>
+</LiveChart>;
+```
+
+It goes over the whole history for every price, so its cost grows with the length of the list. Use it
+only for formulas like this one, or for a chart with a short history. Define `compute` outside your component, or
+wrap it in `useCallback`, so it isn't set up again on every render.
+
+## From `compute` to `createIndicator`
+
+An indicator that you already have with `compute`:
+
+```tsx
+import { Indicator, LiveChart, type IndicatorPrice } from "react-native-livechart";
+
+function middle(prices: IndicatorPrice[]) {
+  "worklet";
+  return prices.map((price, i) => {
+    if (i < 9) return null;
+    let high = price.high;
+    let low = price.low;
+    for (let j = i - 9; j < i; j++) {
+      high = Math.max(high, prices[j].high);
+      low = Math.min(low, prices[j].low);
+    }
+    return (high + low) / 2;
+  });
+}
+
+<LiveChart data={data} value={value}>
+  <Indicator compute={middle} label="Middle 10" color="#14b8a6" />
+</LiveChart>;
+```
+
+1. Move the body of the `map` into `value`, and use `prices[i]` for the price.
+2. Turn fixed numbers into `params`.
+3. Count how far back it reads, and set `lookback`.
+4. Replace averages, RSI and ATR that you calculate yourself with `inputs`.
+5. Move `label` over. If it was in an `IndicatorPanel` of its own, use `panel` instead.
+
+```tsx
+import { createIndicator, LiveChart } from "react-native-livechart";
+
+const Middle = createIndicator({
+  params: { period: 10 },
+  label: ({ period }) => `Middle ${period}`,
+  lookback: ({ period }) => period - 1,
+  value: (prices, i, { period }) => {
+    "worklet";
+    if (i < period - 1) return null;
+    let { high, low } = prices[i];
+    for (let j = i - period + 1; j < i; j++) {
+      high = Math.max(high, prices[j].high);
+      low = Math.min(low, prices[j].low);
+    }
+    return (high + low) / 2;
+  },
+});
+
+<LiveChart data={data} value={value}>
+  <Middle color="#14b8a6" />
+</LiveChart>;
+```
+
+A formula that carries a result along in a variable, such as a running total, has no variable to keep it in
+here. If it is one of the inputs, use that. Otherwise keep `compute`.

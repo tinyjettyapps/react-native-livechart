@@ -143,6 +143,11 @@ const SECTIONS: DemoSection[] = [
         blurb: "Moving averages, Bollinger Bands, VWAP and your own formulas over a live price.",
       },
       {
+        href: "/demo/custom-indicators" as Href,
+        title: "Custom indicators",
+        blurb: "createIndicator: your own formula as a line, as bars or in a panel, in one chart or two series.",
+      },
+      {
         href: "/demo/drawings" as Href,
         title: "Drawings",
         blurb: "Lines, price levels, boxes, measurements and Fibonacci: draw them with a finger, then drag an end or all of it.",

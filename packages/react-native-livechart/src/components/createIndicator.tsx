@@ -33,7 +33,24 @@ function withDefaults<T extends object>(defaults: T, props: Partial<T>): T {
 /**
  * Makes an indicator from the formula for one of its values: a component for inside
  * `LiveChart` or `LiveChartSeries`, with `params` as props next to the usual ones. A
- * price costs one value, however long the history is.
+ * price costs one value, however long the history is. Call it outside your components.
+ *
+ * @example
+ * const Highest = createIndicator({
+ *   params: { period: 10 },
+ *   label: ({ period }) => `High ${period}`,
+ *   lookback: ({ period }) => period - 1,
+ *   value: (prices, i, { period }) => {
+ *     "worklet";
+ *     let high = prices[i].high;
+ *     for (let j = Math.max(0, i - period + 1); j < i; j++) high = Math.max(high, prices[j].high);
+ *     return high;
+ *   },
+ * });
+ *
+ * <LiveChart data={data} value={value}>
+ *   <Highest period={20} color="#14b8a6" />
+ * </LiveChart>
  */
 export function createIndicator<
   P extends CustomIndicatorParams = Record<never, never>,

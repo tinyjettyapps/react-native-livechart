@@ -41,11 +41,11 @@ import { LiveChartTransition, LiveChart } from "react-native-livechart";
 
 ## createIndicator
 
-Makes an indicator component from the formula for one value. Call it outside your
-components. See [Your own formula](/guides/indicators#your-own-formula).
+`createIndicator(options)` makes an indicator component from the formula for one value. Call it
+outside your components. The guide [Custom indicators](/guides/custom-indicators) explains each part.
 
 ```tsx
-import { createIndicator, ema } from "react-native-livechart";
+import { createIndicator, ema, LiveChart } from "react-native-livechart";
 
 const AboveAverage = createIndicator({
   params: { period: 21 },
@@ -60,30 +60,35 @@ const AboveAverage = createIndicator({
   panel: { height: 60, guides: [0] },
 });
 
-<AboveAverage period={50} color="#14b8a6" />;
+<LiveChart data={data} value={value}>
+  <AboveAverage period={50} color="#14b8a6" />
+</LiveChart>;
 ```
+
+### Options
 
 <ParamField body="value" type="(prices, i, params, inputs) => number | null" required>
   A worklet. The value at `prices[i]`, or `null` while there is none. It may read
-  `prices[0]` to `prices[i]` and must not change the list. Called for new prices only.
+  `prices[0]` to `prices[i]` and must not change the lists. Called for new prices only.
+  `prices` holds [`IndicatorPrice`](/api-reference/types#indicators) objects, oldest first.
 </ParamField>
 
-<ParamField body="params" type="Record<string, number | string | boolean>">
+<ParamField body="params" type="Record<string, number | string | boolean>" default="{}">
   Defaults of the component's own props. A parameter goes before a usual prop of the same name.
 </ParamField>
 
 <ParamField body="label" type="string | (params) => string">
-  Names the value while scrubbing and in a panel. The `label` prop replaces it.
+  Names the value while scrubbing and in a panel. Without it the value is drawn but not listed.
 </ParamField>
 
-<ParamField body="lookback" type="number | (params) => number">
+<ParamField body="lookback" type="number | (params) => number" default="Infinity">
   How many earlier prices one value reads, of `prices` and `inputs`. When the oldest prices
-  change, only the values that can tell are worked out again. Without it, all are.
+  change, only the values that can tell are worked out again. Without it, all are. See
+  [Lookback](/guides/custom-indicators#lookback).
 </ParamField>
 
-<ParamField body="inputs" type="(params) => Record<string, IndicatorInput>">
-  Built-in formulas to read as `inputs.name[i]`: `sma(period)`, `ema(period)`, `rsi(period)`
-  and `atr(period)`. Write it above `value`, which gets its types from here.
+<ParamField body="inputs" type="(params) => Record<string, IndicatorInput>" default="{}">
+  Built-in formulas to read as `inputs.name[i]`. Write it above `value`, which gets its types from here.
 </ParamField>
 
 <ParamField body="type" type='"line" | "bars"' default='"line"'>
@@ -95,10 +100,53 @@ const AboveAverage = createIndicator({
   `min`, `max`, `resizable` and `formatValue`.
 </ParamField>
 
-The component takes the parameters, the props of `Indicator` or `IndicatorBars` without `compute`,
-and with a `panel` those of `IndicatorPanel`. The types are `CustomIndicatorOptions`,
-`CustomIndicatorProps`, `CustomIndicatorParams`, `CustomIndicatorPanel` and
-[`IndicatorInput`](/api-reference/types#indicators).
+### Inputs
+
+Each makes an `IndicatorInput` for `inputs`. In `value` it is a list as long as `prices`, with
+`null` where there is no value yet.
+
+<ParamField body="sma" type="(period: number) => IndicatorInput">
+  Average of the last `period` prices, as `MovingAverage` draws it.
+</ParamField>
+
+<ParamField body="ema" type="(period: number) => IndicatorInput">
+  Average that weighs recent prices more, as `<MovingAverage type="exponential" />` draws it.
+</ParamField>
+
+<ParamField body="rsi" type="(period: number) => IndicatorInput">
+  Relative strength index, from 0 to 100, as `Rsi` draws it.
+</ParamField>
+
+<ParamField body="atr" type="(period: number) => IndicatorInput">
+  Average true range in the price's unit, as `Atr` draws it. Meant for candles.
+</ParamField>
+
+### Props of the component
+
+All are optional. Its parameters come first, with the defaults from `params`. Then:
+
+| Prop             | Type                  | Default                   | For                    |
+| ---------------- | --------------------- | ------------------------- | ---------------------- |
+| `label`          | `string`              | from the options          | all                    |
+| `seriesId`       | `string`              | the first series          | all                    |
+| `opacity`        | `number`              | `1`                       | all                    |
+| `color`          | `string`              | the chart's line color    | lines                  |
+| `strokeWidth`    | `number`              | `1.5`                     | lines                  |
+| `intervals`      | `[number, number]`    | solid                     | lines                  |
+| `includeInRange` | `boolean`             | `true`                    | lines                  |
+| `colorBy`        | `"value" \| "candle"` | `"value"`                 | bars                   |
+| `upColor`        | `string`              | the rising candle color   | bars                   |
+| `downColor`      | `string`              | the falling candle color  | bars                   |
+| `height`         | `number`              | from `panel`, or `72`     | with a `panel`         |
+| `position`       | `"bottom" \| "top"`   | from `panel`, or `"bottom"` | with a `panel`       |
+| `guides`         | `number[]`            | from `panel`              | with a `panel`         |
+| `min`, `max`     | `number`              | from `panel`, or fitted   | with a `panel`         |
+| `formatValue`    | `(value: number) => string` | from `panel`, or two decimals | with a `panel` |
+| `resizable`      | `boolean`             | from `panel`, or `false`  | with a `panel`         |
+| `onResize`       | `(height: number) => void` |                      | with a `panel`         |
+
+The types `CustomIndicatorOptions`, `CustomIndicatorProps`, `CustomIndicatorParams`,
+`CustomIndicatorPanel` and `IndicatorInput` are exported too. See [Types](/api-reference/types#indicators).
 
 ## Formatters
 

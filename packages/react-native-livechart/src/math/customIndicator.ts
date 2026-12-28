@@ -7,13 +7,25 @@ import {
   type IndicatorMemory,
 } from "./indicators";
 
-/** The average of the last `period` prices, for the `inputs` of `createIndicator`. */
+/**
+ * The average of the last `period` prices, for the `inputs` of `createIndicator`. The same
+ * values as `MovingAverage`; `null` for the first `period - 1` prices.
+ */
 export const sma = (period: number): IndicatorInput => ({ type: "sma", period });
-/** The average that weighs recent prices more, for the `inputs` of `createIndicator`. */
+/**
+ * The average that weighs recent prices more, for the `inputs` of `createIndicator`. The same
+ * values as an exponential `MovingAverage`; `null` for the first `period - 1` prices.
+ */
 export const ema = (period: number): IndicatorInput => ({ type: "ema", period });
-/** The relative strength index, from 0 to 100, for the `inputs` of `createIndicator`. */
+/**
+ * The relative strength index, from 0 to 100, for the `inputs` of `createIndicator`. The same
+ * values as `Rsi`; `null` for the first `period` prices.
+ */
 export const rsi = (period: number): IndicatorInput => ({ type: "rsi", period });
-/** The average true range, for the `inputs` of `createIndicator`. */
+/**
+ * The average true range, for the `inputs` of `createIndicator`. The same values as `Atr`;
+ * `null` for the first `period - 1` prices.
+ */
 export const atr = (period: number): IndicatorInput => ({ type: "atr", period });
 
 type Inputs<T> = Record<string, T>;

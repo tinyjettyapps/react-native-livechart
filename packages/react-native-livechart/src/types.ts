@@ -152,24 +152,33 @@ export interface IndicatorBarsProps
  * `sma`, `ema`, `rsi` or `atr`.
  */
 export interface IndicatorInput {
+  /** Which formula. */
   type: "sma" | "ema" | "rsi" | "atr";
+  /** Number of prices or candles it looks at. */
   period: number;
 }
 
-/** Numbers, strings and booleans that an app sets on its own indicator. */
+/** Numbers, strings and booleans that an app sets on its own indicator, by prop name. */
 export type CustomIndicatorParams = Record<string, number | string | boolean>;
 
 /** Parameters as an app may set them: `true` as a default allows `false` too. */
 type AnyValue<P> = { [K in keyof P]: P[K] extends boolean ? boolean : P[K] };
 
-/** The panel that an indicator from `createIndicator` comes with. */
+/**
+ * How the panel of an indicator from `createIndicator` starts out: `height`, `position`,
+ * `guides`, `min`, `max`, `resizable` and `formatValue`.
+ */
 export type CustomIndicatorPanel = Omit<IndicatorPanelProps, "children" | "label" | "seriesId" | "onResize">;
 
-/** What `createIndicator` makes an indicator from. */
+/** What `createIndicator` makes an indicator from. Only `value` is required. */
 export interface CustomIndicatorOptions<P, I, T, Panel> {
-  /** The parameters and their defaults. They become optional props. */
+  /** The parameters and their defaults, such as `{ period: 10 }`. They become optional props. Default `{}`. */
   params?: P;
-  /** Names the value, as {@link IndicatorLineStyle.label} does. The `label` prop goes first. */
+  /**
+   * Names the value in the tooltip, in its panel and in `onScrub`, such as
+   * `({ period }) => `High ${period}``. The `label` prop goes first. Without either, the
+   * value is drawn but not listed.
+   */
   label?: string | ((params: AnyValue<P>) => string);
   /**
    * How many earlier prices one value reads, of `prices` and of `inputs`. When the oldest
@@ -177,12 +186,13 @@ export interface CustomIndicatorOptions<P, I, T, Panel> {
    * values that can tell are calculated again. Without it, all of them are.
    *
    * It is a promise that a value depends on nothing before that: not on `i` either, apart
-   * from being `null` while there are too few prices.
+   * from being `null` while there are too few prices. Too small a number leaves wrong values
+   * at that edge. Leave it out when a value reads from `prices[0]` on.
    */
   lookback?: number | ((params: AnyValue<P>) => number);
   /**
    * Built-in formulas to read as `inputs.name[i]`, such as `({ fast }) => ({ fast: ema(fast) })`.
-   * Each is kept up to date at the cost of one step per price. Write it above `value`,
+   * Each is kept up to date at the cost of one step for a new price. Write it above `value`,
    * which gets its types from here.
    */
   inputs?: (params: AnyValue<P>) => I;
@@ -204,7 +214,7 @@ export interface CustomIndicatorOptions<P, I, T, Panel> {
   /**
    * Draws it in an `IndicatorPanel` of its own. An object sets how that starts out, and
    * the panel's props become props of the indicator. Without it, it is drawn on the price, or
-   * in the `IndicatorPanel` the app puts it in.
+   * in the `IndicatorPanel` the app puts it in. Default `false`.
    */
   panel?: Panel & { [K in Exclude<keyof Panel, keyof CustomIndicatorPanel | keyof boolean>]: never };
 }

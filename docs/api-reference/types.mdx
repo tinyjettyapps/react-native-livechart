@@ -239,6 +239,39 @@ interface IndicatorInput {
   period: number;
 }
 
+type CustomIndicatorParams = Record<string, number | string | boolean>;
+
+// What createIndicator takes. P: its params, I: its inputs.
+interface CustomIndicatorOptions<P, I, Type, Panel> {
+  value: (
+    prices: readonly IndicatorPrice[],
+    i: number,
+    params: P,
+    inputs: { readonly [Name in keyof I]: readonly IndicatorValue[] },
+  ) => IndicatorValue;                         // a worklet
+  params?: P;                                  // default {}
+  label?: string | ((params: P) => string);
+  lookback?: number | ((params: P) => number); // default: every earlier price
+  inputs?: (params: P) => I;                   // default {}
+  type?: Type;                                 // "line" | "bars"; default "line"
+  panel?: Panel;                               // boolean | CustomIndicatorPanel; default false
+}
+
+// How the panel starts out. All of these are props of the component too.
+type CustomIndicatorPanel = Omit<
+  IndicatorPanelProps,
+  "children" | "label" | "seriesId" | "onResize"
+>;
+
+// Props of the component: the params, those of a line or of bars, and with a panel those
+// of IndicatorPanel.
+type CustomIndicatorProps<P, Type, Panel> = Partial<P> &
+  Omit<
+    (Type extends "bars" ? Omit<IndicatorBarsProps, "compute"> : IndicatorLineStyle) &
+      (Panel extends false ? unknown : Omit<IndicatorPanelProps, "children">),
+    keyof P
+  >;
+
 interface RsiProps extends IndicatorPanelLayout {
   period?: number;     // default 14
   guides?: number[];   // default [30, 70]

@@ -4,7 +4,6 @@ import {
   Atr,
   BollingerBands,
   createIndicator,
-  ema,
   LiveChart,
   Macd,
   MovingAverage,
@@ -49,22 +48,6 @@ const Highest = createIndicator({
     for (let j = Math.max(0, i - period + 1); j < i; j++) high = Math.max(high, prices[j].high);
     return high;
   },
-});
-
-/** One made from built-in ones: how far a fast average is above a slow one, in percent. */
-const Trend = createIndicator({
-  params: { fast: 9, slow: 21 },
-  label: ({ fast, slow }) => `Trend ${fast} ${slow}`,
-  lookback: 0,
-  inputs: ({ fast, slow }) => ({ fast: ema(fast), slow: ema(slow) }),
-  value: (_prices, i, _params, { fast, slow }) => {
-    "worklet";
-    const quick = fast[i];
-    const calm = slow[i];
-    return quick === null || calm === null ? null : (quick / calm - 1) * 100;
-  },
-  type: "bars",
-  panel: { height: 64 },
 });
 
 /**
@@ -118,7 +101,6 @@ export default function IndicatorsScreen() {
   const [isMacdOn, setMacdOn] = useState(false);
   const [isStochasticOn, setStochasticOn] = useState(false);
   const [isAtrOn, setAtrOn] = useState(false);
-  const [isTrendOn, setTrendOn] = useState(false);
   const [position, setPosition] = useState<"bottom" | "top">("bottom");
 
   const [initial] = useState(history);
@@ -171,7 +153,6 @@ export default function IndicatorsScreen() {
             {isMacdOn && <Macd position={position} resizable />}
             {isStochasticOn && <Stochastic position={position} resizable />}
             {isAtrOn && <Atr position={position} resizable />}
-            {isTrendOn && <Trend position={position} resizable />}
           </LiveChart>
         </View>
       }
@@ -183,7 +164,6 @@ export default function IndicatorsScreen() {
         <ToggleChip label="MACD" value={isMacdOn} onChange={setMacdOn} />
         <ToggleChip label="Stochastic" value={isStochasticOn} onChange={setStochasticOn} />
         <ToggleChip label="ATR" value={isAtrOn} onChange={setAtrOn} />
-        <ToggleChip label="Trend" value={isTrendOn} onChange={setTrendOn} />
       </ControlRow>
       <ChipRow label="Panels go" options={POSITIONS} value={position} onChange={setPosition} />
       <ControlRow label="On the price">
@@ -193,7 +173,7 @@ export default function IndicatorsScreen() {
         <ToggleChip label="Highest 10" value={isHighestOn} onChange={setHighestOn} />
       </ControlRow>
       <Text style={styles.hint}>
-        Highest 10 and Trend are made in this screen with createIndicator. VWAP and volume only show on candles, because a line has no volume.
+        Highest 10 is made in this screen; see Custom indicators for more. VWAP and volume only show on candles, because a line has no volume.
       </Text>
     </DemoScreen>
   );
