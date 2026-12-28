@@ -124,7 +124,37 @@ If you omit Worklets or reorder plugins, worklets in the chart may fail at build
 
 ### Metro / `package.json` exports
 
-From **Expo SDK 53+**, Metro resolves `import` using `package.json` **`exports`**, including the **`react-native`** condition (see [Expo Metro: ES Module resolution](https://docs.expo.dev/versions/latest/config/metro/#es-module-resolution)). This library's runtime entry is **`src/index.ts`** under that condition. If you disabled package exports (`unstable_enablePackageExports: false`), align your resolver or re-enable exports so resolution matches the published map.
+From **Expo SDK 53+**, Metro resolves `import` using `package.json` **`exports`**, including the **`react-native`** condition (see [Expo Metro: ES Module resolution](https://docs.expo.dev/versions/latest/config/metro/#es-module-resolution)). This library's runtime entry is **`src/index.ts`** under that condition. With package exports turned off (`unstable_enablePackageExports: false`) every import leads to the same files.
+
+### Smaller bundles
+
+An app that shows only one of the two charts can leave the other out by importing from a part of
+the library. Tree shaking can't do it for you, because Metro keeps everything that uses Reanimated.
+
+```tsx
+import { LiveChartSeries } from "react-native-livechart/series";
+import { Rsi } from "react-native-livechart/indicators";
+import type { SeriesConfig } from "react-native-livechart";
+```
+
+| Import | What it holds | Library size | With Worklets Bundle Mode |
+| --- | --- | --- | --- |
+| `react-native-livechart` | everything | 650 KB | 572 KB |
+| `react-native-livechart/chart` | `LiveChart` | 557 KB | 492 KB |
+| `react-native-livechart/series` | `LiveChartSeries` | 444 KB | 378 KB |
+| `react-native-livechart/indicators` | `MovingAverage`, `Rsi`, `IndicatorPanel` and the other indicators | 1 KB or less next to a chart | |
+| `react-native-livechart/drawings` | `TrendLine`, `Rectangle` and the other drawings | 1 KB or less next to a chart | |
+| `react-native-livechart/utils` | `LiveChartTransition`, `formatValue`, `formatTime`, `MONO_FONT_FAMILY`, `usePriceY`, `useTimeX`, `useDegen`, `useTradeStream` | 10 KB or less next to a chart | |
+
+Sizes are gzipped Hermes bytecode of an Android release bundle, on top of Skia, Reanimated and Gesture
+Handler. A chart already contains most of the code for indicators and drawings, so importing them adds
+almost nothing, and leaving them out saves nothing.
+
+- One import of a value from `react-native-livechart`, anywhere in the app, brings everything back.
+- Types cost nothing: take them from the main entry with `import type`.
+- The parts can be mixed with each other and with the main entry. They are the same modules, never copies.
+
+[Worklets Bundle Mode](#optional-worklets-bundle-mode) takes another 12% off.
 
 ### Optional: Worklets Bundle Mode
 

@@ -1,16 +1,9 @@
 import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import {
-  LiveChartSeries,
-  MovingAverage,
-  Rsi,
-  TrendLine,
-  Volume,
-  type CandlePoint,
-  type Drawing,
-  type LiveChartPoint,
-  type SeriesConfig,
-} from "react-native-livechart";
+import type { CandlePoint, Drawing, LiveChartPoint, SeriesConfig } from "react-native-livechart";
+import { TrendLine } from "react-native-livechart/drawings";
+import { MovingAverage, Rsi, Volume } from "react-native-livechart/indicators";
+import { LiveChartSeries } from "react-native-livechart/series";
 import { useSharedValue } from "react-native-reanimated";
 
 import { ChipRow, ControlRow, ToggleChip } from "../../demo-lib/ChipRow";

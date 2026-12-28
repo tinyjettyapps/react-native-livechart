@@ -6,7 +6,7 @@ import StackedSeriesScreen from "../../app/demo/stacked-series";
 jest.mock("../../demo-lib/DemoScreen", () => ({
   DemoScreen: ({ chart, children }: { chart: ReactNode; children: ReactNode }) => <>{chart}{children}</>,
 }));
-jest.mock("react-native-livechart", () => {
+jest.mock("react-native-livechart/series", () => {
   const { View } = require("react-native");
   return { LiveChartSeries: (props: object) => <View {...props} testID="chart" /> };
 });

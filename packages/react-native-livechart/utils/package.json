@@ -1,0 +1,5 @@
+{
+  "main": "../src/utils.ts",
+  "react-native": "../src/utils.ts",
+  "types": "../dist/utils.d.ts"
+}

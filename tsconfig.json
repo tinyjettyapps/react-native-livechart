@@ -9,6 +9,21 @@
       ],
       "react-native-livechart": [
         "./packages/react-native-livechart/src/index.ts"
+      ],
+      "react-native-livechart/chart": [
+        "./packages/react-native-livechart/src/chart.ts"
+      ],
+      "react-native-livechart/series": [
+        "./packages/react-native-livechart/src/series.ts"
+      ],
+      "react-native-livechart/indicators": [
+        "./packages/react-native-livechart/src/indicators.ts"
+      ],
+      "react-native-livechart/drawings": [
+        "./packages/react-native-livechart/src/drawings.ts"
+      ],
+      "react-native-livechart/utils": [
+        "./packages/react-native-livechart/src/utils.ts"
       ]
     }
   },

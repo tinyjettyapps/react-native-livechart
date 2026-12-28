@@ -1,0 +1,5 @@
+{
+  "main": "../src/drawings.ts",
+  "react-native": "../src/drawings.ts",
+  "types": "../dist/drawings.d.ts"
+}

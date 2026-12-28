@@ -1,0 +1,5 @@
+{
+  "main": "../src/chart.ts",
+  "react-native": "../src/chart.ts",
+  "types": "../dist/chart.d.ts"
+}

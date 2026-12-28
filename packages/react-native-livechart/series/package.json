@@ -1,0 +1,5 @@
+{
+  "main": "../src/series.ts",
+  "react-native": "../src/series.ts",
+  "types": "../dist/series.d.ts"
+}

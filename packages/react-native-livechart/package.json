@@ -16,11 +16,51 @@
       "import": "./src/index.ts",
       "require": "./src/index.ts",
       "default": "./src/index.ts"
+    },
+    "./chart": {
+      "types": "./dist/chart.d.ts",
+      "react-native": "./src/chart.ts",
+      "import": "./src/chart.ts",
+      "require": "./src/chart.ts",
+      "default": "./src/chart.ts"
+    },
+    "./series": {
+      "types": "./dist/series.d.ts",
+      "react-native": "./src/series.ts",
+      "import": "./src/series.ts",
+      "require": "./src/series.ts",
+      "default": "./src/series.ts"
+    },
+    "./indicators": {
+      "types": "./dist/indicators.d.ts",
+      "react-native": "./src/indicators.ts",
+      "import": "./src/indicators.ts",
+      "require": "./src/indicators.ts",
+      "default": "./src/indicators.ts"
+    },
+    "./drawings": {
+      "types": "./dist/drawings.d.ts",
+      "react-native": "./src/drawings.ts",
+      "import": "./src/drawings.ts",
+      "require": "./src/drawings.ts",
+      "default": "./src/drawings.ts"
+    },
+    "./utils": {
+      "types": "./dist/utils.d.ts",
+      "react-native": "./src/utils.ts",
+      "import": "./src/utils.ts",
+      "require": "./src/utils.ts",
+      "default": "./src/utils.ts"
     }
   },
   "files": [
     "dist",
     "src",
+    "chart",
+    "series",
+    "indicators",
+    "drawings",
+    "utils",
     "LICENSE"
   ],
   "homepage": "https://react-native-livechart.brandtnewlabs.com",

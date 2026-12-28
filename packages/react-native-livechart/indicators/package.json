@@ -1,0 +1,5 @@
+{
+  "main": "../src/indicators.ts",
+  "react-native": "../src/indicators.ts",
+  "types": "../dist/indicators.d.ts"
+}

@@ -21,12 +21,20 @@ const consumerRoot = mkdtempSync(
   path.join(scratchRoot, "bundle-mode-consumer-"),
 );
 
-function run(command, args, cwd = consumerRoot) {
+const packageRoot = path.join(
+  consumerRoot,
+  "node_modules",
+  "react-native-livechart",
+);
+const expoCli = path.join(root, "node_modules", "expo", "bin", "cli");
+
+function run(command, args, cwd = consumerRoot, env = {}) {
   console.log(`$ ${command} ${args.join(" ")}`);
   execFileSync(command, args, {
     cwd,
     env: {
       ...process.env,
+      ...env,
       CI: "1",
       EXPO_NO_TELEMETRY: "1",
     },
@@ -48,6 +56,38 @@ function findFiles(directory, predicate) {
     }
     return predicate(target) ? [target] : [];
   });
+}
+
+/** Bundles one file of the consumer and returns the library's files that are in it. */
+function bundledLibraryFiles(entry, { bundleMode, packageExports }) {
+  const bundle = path.join(consumerRoot, "embedded.js");
+  run(
+    process.execPath,
+    [
+      expoCli,
+      "export:embed",
+      ...["--platform", "ios"],
+      ...["--dev", "false"],
+      ...["--entry-file", entry],
+      ...["--bundle-output", bundle],
+      ...["--sourcemap-output", `${bundle}.map`],
+    ],
+    consumerRoot,
+    {
+      NODE_ENV: "production",
+      WORKLETS_BUNDLE_MODE: bundleMode ? "1" : "0",
+      PACKAGE_EXPORTS: packageExports ? "1" : "0",
+    },
+  );
+  const { sources } = JSON.parse(readFileSync(`${bundle}.map`, "utf8"));
+  // Paths start at the consumer's folder.
+  const installed = "/node_modules/react-native-livechart/src/";
+  return sources
+    .filter((source) => source.includes("react-native-livechart/src/"))
+    .map((source) => {
+      assert.ok(source.startsWith(installed), `${source} is another copy`);
+      return source.slice(installed.length);
+    });
 }
 
 try {
@@ -138,12 +178,13 @@ try {
     "babel.config.js",
     `module.exports = function (api) {
   api.cache(true);
+  const bundleMode = process.env.WORKLETS_BUNDLE_MODE !== "0";
   return {
     presets: ["babel-preset-expo"],
     plugins: [
       [
         "react-native-worklets/plugin",
-        { bundleMode: true, strictGlobal: true },
+        bundleMode ? { bundleMode: true, strictGlobal: true } : {},
       ],
     ],
   };
@@ -158,7 +199,11 @@ const {
   getBundleModeMetroConfig,
 } = require("react-native-worklets/bundleMode");
 
-module.exports = getBundleModeMetroConfig(getDefaultConfig(__dirname));
+const config = getDefaultConfig(__dirname);
+const bundleMode = process.env.WORKLETS_BUNDLE_MODE !== "0";
+config.cacheVersion = bundleMode ? "bundle-mode" : "eval-mode";
+config.resolver.unstable_enablePackageExports = process.env.PACKAGE_EXPORTS !== "0";
+module.exports = bundleMode ? getBundleModeMetroConfig(config) : config;
 `,
   );
 
@@ -188,14 +233,8 @@ registerRootComponent(App);
 `,
   );
 
-  const installedManifestPath = path.join(
-    consumerRoot,
-    "node_modules",
-    "react-native-livechart",
-    "package.json",
-  );
   const installedManifest = JSON.parse(
-    readFileSync(installedManifestPath, "utf8"),
+    readFileSync(path.join(packageRoot, "package.json"), "utf8"),
   );
   assert.equal(
     installedManifest.exports["."]["react-native"],
@@ -203,20 +242,11 @@ registerRootComponent(App);
     "packed package must expose source to the consumer Babel pipeline",
   );
   assert.match(
-    readFileSync(
-      path.join(
-        consumerRoot,
-        "node_modules",
-        "react-native-livechart",
-        "README.md",
-      ),
-      "utf8",
-    ),
+    readFileSync(path.join(packageRoot, "README.md"), "utf8"),
     /Optional: Worklets Bundle Mode/,
     "packed package must include the Bundle Mode consumer setup",
   );
 
-  const expoCli = path.join(root, "node_modules", "expo", "bin", "cli");
   run(process.execPath, [
     expoCli,
     "export",
@@ -239,6 +269,125 @@ registerRootComponent(App);
   console.log(
     `Packed consumer Bundle Mode export passed (${bundles.length} bundle artifact(s)).`,
   );
+
+  // The separate imports, from the installed package.
+  write(
+    "series-only.tsx",
+    `import React from "react";
+import { AppRegistry } from "react-native";
+import type { SeriesConfig } from "react-native-livechart";
+import { LiveChartSeries } from "react-native-livechart/series";
+import { formatValue } from "react-native-livechart/utils";
+import { useSharedValue } from "react-native-reanimated";
+
+function App() {
+  const series = useSharedValue<SeriesConfig[]>([]);
+  return <LiveChartSeries series={series} formatValue={formatValue} />;
+}
+
+AppRegistry.registerComponent("main", () => App);
+`,
+  );
+  write(
+    "mixed.tsx",
+    `import React from "react";
+import { AppRegistry } from "react-native";
+import { MovingAverage, type LiveChartPoint } from "react-native-livechart";
+import { LiveChart } from "react-native-livechart/chart";
+import { TrendLine } from "react-native-livechart/drawings";
+import { Rsi } from "react-native-livechart/indicators";
+import { useSharedValue } from "react-native-reanimated";
+
+function App() {
+  const data = useSharedValue<LiveChartPoint[]>([]);
+  const value = useSharedValue(0);
+  return (
+    <LiveChart data={data} value={value}>
+      <MovingAverage />
+      <Rsi />
+      <TrendLine />
+      {/* @ts-expect-error the props are really checked */}
+      <Rsi period="14" />
+    </LiveChart>
+  );
+}
+
+AppRegistry.registerComponent("main", () => App);
+`,
+  );
+
+  for (const moduleResolution of ["bundler", "node10"]) {
+    write(
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: {
+          module: "esnext",
+          moduleResolution,
+          ignoreDeprecations: "6.0",
+          target: "es2022",
+          jsx: "react-jsx",
+          strict: true,
+          skipLibCheck: true,
+          noEmit: true,
+          types: [],
+        },
+        files: ["series-only.tsx", "mixed.tsx"],
+      }),
+    );
+    const tsc = path.join(root, "node_modules", "typescript", "bin", "tsc");
+    run(process.execPath, [tsc, "--project", consumerRoot]);
+    // This folder is inside the repo, so a missing file could be found in packages/ instead.
+    const read = execFileSync(
+      process.execPath,
+      [tsc, "--project", consumerRoot, "--listFilesOnly"],
+      { encoding: "utf8" },
+    ).split("\n");
+    for (const name of ["index", "chart", "series", "indicators", "drawings", "utils"]) {
+      const types = path.join(packageRoot, "dist", `${name}.d.ts`);
+      assert.ok(read.includes(types), `${types} is not used`);
+    }
+    console.log(`Separate imports have types with "${moduleResolution}".`);
+  }
+
+  const bundled = [
+    { bundleMode: false, packageExports: true },
+    { bundleMode: true, packageExports: true },
+    { bundleMode: false, packageExports: false },
+  ].map((mode) => {
+    const seriesOnly = bundledLibraryFiles("series-only.tsx", mode);
+    assert.ok(seriesOnly.includes("components/LiveChartSeries.tsx"));
+    for (const file of ["index.ts", "components/LiveChart.tsx"]) {
+      assert.ok(!seriesOnly.includes(file), `a series-only app contains ${file}`);
+    }
+    const mixed = bundledLibraryFiles("mixed.tsx", mode);
+    assert.equal(new Set(mixed).size, mixed.length, "a file is bundled twice");
+    for (const file of ["index.ts", "chart.ts", "drawings.ts", "indicators.ts"]) {
+      assert.ok(mixed.includes(file), `the bundle lacks ${file}`);
+    }
+    console.log(
+      `Separate imports bundle with ${JSON.stringify(mode)}: ${seriesOnly.length} files for a series-only app, ${mixed.length} for all.`,
+    );
+    return { seriesOnly: seriesOnly.sort(), mixed: mixed.sort() };
+  });
+  assert.deepEqual(bundled[1], bundled[0], "Bundle Mode bundles other files");
+  assert.deepEqual(bundled[2], bundled[0], "package exports lead to other files");
+
+  // Metro takes the folders even with package exports on. Without them only `exports` is left.
+  for (const name of ["chart", "series", "indicators", "drawings", "utils"]) {
+    rmSync(path.join(packageRoot, name), { recursive: true });
+  }
+  const mode = { bundleMode: false, packageExports: true };
+  assert.deepEqual(
+    bundledLibraryFiles("mixed.tsx", mode).sort(),
+    bundled[0].mixed,
+    "`exports` leads to other files than the folders",
+  );
+  assert.deepEqual(
+    bundledLibraryFiles("series-only.tsx", mode).sort(),
+    bundled[0].seriesOnly,
+    "`exports` leads to other files than the folders",
+  );
+  console.log("Separate imports bundle through `exports` alone.");
 } finally {
   rmSync(consumerRoot, { recursive: true, force: true });
 }
