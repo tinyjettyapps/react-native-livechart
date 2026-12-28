@@ -65,8 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scrolled back.
 - Parts of the library can be imported on their own: `react-native-livechart/chart`,
   `/series`, `/indicators`, `/drawings` and `/utils`. An app with only `LiveChart` ships
-  about 93 KB less (gzipped Android release bundle), one with only `LiveChartSeries` about
-  206 KB less. `react-native-livechart` still exports everything.
+  about 97 KB less (gzipped Android release bundle), one with only `LiveChartSeries` about
+  210 KB less. `react-native-livechart` still exports everything.
 - `scrub={{ sharedTime }}` puts one crosshair on several charts. Charts given the same shared
   value show the same time in the same frame, each with its own price and its own `onScrub`.
   With a shared `viewport` and `yRangeScale`, whatever is done to one chart happens to all.

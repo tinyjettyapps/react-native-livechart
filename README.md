@@ -142,7 +142,7 @@ import type { SeriesConfig } from "react-native-livechart";
 | `react-native-livechart` | everything | 654 KB | 574 KB |
 | `react-native-livechart/chart` | `LiveChart` | 557 KB | 492 KB |
 | `react-native-livechart/series` | `LiveChartSeries` | 444 KB | 378 KB |
-| `react-native-livechart/indicators` | `MovingAverage`, `Rsi` and the other indicators, `createIndicator` and its inputs | 1 KB or less next to a chart | |
+| `react-native-livechart/indicators` | `MovingAverage`, `Rsi` and the other indicators, `createIndicator` and its inputs | About 3 KB next to a chart | |
 | `react-native-livechart/drawings` | `TrendLine`, `Rectangle` and the other drawings | 1 KB or less next to a chart | |
 | `react-native-livechart/utils` | `LiveChartTransition`, `formatValue`, `formatTime`, `MONO_FONT_FAMILY`, `usePriceY`, `useTimeX`, `useDegen`, `useTradeStream` | 10 KB or less next to a chart | |
 
