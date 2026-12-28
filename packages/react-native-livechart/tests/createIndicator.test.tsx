@@ -241,6 +241,24 @@ describe("a line", () => {
   });
 });
 
+// In a browser, a write from the JS side goes through at once and the end of a mapper waits its turn.
+it("leaves nothing in the tooltip when a price arrives while it is taken away", async () => {
+  const { update } = await show(<><Highest /><MovingAverage period={2} /></>);
+  await holdAt(925);
+  expect(words().join()).toMatch(/High 2 .*MA 2 /);
+  const threads = require("react-native-worklets/lib/module/threads.native");
+  const { scheduleOnUI } = threads;
+  const waiting: (() => void)[] = [];
+  threads.scheduleOnUI = (fn: (...args: unknown[]) => void, ...args: unknown[]) => waiting.push(() => fn(...args));
+  await update(<MovingAverage period={2} />);
+  await change(() => liveCandle.set(bar(930, 118, 117)));
+  threads.scheduleOnUI = scheduleOnUI;
+  await change(() => waiting.forEach((run) => run()));
+  await holdAt(926);
+  expect(words().join()).toContain("MA 2 ");
+  expect(words().join()).not.toContain("High 2 ");
+});
+
 describe("bars in a panel of their own", () => {
   const heights = () => {
     const all = mockBars.mock.calls.map(([bars]) => bars).filter((bars) => bars[0]?.x > bars.at(-1)?.x!).at(-1)!;

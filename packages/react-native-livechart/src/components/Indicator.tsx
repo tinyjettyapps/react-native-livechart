@@ -1,6 +1,7 @@
 import { DashPathEffect, Group, Path, type SkFont } from "@shopify/react-native-skia";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, type ReactNode } from "react";
 import { useAnimatedReaction, useDerivedValue, type SharedValue } from "react-native-reanimated";
+import { scheduleOnUI } from "react-native-worklets";
 import type { ChartEngineLayout } from "../core/useLiveChartEngine";
 import type { ChartPadding } from "../draw/line";
 import { usePathBuilder } from "../hooks/usePathBuilder";
@@ -276,6 +277,15 @@ export function useIndicatorSource(): IndicatorSource {
   return useContext(IndicatorSourceContext)!;
 }
 
+function remove<T>(entries: SharedValue<Record<string, T>>, id: string): void {
+  "worklet";
+  entries.modify((all) => {
+    "worklet";
+    delete all[id];
+    return all;
+  });
+}
+
 /**
  * An indicator's values, ready to draw. Also reports them to the crosshair, and
  * their visible range to the scale they are drawn on.
@@ -367,26 +377,10 @@ export function useIndicatorValues({
     },
     [points, includeInRange, fromZero, prices, timestamp, displayWindow, headTime, ranges, id],
   );
-  useEffect(
-    () => () => {
-      ranges.modify((all) => {
-        "worklet";
-        delete all[id];
-        return all;
-      });
-    },
-    [ranges, id],
-  );
-  useEffect(
-    () => () => {
-      readouts.modify((all) => {
-        "worklet";
-        delete all[id];
-        return all;
-      });
-    },
-    [readouts, id],
-  );
+  // On the UI thread, like the end of the reactions above. In a browser `modify` would run
+  // at once, and a price on its way would then bring back what it deletes.
+  useEffect(() => () => scheduleOnUI(remove, ranges, id), [ranges, id]);
+  useEffect(() => () => scheduleOnUI(remove, readouts, id), [readouts, id]);
   return points;
 }
 
