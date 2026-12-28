@@ -277,7 +277,11 @@ export function useIndicatorSource(): IndicatorSource {
   return useContext(IndicatorSourceContext)!;
 }
 
-function remove<T>(entries: SharedValue<Record<string, T>>, id: string): void {
+/**
+ * For `scheduleOnUI`, once what writes the entry has ended. In a browser a `modify` from the JS
+ * side would run at once, and a price on its way would then bring back what it deletes.
+ */
+export function removeEntry<T>(entries: SharedValue<Record<string, T>>, id: string): void {
   "worklet";
   entries.modify((all) => {
     "worklet";
@@ -377,10 +381,8 @@ export function useIndicatorValues({
     },
     [points, includeInRange, fromZero, prices, timestamp, displayWindow, headTime, ranges, id],
   );
-  // On the UI thread, like the end of the reactions above. In a browser `modify` would run
-  // at once, and a price on its way would then bring back what it deletes.
-  useEffect(() => () => scheduleOnUI(remove, ranges, id), [ranges, id]);
-  useEffect(() => () => scheduleOnUI(remove, readouts, id), [readouts, id]);
+  useEffect(() => () => scheduleOnUI(removeEntry, ranges, id), [ranges, id]);
+  useEffect(() => () => scheduleOnUI(removeEntry, readouts, id), [readouts, id]);
   return points;
 }
 

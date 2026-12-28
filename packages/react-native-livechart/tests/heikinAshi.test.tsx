@@ -145,6 +145,23 @@ it("fits the price range to what is drawn, and back", async () => {
   expect(mockDrawn.candles.finished).toEqual(rising(20));
 });
 
+// In a browser, a write from the JS side goes through at once and the end of a mapper waits its turn.
+it("gives the room back when a price arrives while it is switched off", async () => {
+  const { liveCandle, update } = await show();
+  const real = mockEngine.displayMin.get();
+  await update({ heikinAshi: true });
+  expect(mockEngine.displayMin.get()).toBeLessThan(real);
+  const threads = require("react-native-worklets/lib/module/threads.native");
+  const { scheduleOnUI } = threads;
+  const waiting: (() => void)[] = [];
+  threads.scheduleOnUI = (fn: (...args: unknown[]) => void, ...args: unknown[]) => waiting.push(() => fn(...args));
+  await update({});
+  await act(async () => { liveCandle.set({ ...LIVE, close: 302 }); runMapperPass(5); });
+  threads.scheduleOnUI = scheduleOnUI;
+  await act(async () => { waiting.forEach((run) => run()); runMapperPass(5); });
+  expect(mockEngine.displayMin.get()).toBe(real);
+});
+
 it("makes room for a forming candle whose clock is ahead, and not once it is scrolled away", async () => {
   // It closes far up, so the next one opens far above its own prices.
   const last = { ...rising(20)[19], high: 900, close: 900 };

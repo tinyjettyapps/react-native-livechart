@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useAnimatedReaction, useDerivedValue, type SharedValue } from "react-native-reanimated";
-import type { IndicatorRanges } from "../components/Indicator";
+import { scheduleOnUI } from "react-native-worklets";
+import { removeEntry, type IndicatorRanges } from "../components/Indicator";
 import { historyRange, makeHistoryRangeCache } from "../core/historyRangeCache";
 import type { ChartEngineLayout, ChartEngineScroll } from "../core/useLiveChartEngine";
 import { formingHeikinAshi, updateHeikinAshi, type HeikinAshiHistory } from "../math/heikinAshi";
@@ -46,15 +47,6 @@ export function useHeikinAshi(
     },
     [drawn, drawnLive, timestamp, displayWindow, viewEnd, ranges],
   );
-  useEffect(
-    () => () => {
-      ranges.modify((all) => {
-        "worklet";
-        delete all[RANGE_ID];
-        return all;
-      });
-    },
-    [ranges],
-  );
+  useEffect(() => () => scheduleOnUI(removeEntry, ranges, RANGE_ID), [ranges]);
   return { candles: drawn, liveCandle: drawnLive };
 }

@@ -139,7 +139,7 @@ import type { SeriesConfig } from "react-native-livechart";
 
 | Import | What it holds | Library size | With Worklets Bundle Mode |
 | --- | --- | --- | --- |
-| `react-native-livechart` | everything | 650 KB | 572 KB |
+| `react-native-livechart` | everything | 654 KB | 574 KB |
 | `react-native-livechart/chart` | `LiveChart` | 557 KB | 492 KB |
 | `react-native-livechart/series` | `LiveChartSeries` | 444 KB | 378 KB |
 | `react-native-livechart/indicators` | `MovingAverage`, `Rsi` and the other indicators, `createIndicator` and its inputs | 1 KB or less next to a chart | |
